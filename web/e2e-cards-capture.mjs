@@ -3,8 +3,8 @@
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 const out = process.argv[2] ?? '/tmp/webframes';
-const ENTER = [0, 40, 80, 120, 160, 200, 240, 300, 360, 440];
-const EXIT_CARD = [0, 40, 80, 120, 160, 200];
+const ENTER = [0, 40, 80, 120, 145, 170, 200, 240, 300, 440];
+const EXIT_CARD = [0, 40, 80, 120, 160, 190, 198];
 const EXIT_COVER = [30, 70, 110, 140];
 
 const OURS = () => { window.__ours = () => document.getAnimations().filter((a) => a instanceof CSSTransition || /^(card|pop)-/.test(a.animationName ?? '')); };

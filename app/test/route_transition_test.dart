@@ -67,7 +67,7 @@ void main() {
 
       await checkFrames(tester, frames: 40, onFrame: frame);
       expect(sawMid, isTrue, reason: 'card should be pushed in (scale/translate), not pop');
-      expect(translucent, lessThanOrEqualTo(2), reason: 'card must not stay half-transparent');
+      expect(translucent, equals(0), reason: 'card must not stay half-transparent');
       await tester.pumpAndSettle();
 
       // 卡片四周留边距（露出背景），带圆角
@@ -86,7 +86,7 @@ void main() {
       translucent = 0;
       await checkFrames(tester, frames: 40, onFrame: frame);
       expect(sawMid, isTrue, reason: 'pop must play a symmetric exit');
-      expect(translucent, lessThanOrEqualTo(2), reason: 'card must not stay half-transparent on exit');
+      expect(translucent, equals(0), reason: 'card must not stay half-transparent on exit');
       await tester.pumpAndSettle();
       expect(find.text('ROOT'), findsOneWidget);
     });
@@ -131,7 +131,7 @@ void main() {
       }
       if (o > 0 && o < 1) translucent++;
     }
-    expect(translucent, lessThanOrEqualTo(2));
+    expect(translucent, equals(0));
     nav.currentState!.pop();
     await tester.pumpAndSettle();
     expect(find.text('DIALOG'), findsNothing);

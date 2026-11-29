@@ -15,15 +15,14 @@ import 'tokens.dart';
 /// 动画分两段，区间不重叠，进出完全对称（返回就是同一条时间轴倒放）：
 ///   0.00–0.35  背景层淡入，把下层页面整个盖住（下层文字在这段里淡出）
 ///   0.35–1.00  卡片整体推入：从下方 40px 上移、从 0.92 放大到 1（emphasizedDecelerate）；
-///              不透明度只在 0.35–0.42 这 1–2 帧里从 0 到 1，之后全程是实心卡片
+///              卡片不透明度不渐变（0.35 时直接 0→1），全程是实心卡片
 /// 卡片出现时背景层已经完全不透明，所以任何一帧都不会有下层文字和卡片内容叠在一起。
 /// 背景层淡入的同时，下层页面从第一帧起就被高斯模糊到不可读（[CoverLayer]），
 /// 所以淡出过程中的任何一帧也读不到下层文字。
 /// 返回：卡片先淡出缩小，背景层再淡出露出下层页面。
 const kCardBackdropEnd = 0.35;
-/// 卡片本身的不透明度只用很短的一段（0.35–0.42，进入约 28ms、退出约 21ms，1–2 帧）就到位：
-/// 卡片是「整张实体卡片推入」（位移 + 缩放），而不是长时间半透明地淡入。
-const kCardFadeEnd = 0.42;
+/// 卡片本身不做淡入淡出：背景层不透明（0.35）的那一帧卡片直接以实心出现，
+/// 之后是「整张实体卡片推入」（位移 + 缩放）；任何一帧卡片都不是半透明的。
 const kCardRise = 40.0;
 const kCardScaleFrom = 0.92;
 
@@ -138,8 +137,9 @@ Widget _buildCardTransition(
       ? kAlwaysCompleteAnimation
       : CurvedAnimation(
           parent: animation,
-          curve: const Interval(kCardBackdropEnd, kCardFadeEnd),
-          reverseCurve: const Interval(kCardBackdropEnd, kCardFadeEnd),
+          // 不做渐变：背景层到位的那一刻卡片直接以实心出现（退出时缩回后才消失）
+          curve: const Threshold(kCardBackdropEnd),
+          reverseCurve: const Threshold(kCardBackdropEnd),
         );
   final move = reduce
       ? kAlwaysCompleteAnimation
@@ -276,8 +276,8 @@ Future<T?> showCardSheet<T>({
 }
 
 /// 对话框：与卡片页同一条时间轴——前 30% 背景层盖住下层（第一帧起模糊），
-/// 对话框卡片在 0.30–0.40 的 1–2 帧里变成不透明，随后整体放大推入（0.92→1、上移 16）。
-/// 关闭时倒放：卡片先缩回，最后 1–2 帧消失，背景层再退开。
+/// 对话框卡片在 0.30 时直接以实心出现（不渐变），随后整体放大推入（0.92→1、上移 16）。
+/// 关闭时倒放：卡片先缩回再消失，背景层再退开。
 Future<T?> showCardDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -295,7 +295,7 @@ Future<T?> showCardDialog<T>({
     transitionBuilder: (ctx, animation, _, child) {
       if (MediaQuery.disableAnimationsOf(ctx)) return child;
       const start = 0.30;
-      final fade = CurvedAnimation(parent: animation, curve: const Interval(start, 0.40));
+      final fade = CurvedAnimation(parent: animation, curve: const Threshold(start));
       final move = CurvedAnimation(
         parent: animation,
         curve: const Interval(start, 1, curve: Easing.emphasizedDecelerate),
