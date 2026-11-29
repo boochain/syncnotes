@@ -143,7 +143,7 @@ class NoticeBox extends StatelessWidget {
 /// 只显示一次的恢复码：复制、保存到文件、明确警告；勾选“已保存”后才能关闭。
 Future<void> showRecoveryCodeDialog(BuildContext context,
     {required String code, required String username, required String server}) {
-  return showDialog<void>(
+  return showCardDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => RecoveryCodeDialog(code: code, username: username, server: server),
@@ -282,7 +282,7 @@ String? _pwError(String a, String b) {
 /// 成功返回新密码。
 Future<String?> showChangePasswordDialog(BuildContext context,
     {required AuthApi api, required String server, required String token, String? oldPassword, bool forced = false}) {
-  return showDialog<String>(
+  return showCardDialog<String>(
     context: context,
     barrierDismissible: !forced,
     builder: (_) => _ChangePasswordDialog(api: api, server: server, token: token, oldPassword: oldPassword, forced: forced),
@@ -376,7 +376,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
 /// 询问当前密码（用于生成恢复码的二次确认）。
 Future<String?> _askPassword(BuildContext context) {
   final c = TextEditingController();
-  return showDialog<String>(
+  return showCardDialog<String>(
     context: context,
     builder: (d) => AlertDialog(
       title: const Text('验证当前密码'),
@@ -425,7 +425,7 @@ void markLegacyPromptShown(Settings s, String user) => s.prefs.setBool('recovery
 
 /// 旧账号首次登录：提示生成恢复码（只提示一次）。
 Future<bool> askGenerateLegacyCode(BuildContext context) async {
-  final ok = await showDialog<bool>(
+  final ok = await showCardDialog<bool>(
     context: context,
     builder: (d) => AlertDialog(
       key: const Key('legacyRecoveryPrompt'),

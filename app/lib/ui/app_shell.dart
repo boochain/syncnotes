@@ -38,10 +38,16 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell> implements PageHost {
+class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin implements PageHost {
   String? _page; // null = 收件箱（宽屏）
   final _scaffold = GlobalKey<ScaffoldState>();
   final _navKey = GlobalKey<NavigatorState>();
+  final _popupObserver = PopupCoverObserver();
+  // v0.8.2：窄屏抽屉也是卡片；打开时下层页面模糊并被背景图盖住（与弹层同一套 CoverLayer）
+  late final AnimationController _drawerCover = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 140),
+  );
   bool _wide = false;
   bool _sidebarCollapsed = false;
   SyncClient? _syncForReminders;
@@ -114,6 +120,7 @@ class AppShellState extends State<AppShell> implements PageHost {
 
   @override
   void dispose() {
+    _drawerCover.dispose();
     _syncForReminders?.removeListener(_onCalendarReminders);
     _reminderTick?.cancel();
     _rescheduleDebounce?.cancel();
@@ -310,13 +317,23 @@ class AppShellState extends State<AppShell> implements PageHost {
                         embedded: true,
                         onMenu: _sidebarCollapsed ? toggleSidebar : null,
                       )
-                    : ColoredBox(
+                    // v0.8.2：宽屏里打开的页面同样是一张不透明圆角卡片，四周露出背景；
+                    // MotionSwitch 先让收件箱完全淡出，再让卡片淡入，不会叠字。
+                    : LayoutBuilder(
                         key: ValueKey('page-$pageId'),
-                        color: Glass.surfaceTranslucent ? Colors.transparent : pal.bg,
-                        child: PageScreen(
-                          pageId: pageId,
-                          onMenu: _sidebarCollapsed ? toggleSidebar : null,
-                        ),
+                        builder: (context, box) {
+                          final side = ((box.maxWidth - 1040) / 2).clamp(16.0, double.infinity);
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(side, 12, side, 12),
+                            child: CardSurface(
+                              radius: 20,
+                              child: PageScreen(
+                                pageId: pageId,
+                                onMenu: _sidebarCollapsed ? toggleSidebar : null,
+                              ),
+                            ),
+                          );
+                        },
                       ),
               );
             } else {
@@ -329,6 +346,7 @@ class AppShellState extends State<AppShell> implements PageHost {
                 child: HeroControllerScope.none(
                   child: Navigator(
                     key: _navKey,
+                    observers: [_popupObserver],
                     onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const ShellHome()),
                     onDidRemovePage: (_) {},
                   ),
@@ -350,34 +368,49 @@ class AppShellState extends State<AppShell> implements PageHost {
                   backgroundColor: glassOn ? Colors.transparent : pal.bg,
                   // 禁用 Flutter 默认的 20dp 边缘拖出抽屉，彻底避免与 Android 系统左右边缘返回手势冲突
                   drawerEnableOpenDragGesture: false,
+                  drawerScrimColor: Colors.transparent,
+                  onDrawerChanged: (open) => open ? _drawerCover.forward() : _drawerCover.reverse(),
                   drawer: _wide
                       ? null
                       : Drawer(
-                          backgroundColor: glassOn ? Colors.transparent : pal.sidebar,
-                          elevation: glassOn ? 0 : 16,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.horizontal(right: Radius.circular(AppRadius.xl)),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: const BorderRadius.horizontal(right: Radius.circular(AppRadius.xl)),
-                            child: Frosted(
-                              color: pal.sidebar,
-                              border: Border(right: BorderSide(color: pal.separator)),
-                              child: sidebar,
+                          key: const Key('drawerCard'),
+                          backgroundColor: Colors.transparent,
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
+                          shape: const RoundedRectangleBorder(),
+                          width: (MediaQuery.sizeOf(context).width - 48).clamp(240.0, 320.0),
+                          child: SafeArea(
+                            right: false,
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: CardSurface(radius: 16, child: sidebar),
                             ),
                           ),
                         ),
-                  body: Column(children: [
+                  body: Stack(fit: StackFit.expand, children: [
+                    Column(children: [
                     Expanded(
                       child: showSidebar
                           ? Row(children: [
                               SizedBox(
                                 width: Sizes.sidebarWidth,
-                                child: Frosted(
-                                  color: pal.sidebar,
-                                  border: Border(right: BorderSide(color: pal.separator)),
-                                  child: sidebar,
-                                ),
+                                child: Stack(fit: StackFit.expand, children: [
+                                  Frosted(
+                                    color: pal.sidebar,
+                                    border: Border(right: BorderSide(color: pal.separator)),
+                                    child: sidebar,
+                                  ),
+                                  // 内容区推入卡片页 / 弹出菜单时，侧边栏同步被背景盖住（只露背景）
+                                  Positioned.fill(
+                                    child: AnimatedBuilder(
+                                      animation: _popupObserver.outside,
+                                      builder: (context, _) {
+                                        final t = _popupObserver.outside.value;
+                                        return t <= 0 ? const SizedBox.shrink() : CoverLayer(t: t, coverKey: const Key('sidebarCover'));
+                                      },
+                                    ),
+                                  ),
+                                ]),
                               ),
                               Expanded(
                                 child: ColoredBox(
@@ -398,6 +431,17 @@ class AppShellState extends State<AppShell> implements PageHost {
                               : narrowBody),
                     ),
                     TransferStrip(onOpen: _transfers),
+                  ]),
+                    // 抽屉打开时盖住正文（只露背景）；抽屉画在 body 之上，不受影响
+                    Positioned.fill(
+                      child: AnimatedBuilder(
+                        animation: _drawerCover,
+                        builder: (context, _) {
+                          final t = Curves.easeOut.transform(_drawerCover.value);
+                          return t <= 0 ? const SizedBox.shrink() : CoverLayer(t: t, coverKey: const Key('drawerCover'));
+                        },
+                      ),
+                    ),
                   ]),
                 );
                 return GlassBackdrop(child: shell);

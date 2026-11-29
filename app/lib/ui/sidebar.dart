@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'motion.dart';
 
 import '../app_scope.dart';
 import '../models/block.dart';
@@ -498,7 +499,7 @@ class _PageTreeTileState extends State<PageTreeTile> {
 
   Future<void> _renamePage(BuildContext context, SyncClient sync) async {
     final ctrl = TextEditingController(text: widget.page.title);
-    final next = await showDialog<String>(
+    final next = await showCardDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('重命名页面'),

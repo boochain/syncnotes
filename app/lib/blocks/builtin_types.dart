@@ -107,7 +107,7 @@ class MessageType extends BlockType {
   @override
   Future<bool> edit(BuildContext context, Block? block, {String? parentId}) async {
     final ctrl = TextEditingController(text: block == null ? '' : textOf(block));
-    final ok = await showDialog<bool>(
+    final ok = await showCardDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text(block == null ? '新消息' : '编辑消息'),
@@ -314,7 +314,7 @@ class FileType_ extends BlockType {
     if (block != null) {
       // 重命名
       final ctrl = TextEditingController(text: block.title);
-      final ok = await showDialog<bool>(
+      final ok = await showCardDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
           title: const Text('重命名文件'),
@@ -428,7 +428,7 @@ class FolderType extends BlockType {
     var icon = SyncIcon.normalizeKey(block?.payload['icon'] as String?, fallback: 'folder');
     final ctrl = TextEditingController(text: block?.title ?? '');
     const choices = SyncIcon.folderChoices;
-    final ok = await showDialog<bool>(
+    final ok = await showCardDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setLocal) => AlertDialog(

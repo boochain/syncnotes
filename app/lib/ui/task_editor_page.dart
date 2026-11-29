@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'motion.dart';
 
 import '../app_scope.dart';
 import '../models/block.dart';
@@ -125,11 +126,11 @@ class _TaskEditorPageState extends State<TaskEditorPage> {
   Future<int?> _pickDate(int? current, {required bool allDay}) async {
     final now = DateTime.now();
     final initial = current == null ? now : DateTime.fromMillisecondsSinceEpoch(current);
-    final date = await showDatePicker(context: context, initialDate: initial, firstDate: DateTime(2000), lastDate: DateTime(2100));
+    final date = await showCardDatePicker(context: context, initialDate: initial, firstDate: DateTime(2000), lastDate: DateTime(2100));
     if (date == null) return null;
     if (allDay) return DateTime(date.year, date.month, date.day).millisecondsSinceEpoch;
     if (!mounted) return null;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
+    final time = await showCardTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
     final hh = time?.hour ?? initial.hour;
     final mm = time?.minute ?? initial.minute;
     return DateTime(date.year, date.month, date.day, hh, mm).millisecondsSinceEpoch;

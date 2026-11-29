@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'ds.dart';
@@ -482,6 +483,62 @@ class GlassBackdrop extends StatefulWidget {
   State<GlassBackdrop> createState() => _GlassBackdropState();
 }
 
+/// 只有背景（流动渐变 / 自定义背景图 / 纯色底），不带任何界面。弹出卡片四周和弹层下面用它
+/// 把下层页面整个盖住——透出来的只能是背景图，不能是下层的文字。完全不透明。
+class BackdropCover extends StatelessWidget {
+  const BackdropCover({super.key});
+  @override
+  Widget build(BuildContext context) =>
+      // 按整个窗口的尺寸和位置画背景，再裁到自己这块：盖在侧边栏 / 内容区 / 整窗上的背景层
+      // 与窗口底层背景完全对齐，拼接处没有接缝。
+      _WindowAligned(window: MediaQuery.sizeOf(context), child: const GlassBackdrop(child: SizedBox.expand()));
+}
+
+class _WindowAligned extends SingleChildRenderObjectWidget {
+  final Size window;
+  const _WindowAligned({required this.window, super.child});
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderWindowAligned(window);
+  @override
+  void updateRenderObject(BuildContext context, _RenderWindowAligned r) => r.window = window;
+}
+
+class _RenderWindowAligned extends RenderProxyBox {
+  _RenderWindowAligned(this._window);
+  Size _window;
+  set window(Size v) {
+    if (v == _window) return;
+    _window = v;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest.isFinite ? constraints.biggest : constraints.constrain(_window);
+    child?.layout(BoxConstraints.tight(_window));
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final c = child;
+    if (c == null) return;
+    final g = localToGlobal(Offset.zero);
+    layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, (ctx, off) {
+      ctx.paintChild(c, off - g);
+    }, oldLayer: layer as ClipRectLayer?);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => false;
+}
+
+/// 所有 [GlassBackdrop] 共用一个时钟：弹出页上的背景层和窗口底层背景同相位，拼接处看不出接缝。
+final Stopwatch _fluidClock = Stopwatch()..start();
+const _fluidPeriodMs = 26000;
+
 class _GlassBackdropState extends State<GlassBackdrop>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _ctrl = AnimationController(
@@ -555,7 +612,7 @@ class _GlassBackdropState extends State<GlassBackdrop>
               willChange: _shouldAnimate,
               painter: _FluidMeshPainter(
                 phase: _shouldAnimate
-                    ? Glass.quantizeFluidPhase(_ctrl.value)
+                    ? Glass.quantizeFluidPhase((_fluidClock.elapsedMilliseconds % _fluidPeriodMs) / _fluidPeriodMs)
                     : 0.0,
                 dark: dark,
                 wash: wash,
@@ -1118,7 +1175,7 @@ Future<void> showSpotlightModal(
           key: const Key('spotlightModal'),
           width: (size.width * 0.964).clamp(300.0, 2400.0),
           height: (size.height * 0.956).clamp(240.0, 1600.0),
-          child: Glass(
+          child: CardSurface(
             radius: AppRadius.xl,
             child: Material(
               type: MaterialType.transparency,

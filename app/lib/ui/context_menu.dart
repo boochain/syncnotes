@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ds.dart';
-import 'glass.dart';
+import 'motion.dart';
 
 /// 桌面端右键上下文菜单项。
 sealed class ContextMenuEntry {
@@ -55,9 +55,10 @@ Future<void> showGlassContextMenu(
       header: header,
     ),
     transitionBuilder: (ctx, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
-      // 缩放在菜单自身上做、原点跟随锚点（见 _GlassContextMenuOverlay）；这里只淡入淡出。
-      return FadeTransition(opacity: curved, child: child);
+      // 缩放在菜单自身上做、原点跟随锚点（见 _GlassContextMenuOverlay）。
+      // v0.8.2：不渐变——背景层先盖住下层（前 30%），菜单卡片再以实心出现。
+      final shown = CurvedAnimation(parent: animation, curve: const Threshold(0.3));
+      return FadeTransition(opacity: shown, child: child);
     },
   );
 }
@@ -131,8 +132,10 @@ class _GlassContextMenuOverlay extends StatelessWidget {
                 scale: Tween<double>(begin: 0.92, end: 1.0).animate(
                     CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
                 alignment: origin,
-                child: Glass(
+                // v0.8.2：不透明卡片（下层页面由 PopupCover 盖住，只露背景）
+                child: CardSurface(
                 radius: AppRadius.l,
+                child: Padding(
                 padding: const EdgeInsets.all(5),
                 child: Material(
                   type: MaterialType.transparency,
@@ -171,6 +174,7 @@ class _GlassContextMenuOverlay extends StatelessWidget {
                       ),
                     ),
                   ),
+                ),
                 ),
               ),
               ),

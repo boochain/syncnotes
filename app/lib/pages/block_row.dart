@@ -4,6 +4,7 @@ import '../ui/tokens.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../ui/motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
@@ -14,7 +15,6 @@ import '../app_scope.dart';
 import '../models/block.dart';
 import '../ui/custom_icons.dart';
 import '../ui/ds.dart';
-import '../ui/glass.dart';
 import '../ui/server_image.dart';
 import 'commands.dart';
 import 'doc.dart';
@@ -339,7 +339,7 @@ class BlockRowState extends State<BlockRow> {
   Future<void> promptLink() async {
     final sel = _ctrl.selection;
     final c = TextEditingController(text: 'https://');
-    final url = await showDialog<String>(
+    final url = await showCardDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('插入链接'),
@@ -804,7 +804,8 @@ class SlashMenu extends StatelessWidget {
       duration: Motion.short4,
       curve: MotionCurves.enter,
       builder: (_, t, child) => Opacity(opacity: t.clamp(0.0, 1.0), child: child),
-      child: Glass(
+      // v0.8.2：不透明卡片，下面的正文不会透出来
+      child: CardSurface(
         key: const Key('slashMenu'),
         radius: AppRadius.l,
         child: Material(
@@ -1003,7 +1004,7 @@ class _ImageBlock extends StatelessWidget {
             label: const Text('图片链接'),
             onPressed: () async {
               final c = TextEditingController();
-              final v = await showDialog<String>(
+              final v = await showCardDialog<String>(
                 context: context,
                 builder: (d) => AlertDialog(
                   title: const Text('图片链接'),
@@ -1072,7 +1073,7 @@ const _emojis = [
   ...SyncIcon.pageChoices,
 ];
 
-Future<String?> pickEmoji(BuildContext context, {bool allowRemove = false}) => showDialog<String>(
+Future<String?> pickEmoji(BuildContext context, {bool allowRemove = false}) => showCardDialog<String>(
       context: context,
       builder: (c) {
         // 8 列 × 40 的网格；窄屏自动减少列数，不会溢出
