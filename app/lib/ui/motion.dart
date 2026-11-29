@@ -504,11 +504,15 @@ PageRoute<T> fadeRoute<T>(
   Duration? reverse,
 }) => MaterialPageRoute<T>(builder: (_) => page);
 
-/// 对话框 / 快速切换器：浮层允许透明度 + 微缩放，仍使用同一套进入/退出曲线。
+/// 浮层（快速切换器、颜色选择、全屏视图等 showGeneralDialog 弹层）：与卡片同一条时间轴。
+/// 前 30% 由 [PopupCover] 把下层盖住（第一帧起模糊）；0.30 时卡片直接以实心出现（不渐变），
+/// 随后整体放大推入（0.92→1、上移 12）。关闭倒放：先缩回，再消失，背景层最后退开。
 class MotionFade extends StatelessWidget {
   final Animation<double> animation;
   final Widget child;
   const MotionFade({super.key, required this.animation, required this.child});
+
+  static const start = 0.30;
 
   @override
   Widget build(BuildContext context) {
@@ -518,16 +522,19 @@ class MotionFade extends StatelessWidget {
       builder: (context, inner) {
         final raw = animation.value.clamp(0.0, 1.0);
         final reverse = animation.status == AnimationStatus.reverse;
+        final t = ((raw - start) / (1 - start)).clamp(0.0, 1.0);
         final v = reverse
-            ? 1.0 - MotionCurves.emphasizedAccelerate.transform(1.0 - raw)
-            : MotionCurves.emphasizedDecelerate.transform(raw);
-        final scale = 0.96 + 0.04 * v;
+            ? 1.0 - MotionCurves.emphasizedAccelerate.transform(1.0 - t)
+            : MotionCurves.emphasizedDecelerate.transform(t);
         return Opacity(
-          opacity: v,
-          child: Transform.scale(
-            scale: scale,
-            filterQuality: FilterQuality.none,
-            child: inner,
+          opacity: raw > start ? 1 : 0,
+          child: Transform.translate(
+            offset: Offset(0, 12 * (1 - v)),
+            child: Transform.scale(
+              scale: kCardScaleFrom + (1 - kCardScaleFrom) * v,
+              filterQuality: FilterQuality.none,
+              child: inner,
+            ),
           ),
         );
       },

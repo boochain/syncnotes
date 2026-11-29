@@ -55,9 +55,10 @@ Future<void> showGlassContextMenu(
       header: header,
     ),
     transitionBuilder: (ctx, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
-      // 缩放在菜单自身上做、原点跟随锚点（见 _GlassContextMenuOverlay）；这里只淡入淡出。
-      return FadeTransition(opacity: curved, child: child);
+      // 缩放在菜单自身上做、原点跟随锚点（见 _GlassContextMenuOverlay）。
+      // v0.8.2：不渐变——背景层先盖住下层（前 30%），菜单卡片再以实心出现。
+      final shown = CurvedAnimation(parent: animation, curve: const Threshold(0.3));
+      return FadeTransition(opacity: shown, child: child);
     },
   );
 }
