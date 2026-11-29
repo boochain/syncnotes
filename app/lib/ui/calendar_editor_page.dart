@@ -208,7 +208,7 @@ class _CalendarEditorPageState extends State<CalendarEditorPage> {
   }
 
   Future<CivilDate?> _pickDate(CivilDate current) async {
-    final picked = await showDatePicker(
+    final picked = await showCardDatePicker(
       context: context,
       initialDate: current.dateTime,
       firstDate: DateTime(1970, 1, 1),
@@ -222,7 +222,7 @@ class _CalendarEditorPageState extends State<CalendarEditorPage> {
     final parts = (current ?? '09:00').split(':');
     final h = int.tryParse(parts.first) ?? 9;
     final m = int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0;
-    final picked = await showTimePicker(
+    final picked = await showCardTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: h, minute: m),
     );

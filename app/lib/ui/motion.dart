@@ -313,6 +313,21 @@ Future<T?> showCardDialog<T>({
   );
 }
 
+/// 日期 / 时间选择器也走卡片对话框的时间轴（系统 showDatePicker 是长时间半透明淡入）。
+Future<DateTime?> showCardDatePicker({
+  required BuildContext context,
+  required DateTime initialDate,
+  required DateTime firstDate,
+  required DateTime lastDate,
+}) =>
+    showCardDialog<DateTime>(
+      context: context,
+      builder: (_) => DatePickerDialog(initialDate: initialDate, firstDate: firstDate, lastDate: lastDate),
+    );
+
+Future<TimeOfDay?> showCardTimePicker({required BuildContext context, required TimeOfDay initialTime}) =>
+    showCardDialog<TimeOfDay>(context: context, builder: (_) => TimePickerDialog(initialTime: initialTime));
+
 /// 宽屏时内容区的 Navigator 在侧边栏旁边：内容区里推入卡片页或弹层时，侧边栏也要被盖住
 /// （只露背景），否则卡片旁边还能读到侧边栏文字。[value] 与卡片转场的背景层同一时间轴：
 /// 页面路由取 0–0.35 段，弹层取前 30%。
