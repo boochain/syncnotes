@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'motion.dart';
 
 import '../app_scope.dart';
 import '../services/backup_sync.dart';
@@ -20,7 +21,7 @@ Future<T> _withProgress<T>(
   double? progress;
   late void Function(void Function()) setSt;
   final nav = Navigator.of(context, rootNavigator: true);
-  final opened = showDialog<void>(
+  final opened = showCardDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (d) => PopScope(

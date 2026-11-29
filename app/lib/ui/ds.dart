@@ -12,6 +12,7 @@ import 'package:flutter/cupertino.dart';
 //   · 编辑器排版与布局：Notion（内容宽 900、标题/正文比例、图标压住封面下沿）
 // 说明见 docs/design-system.md。
 import 'package:flutter/material.dart';
+import 'motion.dart';
 
 import 'custom_icons.dart';
 import 'glass.dart' show Glass;
@@ -220,7 +221,7 @@ PopupMenuItem<T> menuItem<T>(BuildContext context, T value, IconData icon, Strin
 /// 危险操作确认对话框（删除等）：取消 = 文字按钮，确认 = 红色实心按钮，同为 36 高
 Future<bool> confirmDanger(BuildContext context, {required String title, required String message, String confirm = '删除'}) async {
   final c = AppColors.of(context);
-  final ok = await showDialog<bool>(
+  final ok = await showCardDialog<bool>(
     context: context,
     builder: (d) => AlertDialog(
       title: Text(title),

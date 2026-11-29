@@ -14,13 +14,18 @@ import 'tokens.dart';
 ///
 /// 动画分两段，区间不重叠，进出完全对称（返回就是同一条时间轴倒放）：
 ///   0.00–0.35  背景层淡入，把下层页面整个盖住（下层文字在这段里淡出）
-///   0.35–1.00  卡片淡入（0.35–0.65）、从下方 24px 上移并从 0.96 放大到 1（emphasizedDecelerate）
+///   0.35–1.00  卡片整体推入：从下方 40px 上移、从 0.92 放大到 1（emphasizedDecelerate）；
+///              不透明度只在 0.35–0.42 这 1–2 帧里从 0 到 1，之后全程是实心卡片
 /// 卡片出现时背景层已经完全不透明，所以任何一帧都不会有下层文字和卡片内容叠在一起。
 /// 背景层淡入的同时，下层页面从第一帧起就被高斯模糊到不可读（[CoverLayer]），
 /// 所以淡出过程中的任何一帧也读不到下层文字。
 /// 返回：卡片先淡出缩小，背景层再淡出露出下层页面。
 const kCardBackdropEnd = 0.35;
-const kCardFadeEnd = 0.65;
+/// 卡片本身的不透明度只用很短的一段（0.35–0.42，进入约 28ms、退出约 21ms，1–2 帧）就到位：
+/// 卡片是「整张实体卡片推入」（位移 + 缩放），而不是长时间半透明地淡入。
+const kCardFadeEnd = 0.42;
+const kCardRise = 40.0;
+const kCardScaleFrom = 0.92;
 
 /// 卡片外边距：手机接近全屏但保留 8dp 边距和圆角；桌面 / 宽屏四周 24，内容最宽 960 居中（Notion peek）。
 EdgeInsets cardMarginFor(MediaQueryData mq) {
@@ -133,8 +138,8 @@ Widget _buildCardTransition(
       ? kAlwaysCompleteAnimation
       : CurvedAnimation(
           parent: animation,
-          curve: const Interval(kCardBackdropEnd, kCardFadeEnd, curve: Curves.easeOut),
-          reverseCurve: const Interval(kCardBackdropEnd, kCardFadeEnd, curve: Curves.easeIn),
+          curve: const Interval(kCardBackdropEnd, kCardFadeEnd),
+          reverseCurve: const Interval(kCardBackdropEnd, kCardFadeEnd),
         );
   final move = reduce
       ? kAlwaysCompleteAnimation
@@ -165,8 +170,8 @@ Widget _buildCardTransition(
         child: AnimatedBuilder(
           animation: move,
           builder: (context, card) => Transform.translate(
-            offset: Offset(0, 24 * (1 - move.value)),
-            child: Transform.scale(scale: 0.96 + 0.04 * move.value, child: card),
+            offset: Offset(0, kCardRise * (1 - move.value)),
+            child: Transform.scale(scale: kCardScaleFrom + (1 - kCardScaleFrom) * move.value, child: card),
           ),
           child: FadeTransition(
             opacity: fade,
@@ -270,14 +275,110 @@ Future<T?> showCardSheet<T>({
   );
 }
 
+/// 对话框：与卡片页同一条时间轴——前 30% 背景层盖住下层（第一帧起模糊），
+/// 对话框卡片在 0.30–0.40 的 1–2 帧里变成不透明，随后整体放大推入（0.92→1、上移 16）。
+/// 关闭时倒放：卡片先缩回，最后 1–2 帧消失，背景层再退开。
+Future<T?> showCardDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+  bool useRootNavigator = true,
+}) {
+  return showGeneralDialog<T>(
+    context: context,
+    useRootNavigator: useRootNavigator,
+    barrierDismissible: barrierDismissible,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: const Color(0x1F000000),
+    transitionDuration: Motion.medium2,
+    pageBuilder: (ctx, _, _) => SafeArea(child: Builder(builder: builder)),
+    transitionBuilder: (ctx, animation, _, child) {
+      if (MediaQuery.disableAnimationsOf(ctx)) return child;
+      const start = 0.30;
+      final fade = CurvedAnimation(parent: animation, curve: const Interval(start, 0.40));
+      final move = CurvedAnimation(
+        parent: animation,
+        curve: const Interval(start, 1, curve: Easing.emphasizedDecelerate),
+        reverseCurve: const Interval(start, 1, curve: Easing.emphasizedAccelerate),
+      );
+      return AnimatedBuilder(
+        animation: move,
+        builder: (_, c) => Transform.translate(
+          offset: Offset(0, 16 * (1 - move.value)),
+          child: Transform.scale(scale: kCardScaleFrom + (1 - kCardScaleFrom) * move.value, child: c),
+        ),
+        child: FadeTransition(key: const Key('cardDialogFade'), opacity: fade, child: child),
+      );
+    },
+  );
+}
+
+/// 宽屏时内容区的 Navigator 在侧边栏旁边：内容区里推入卡片页或弹层时，侧边栏也要被盖住
+/// （只露背景），否则卡片旁边还能读到侧边栏文字。[value] 与卡片转场的背景层同一时间轴：
+/// 页面路由取 0–0.35 段，弹层取前 30%。
+class OutsideCover extends ChangeNotifier implements ValueListenable<double> {
+  final Map<Animation<double>, double> _anims = {};
+
+  @override
+  double get value {
+    var v = 0.0;
+    _anims.forEach((a, end) {
+      final t = Curves.easeOut.transform((a.value / end).clamp(0.0, 1.0));
+      if (t > v) v = t;
+    });
+    return v;
+  }
+
+  void _add(Animation<double> a, double end) {
+    if (_anims.containsKey(a)) return;
+    _anims[a] = end;
+    a.addListener(notifyListeners);
+    void status(AnimationStatus s) {
+      if (s == AnimationStatus.dismissed) {
+        a.removeStatusListener(status);
+        _remove(a);
+      }
+    }
+
+    a.addStatusListener(status);
+    notifyListeners();
+  }
+
+  void _remove(Animation<double> a) {
+    if (_anims.remove(a) == null) return;
+    a.removeListener(notifyListeners);
+    notifyListeners();
+  }
+}
+
 class PopupCoverObserver extends NavigatorObserver {
   final cover = PopupCover();
+  final outside = OutsideCover();
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     final nav = navigator;
     if (nav != null) PopupCover._byNavigator[nav] = cover;
-    if (route is PopupRoute && route.animation != null) cover._add(route.animation!);
+    final a = route is ModalRoute ? route.animation : null;
+    if (a == null) return;
+    if (route is PopupRoute) {
+      cover._add(a);
+      outside._add(a, 0.3);
+    } else if (route is PageRoute && previousRoute != null) {
+      outside._add(a, kCardBackdropEnd);
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final a = route is ModalRoute ? route.animation : null;
+    if (a != null) outside._remove(a);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final a = oldRoute is ModalRoute ? oldRoute.animation : null;
+    if (a != null) outside._remove(a);
   }
 }
 

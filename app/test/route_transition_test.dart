@@ -42,6 +42,7 @@ void main() {
       )));
       await tester.pump();
       var sawMid = false;
+      var translucent = 0;
       void frame() {
         final layer = tester.widget<CoverLayer>(
           find.ancestor(of: find.byKey(const Key('cardBackdrop')), matching: find.byType(CoverLayer)),
@@ -56,11 +57,17 @@ void main() {
         if (card > 0) {
           expect(cover, greaterThanOrEqualTo(0.999), reason: 'card visible ($card) while page below still shows through (cover $cover)');
         }
-        if (card > 0.2 && card < 0.8) sawMid = true;
+        // 实体卡片整体推入：卡片已不透明、位移 / 缩放仍在进行的中段帧必须出现
+        final w = tester.getRect(find.byKey(const Key('cardSurface'))).width;
+        final full = size.width - cardMarginFor(MediaQueryData(size: size)).horizontal;
+        final scale = w / full;
+        if (card >= 0.999 && scale < 0.99 && scale > 0.9) sawMid = true;
+        if (card > 0 && card < 0.999) translucent++;
       }
 
       await checkFrames(tester, frames: 40, onFrame: frame);
-      expect(sawMid, isTrue, reason: 'card should fade in, not pop');
+      expect(sawMid, isTrue, reason: 'card should be pushed in (scale/translate), not pop');
+      expect(translucent, lessThanOrEqualTo(2), reason: 'card must not stay half-transparent');
       await tester.pumpAndSettle();
 
       // 卡片四周留边距（露出背景），带圆角
@@ -76,8 +83,10 @@ void main() {
       nav.currentState!.pop();
       await tester.pump();
       sawMid = false;
+      translucent = 0;
       await checkFrames(tester, frames: 40, onFrame: frame);
       expect(sawMid, isTrue, reason: 'pop must play a symmetric exit');
+      expect(translucent, lessThanOrEqualTo(2), reason: 'card must not stay half-transparent on exit');
       await tester.pumpAndSettle();
       expect(find.text('ROOT'), findsOneWidget);
     });
@@ -99,6 +108,33 @@ void main() {
     nav.currentState!.pop();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('popupCover')), findsNothing);
+  });
+
+  testWidgets('card dialogs: background cover is opaque before the dialog shows; dialog is solid within 2 frames', (tester) async {
+    final nav = GlobalKey<NavigatorState>();
+    final obs = PopupCoverObserver();
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: nav,
+      navigatorObservers: [obs],
+      theme: buildAppTheme(Brightness.light),
+      home: const Scaffold(body: Center(child: Text('ROOT'))),
+    ));
+    showCardDialog<void>(context: nav.currentContext!, builder: (_) => const AlertDialog(content: Text('DIALOG')));
+    var translucent = 0;
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final f = find.byKey(const Key('cardDialogFade'));
+      if (f.evaluate().isEmpty) continue;
+      final o = tester.widget<FadeTransition>(f).opacity.value;
+      if (o > 0) {
+        expect(tester.widget<Opacity>(find.byKey(const Key('popupCover'))).opacity, greaterThanOrEqualTo(0.999));
+      }
+      if (o > 0 && o < 1) translucent++;
+    }
+    expect(translucent, lessThanOrEqualTo(2));
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('DIALOG'), findsNothing);
   });
 
   test('page routes share the themed transition', () {

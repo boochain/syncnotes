@@ -394,11 +394,23 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                           ? Row(children: [
                               SizedBox(
                                 width: Sizes.sidebarWidth,
-                                child: Frosted(
-                                  color: pal.sidebar,
-                                  border: Border(right: BorderSide(color: pal.separator)),
-                                  child: sidebar,
-                                ),
+                                child: Stack(fit: StackFit.expand, children: [
+                                  Frosted(
+                                    color: pal.sidebar,
+                                    border: Border(right: BorderSide(color: pal.separator)),
+                                    child: sidebar,
+                                  ),
+                                  // 内容区推入卡片页 / 弹出菜单时，侧边栏同步被背景盖住（只露背景）
+                                  Positioned.fill(
+                                    child: AnimatedBuilder(
+                                      animation: _popupObserver.outside,
+                                      builder: (context, _) {
+                                        final t = _popupObserver.outside.value;
+                                        return t <= 0 ? const SizedBox.shrink() : CoverLayer(t: t, coverKey: const Key('sidebarCover'));
+                                      },
+                                    ),
+                                  ),
+                                ]),
                               ),
                               Expanded(
                                 child: ColoredBox(

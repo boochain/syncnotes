@@ -1028,7 +1028,7 @@ Future<void> showBlockMenu(
   final completed = isBlockCompleted(block);
 
   Future<void> moveToFolder() async {
-    final target = await showDialog<String>(
+    final target = await showCardDialog<String>(
       context: context,
       builder: (d) => SimpleDialog(
         title: const Text('移动到'),

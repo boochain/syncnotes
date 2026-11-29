@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'motion.dart';
 
 import '../app_scope.dart';
 import '../calendar/calendar_item.dart';
@@ -243,7 +244,7 @@ class _CalendarEditorPageState extends State<CalendarEditorPage> {
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        final leave = await showDialog<bool>(
+        final leave = await showCardDialog<bool>(
           context: context,
           builder: (d) => AlertDialog(
             title: const Text('放弃更改？'),

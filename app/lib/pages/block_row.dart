@@ -339,7 +339,7 @@ class BlockRowState extends State<BlockRow> {
   Future<void> promptLink() async {
     final sel = _ctrl.selection;
     final c = TextEditingController(text: 'https://');
-    final url = await showDialog<String>(
+    final url = await showCardDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('插入链接'),
@@ -1004,7 +1004,7 @@ class _ImageBlock extends StatelessWidget {
             label: const Text('图片链接'),
             onPressed: () async {
               final c = TextEditingController();
-              final v = await showDialog<String>(
+              final v = await showCardDialog<String>(
                 context: context,
                 builder: (d) => AlertDialog(
                   title: const Text('图片链接'),
@@ -1073,7 +1073,7 @@ const _emojis = [
   ...SyncIcon.pageChoices,
 ];
 
-Future<String?> pickEmoji(BuildContext context, {bool allowRemove = false}) => showDialog<String>(
+Future<String?> pickEmoji(BuildContext context, {bool allowRemove = false}) => showCardDialog<String>(
       context: context,
       builder: (c) {
         // 8 列 × 40 的网格；窄屏自动减少列数，不会溢出

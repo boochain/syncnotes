@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
+import '../ui/motion.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -216,7 +217,7 @@ Future<void> askNotificationPermission(BuildContext context, Settings settings,
   if (await isEnabled()) return;
   if (!context.mounted) return;
   settings.notificationRationaleShown = true;
-  final ok = await showDialog<bool>(
+  final ok = await showCardDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
       key: const Key('notifRationale'),
