@@ -428,6 +428,12 @@ function Shell(props: {
     }
   }
 
+  const fileIO = useMemo(() => ({
+    upload: async (f: File) => transfers.upload(session.server, session.token, f.name, new Uint8Array(await f.arrayBuffer()), props.pins),
+    load: (fileId: string, size: number) => transfers.download(session.server, session.token, 'image', fileId, size, props.pins),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [session.server, session.token, transfers]);
+
   function pickFiles() {
     const input = document.createElement('input');
     input.type = 'file';
@@ -573,7 +579,7 @@ function Shell(props: {
           <div className={`page-slot ${isSwap ? 'swap' : ''}`} key={key}>
             {route.name === 'note' && <NoteEditor sync={sync} block={route.id ? sync.byId(route.id) ?? null : null} parentId={route.parentId ?? folderId} onClose={goBack} />}
             {route.name === 'page' && sync.byId(route.id) && (
-              <PageEditor sync={sync} page={sync.byId(route.id)!} onClose={goBack} onOpenPage={(id) => navigate({ name: 'page', id })} />
+              <PageEditor sync={sync} page={sync.byId(route.id)!} onClose={goBack} onOpenPage={(id) => navigate({ name: 'page', id })} files={fileIO} />
             )}
             {route.name === 'tasks' && <TasksPage sync={sync} tick={props.tick} focus={route.focus} create={route.create} parentId={folderId} defaultViewedMode={settings.defaultViewedMode} onClose={goBack} />}
             {route.name === 'calendar' && <CalendarPage sync={sync} tick={props.tick} focus={route.focus} onClose={goBack} />}

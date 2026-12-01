@@ -81,11 +81,11 @@ export function NoteEditor({
   const html = useMemo(() => renderMarkdown(md), [md, tick]);
 
   return (
-    <section className="page glass">
+    <section className="page" aria-label="Markdown 笔记">
       <header className="page-head">
         <button className="icon-btn" onClick={() => { save(); onClose(); }} aria-label="返回"><Icons.back /></button>
         <input className="field" style={{ border: 0, background: 'transparent', height: 36, flex: 1 }} value={title} placeholder="标题" onChange={(e) => { setTitle(e.target.value); }} onBlur={() => save()} />
-        <button className="icon-btn" title="预览分栏" onClick={() => setSplit((v) => !v)}>{split ? '预览' : '编辑'}</button>
+        <button className={`pill ${split ? 'active' : ''}`} aria-pressed={split} title="预览分栏" onClick={() => setSplit((v) => !v)}>预览</button>
         {current && (
           <>
             <button className="icon-btn" title="优先级" onClick={() => cycleColor(sync, current)} style={{ color: color.color ?? undefined }}>●</button>
@@ -95,14 +95,14 @@ export function NoteEditor({
           </>
         )}
       </header>
-      <div className="format-bar" style={{ padding: '0 16px' }}>
-        <button className="pill" type="button" onClick={() => prefix('# ')}>H1</button>
-        <button className="pill" type="button" onClick={() => prefix('## ')}>H2</button>
-        <button className="pill" type="button" onClick={() => setMd((v) => v + '**粗体**')}>B</button>
-        <button className="pill" type="button" onClick={() => setMd((v) => v + '_斜体_')}>I</button>
-        <button className="pill" type="button" onClick={() => prefix('- ')}>列表</button>
-        <button className="pill" type="button" onClick={() => prefix('- [ ] ')}>待办</button>
-        <button className="pill" type="button" onClick={() => setMd((v) => v + '\n```\n\n```\n')}>代码</button>
+      <div className="format-bar" role="toolbar" aria-label="格式">
+        <button className="icon-btn" type="button" onClick={() => prefix('# ')}>H1</button>
+        <button className="icon-btn" type="button" onClick={() => prefix('## ')}>H2</button>
+        <button className="icon-btn" type="button" onClick={() => setMd((v) => v + '**粗体**')}>B</button>
+        <button className="icon-btn" type="button" onClick={() => setMd((v) => v + '_斜体_')}>I</button>
+        <button className="icon-btn" type="button" onClick={() => prefix('- ')}>列表</button>
+        <button className="icon-btn" type="button" onClick={() => prefix('- [ ] ')}>待办</button>
+        <button className="icon-btn" type="button" onClick={() => setMd((v) => v + '\n```\n\n```\n')}>代码</button>
       </div>
       <div className="page-body" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
         <div className={split ? 'editor-split' : 'note-single'} style={{ flex: 1, minHeight: 0 }}>

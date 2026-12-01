@@ -476,3 +476,15 @@ textarea.doc-text { display: block; width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* 页面封面色调（App ds.dart coverTones：浅色 / 深色） */
+.cover-gray { background: #EDEDF0; }
+.cover-blue { background: #E3EDFB; }
+.cover-slate { background: #DDE2E8; }
+.cover-graphite { background: #D1D1D6; }
+:root:not([data-theme='light']) .cover-gray { background: #2C2C2E; }
+:root:not([data-theme='light']) .cover-blue { background: #1F2933; }
+:root:not([data-theme='light']) .cover-slate { background: #272B31; }
+:root:not([data-theme='light']) .cover-graphite { background: #3A3A3C; }
+.doc-drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.drag-handle { cursor: grab; touch-action: none; }

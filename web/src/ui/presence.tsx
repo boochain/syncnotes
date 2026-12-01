@@ -203,7 +203,10 @@ export function Popup({
       reverseOrRun(ac, el, f.frames, f.exit, EASE.decelerate), // 同一曲线倒放 = 真正的倒放（时间上是加速离场）
       reverseOrRun(as, scrim.current, scrimFrames, f.exit),
     ]);
-    if (restoreFocus.current instanceof HTMLElement) restoreFocus.current.focus({ preventScroll: true });
+    // 只在焦点还留在浮层里（或丢到 body）时还原，避免关闭动画结束时抢走用户已经移到别处的焦点
+    const ae = document.activeElement;
+    const lost = !ae || ae === document.body || !!root.current?.contains(ae);
+    if (lost && restoreFocus.current instanceof HTMLElement && restoreFocus.current.isConnected) restoreFocus.current.focus({ preventScroll: true });
   });
 
   useLayoutEffect(() => {

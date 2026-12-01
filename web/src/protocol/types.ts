@@ -166,25 +166,18 @@ export function shortTitle(text: string, max = 40): string {
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : first;
 }
 
-export const DOC_TYPES = [
-  'paragraph',
-  'heading1',
-  'heading2',
-  'heading3',
-  'bullet',
-  'numbered',
-  'todo',
-  'toggle',
-  'quote',
-  'code',
-  'divider',
-] as const;
+/** 页面内容块类型：与 App `DocType` 的线上名称完全一致（v0.8.3 起不再写 heading1/2/3）。 */
+export const DOC_TYPES = ['paragraph', 'h1', 'h2', 'h3', 'bullet', 'numbered', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image'] as const;
 
 export type DocType = (typeof DOC_TYPES)[number];
 
+/** v0.8.2 及更早的网页版写过的旧名称，读取时映射到 App 名称。 */
+const LEGACY_DOC_TYPES: Record<string, DocType> = { heading1: 'h1', heading2: 'h2', heading3: 'h3' };
+
 export function docTypeOf(b: Block): DocType {
   const t = asString(b.payload.type, 'paragraph');
-  return (DOC_TYPES as readonly string[]).includes(t) ? (t as DocType) : 'paragraph';
+  if ((DOC_TYPES as readonly string[]).includes(t)) return t as DocType;
+  return LEGACY_DOC_TYPES[t] ?? 'paragraph';
 }
 
 export function orderOf(b: Block): number {
