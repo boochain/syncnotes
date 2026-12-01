@@ -132,11 +132,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
           )
           .id;
     } else {
-      sync.update(
-        _id!,
-        title: title.isEmpty ? '新笔记' : title,
-        payload: _mergedPayload(sync, _id, _body.text),
-      );
+      sync.update(_id!, title: title.isEmpty ? '新笔记' : title, payload: _mergedPayload(sync, _id, _body.text));
     }
     _dirtyNotifier.value = false;
   }
@@ -196,10 +192,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Glass.backdropListenable,
-      builder: (context, _) => _buildEditor(context),
-    );
+    return ListenableBuilder(listenable: Glass.backdropListenable, builder: (context, _) => _buildEditor(context));
   }
 
   Widget _buildEditor(BuildContext context) {
@@ -238,17 +231,13 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     }
 
     Widget fmtBtn(String tip, IconData icon, VoidCallback onTap) => Tooltip(
-          message: tip,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.s),
-            onTap: onTap,
-            child: SizedBox(
-              width: 34,
-              height: 32,
-              child: Icon(icon, size: 16, color: c.text2),
-            ),
-          ),
-        );
+      message: tip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.s),
+        onTap: onTap,
+        child: SizedBox(width: 34, height: 32, child: Icon(icon, size: 16, color: c.text2)),
+      ),
+    );
 
     final formatBar = Container(
       padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 3),
@@ -323,11 +312,8 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
 
     final previewPane = ValueListenableBuilder<String>(
       valueListenable: _previewText,
-      builder: (context, md, _) => Markdown(
-        data: md.trim().isEmpty ? '*暂无正文内容*' : md,
-        selectable: true,
-        padding: const EdgeInsets.all(Gap.xl),
-      ),
+      builder: (context, md, _) =>
+          Markdown(data: md.trim().isEmpty ? '*暂无正文内容*' : md, selectable: true, padding: const EdgeInsets.all(Gap.xl)),
     );
 
     final Widget bodyContent;
@@ -417,25 +403,35 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
             titleSpacing: Gap.s,
             title: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: c.fill.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: c.separator.withValues(alpha: 0.55)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      modeChip(_NoteViewMode.edit, '编辑'),
-                      if (wide) modeChip(_NoteViewMode.split, '分栏'),
-                      modeChip(_NoteViewMode.preview, '预览'),
-                    ],
+                // 窄屏真实字体下标题栏可能只剩 100px 左右：分段控件可缩小，不溢出
+                Flexible(
+                  flex: 0,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: c.fill.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: c.separator.withValues(alpha: 0.55)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          modeChip(_NoteViewMode.edit, '编辑'),
+                          if (wide) modeChip(_NoteViewMode.split, '分栏'),
+                          modeChip(_NoteViewMode.preview, '预览'),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: Gap.m),
                 if (wide && activeMode != _NoteViewMode.preview)
-                  Expanded(child: Align(alignment: Alignment.centerLeft, child: formatBar)),
+                  Expanded(
+                    child: Align(alignment: Alignment.centerLeft, child: formatBar),
+                  ),
               ],
             ),
             actions: [
@@ -479,15 +475,17 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
                   ),
                 ),
               ],
-              Center(
-                child: ValueListenableBuilder<String>(
-                  valueListenable: _statsText,
-                  builder: (context, s, _) => Padding(
-                    padding: const EdgeInsets.only(right: Gap.s),
-                    child: Text(s, style: tt.bodySmall?.copyWith(color: c.text3)),
+              // 字数统计在手机竖屏上让位给标题栏里的分段控件
+              if (MediaQuery.sizeOf(context).width >= 420)
+                Center(
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: _statsText,
+                    builder: (context, s, _) => Padding(
+                      padding: const EdgeInsets.only(right: Gap.s),
+                      child: Text(s, style: tt.bodySmall?.copyWith(color: c.text3)),
+                    ),
                   ),
                 ),
-              ),
               ValueListenableBuilder<bool>(
                 valueListenable: _dirtyNotifier,
                 builder: (context, dirty, _) => Tooltip(
@@ -515,10 +513,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
           body: Column(
             children: [
               if (!wide && activeMode != _NoteViewMode.preview)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs),
-                  child: formatBar,
-                ),
+                Padding(padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.xs), child: formatBar),
               Expanded(child: MotionSwitch(child: bodyContent)),
             ],
           ),

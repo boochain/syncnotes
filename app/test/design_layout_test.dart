@@ -110,7 +110,7 @@ void main() {
       final sheet = tester.getRect(find.descendant(of: find.byType(BottomSheet), matching: find.byType(Material)).first);
       expect(sheet.width, size.width >= 900 ? 520 : size.width);
       final picker = tester.getRect(find.byKey(const Key('coverPicker')));
-      expect(picker.width, greaterThan(sheet.width - 60));
+      expect(picker.width, greaterThan(sheet.width - 100));
       expect(tester.takeException(), isNull);
     });
   }

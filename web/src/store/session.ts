@@ -15,29 +15,54 @@ export interface Session {
 }
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type GlassQuality = 'high' | 'medium' | 'low' | 'off';
+/** 与 App「外观」一致：标准 / 更通透 / 纯色（省电）。 */
+export type GlassQuality = 'standard' | 'premium' | 'minimal';
+export type BgPreset = 'default' | 'sea' | 'dusk' | 'paper' | 'ink';
 export type InboxView = 'canvas' | 'list';
-export type FilterKind = 'all' | 'message' | 'note' | 'file' | 'folder' | 'page';
+/** 与 App 收件箱筛选一致：全部 / 消息 / 页面（含旧 Markdown 笔记）/ 文件（含文件夹）。 */
+export type FilterKind = 'all' | 'msg' | 'page' | 'file';
 
 export interface UiSettings {
   theme: ThemeMode;
+  /** 半透明材质 */
+  material: boolean;
+  /** 流体动态背景 */
   fluid: boolean;
-  glassOpacity: number; // 0.2–0.9
-  refraction: number; // 0–1
+  /** 材质浓度 0.22–0.88（与 App 同范围） */
+  glassOpacity: number;
   quality: GlassQuality;
+  preset: BgPreset;
   inboxView: InboxView;
   defaultViewedMode: 'per_device' | 'global';
+  /** 新内容通知（浏览器通知，需授权） */
+  notify: boolean;
 }
 
 export const defaultSettings: UiSettings = {
   theme: 'system',
+  material: true,
   fluid: true,
-  glassOpacity: 0.52,
-  refraction: 0.65,
-  quality: 'high',
+  glassOpacity: 0.42,
+  quality: 'standard',
+  preset: 'default',
   inboxView: 'canvas',
   defaultViewedMode: 'per_device',
+  notify: false,
 };
+
+/** v0.8.2 及更早的设置值迁移到 v0.8.3 的名字。 */
+export function migrateSettings(raw: Record<string, unknown>): UiSettings {
+  const s: Record<string, unknown> = { ...defaultSettings, ...raw };
+  const q = raw.quality;
+  if (q === 'high' || q === 'medium') s.quality = 'standard';
+  else if (q === 'low' || q === 'off') s.quality = 'minimal';
+  else if (q !== 'standard' && q !== 'premium' && q !== 'minimal') s.quality = 'standard';
+  const op = Number(s.glassOpacity);
+  s.glassOpacity = Number.isFinite(op) ? Math.min(0.88, Math.max(0.22, op)) : defaultSettings.glassOpacity;
+  if (!['default', 'sea', 'dusk', 'paper', 'ink'].includes(String(s.preset))) s.preset = 'default';
+  delete s.refraction;
+  return s as unknown as UiSettings;
+}
 
 export function getDeviceId(): string {
   let id = localStorage.getItem(DEVICE);
@@ -65,11 +90,12 @@ export function saveSession(s: Session | null): void {
   else localStorage.setItem(SESSION, JSON.stringify(s));
 }
 
+
 export function loadSettings(): UiSettings {
   try {
     const raw = localStorage.getItem(SETTINGS);
     if (!raw) return { ...defaultSettings };
-    return { ...defaultSettings, ...(JSON.parse(raw) as Partial<UiSettings>) };
+    return migrateSettings(JSON.parse(raw) as Record<string, unknown>);
   } catch {
     return { ...defaultSettings };
   }

@@ -67,7 +67,9 @@ const stickyColorOptions = <StickyColorOption>[
 ];
 
 StickyColorOption stickyColorOf(Block block) {
-  final key = block.payload['sticky_color'] as String? ?? 'default';
+  final raw = block.payload['sticky_color'] as String? ?? 'default';
+  // v0.8.0–0.8.2 网页版写入的旧键（urgent / important …）映射到 App 的键
+  final key = const {'urgent': 'red', 'important': 'amber', 'todo': 'blue', 'idea': 'purple', 'memo': 'green'}[raw] ?? raw;
   for (final opt in stickyColorOptions) {
     if (opt.key == key) return opt;
   }
@@ -253,7 +255,7 @@ Future<void> showStickyColorPicker(BuildContext context, Block block, {Offset? a
     barrierDismissible: true,
     barrierLabel: '选择便签颜色',
     barrierColor: Colors.transparent,
-    transitionDuration: Motion.short3,
+    transitionDuration: kMenuEnter,
     pageBuilder: (ctx, a1, a2) {
       final size = MediaQuery.sizeOf(ctx);
       final c = AppColors.of(ctx);
@@ -271,8 +273,9 @@ Future<void> showStickyColorPicker(BuildContext context, Block block, {Offset? a
             left: left,
             top: top,
             width: panelW,
-            child: Glass(
-              radius: 18,
+            child: CardSurface(
+              radius: OverlayTokens.radiusMenu,
+              child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Material(
                 type: MaterialType.transparency,
@@ -303,13 +306,18 @@ Future<void> showStickyColorPicker(BuildContext context, Block block, {Offset? a
                   ],
                 ),
               ),
+              ),
             ),
           ),
         ],
       );
     },
-    transitionBuilder: (ctx, animation, secondaryAnimation, child) =>
-        MotionFade(animation: animation, child: child),
+    transitionBuilder: (ctx, animation, secondaryAnimation, child) => OverlayGrow(
+      animation: animation,
+      origin: anchor == null ? null : Rect.fromCenter(center: anchor, width: 1, height: 1),
+      fromScale: 0.85,
+      child: child,
+    ),
   );
 }
 

@@ -372,6 +372,13 @@ export class SyncEngine {
       if (latest > this.lastSeq) this.lastSeq = latest;
       this.catchingUp = false;
       this.flushOutbox();
+    } else if (type === 'resync') {
+      // 服务器已用备份替换账号数据（与 App 相同）：丢掉本地缓存和待发队列，从 0 重新拉取。
+      this.outbox = [];
+      this.blocks.clear();
+      this.lastSeq = 0;
+      this.catchingUp = true;
+      this.send({ type: 'sync_since', since_seq: 0 });
     } else if (type === 'error') {
       this.lastError = String(msg.message ?? '同步错误');
     } else if (type === 'pong') {
@@ -379,6 +386,37 @@ export class SyncEngine {
     }
     this.save();
     this.notify();
+  }
+
+  /** 立即同步：重连并把待发队列增量发出（已同步的不重传）。 */
+  reconnectNow(): void {
+    if (this.serverUrl && this.token) this.connect(this.serverUrl, this.token);
+  }
+
+  /** 清除本地缓存并重新同步：保留未同步的修改，其余丢掉后从 0 拉取（App `clearLocal(keepPending: true)`）。 */
+  clearLocal(): void {
+    for (const [id, b] of [...this.blocks]) if (!b.pending) this.blocks.delete(id);
+    this.lastSeq = 0;
+    this.save();
+    this.notify();
+    this.reconnectNow();
+  }
+
+  /** 重传本地缓存：把本机已有的块再发给服务器；服务器按 LWW，更新的内容不会被盖掉。返回条数。 */
+  reuploadLocal(): number {
+    let n = 0;
+    for (const b of this.blocks.values()) {
+      if (b.kind === 'unknown') continue;
+      this.enqueue(toUpsertMessage(b));
+      n++;
+    }
+    this.notify();
+    return n;
+  }
+
+  /** 导出本机缓存（不需要连服务器）。 */
+  exportLocal(): { blocks: Block[]; outbox: Record<string, unknown>[]; lastSeq: number } {
+    return { blocks: [...this.blocks.values()], outbox: [...this.outbox], lastSeq: this.lastSeq };
   }
 
   /** Test helper: pretend the socket is online so outbox can be inspected / flushed. */

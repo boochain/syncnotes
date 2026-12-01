@@ -19,7 +19,6 @@ import 'services/auth_api.dart';
 import 'services/settings.dart';
 import 'sync/local_store.dart';
 import 'sync/sync_client.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'ui/app_shell.dart';
 import 'ui/back_handler.dart';
@@ -65,14 +64,6 @@ Future<void> _main(List<String> args) async {
   Glass.preset.value = settings.bgPreset;
   Glass.bgImage.value = settings.bgImagePath;
   Glass.bgDim.value = settings.bgImageDim;
-  if (Glass.useShader) {
-    try {
-      await LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
-    } catch (e, st) {
-      debugPrint('glass init failed: $e\n$st');
-      Glass.useShader = false;
-    }
-  }
 
   final dir = await getApplicationSupportDirectory();
   settings.localDataDir = dir.path;
@@ -80,13 +71,7 @@ Future<void> _main(List<String> args) async {
     settings: settings,
     store: FileStore(File('${dir.path}${Platform.pathSeparator}syncnotes_cache.json')),
   );
-  runApp(Glass.useShader
-      ? LiquidGlassWidgets.wrap(
-          brightnessResolver: Theme.maybeBrightnessOf,
-          adaptiveQuality: false,
-          child: app,
-        )
-      : app);
+  runApp(app);
 }
 
 ThemeData buildTheme(Brightness b) => buildAppTheme(b, preset: Glass.preset.value);
@@ -123,7 +108,7 @@ class _SyncNotesAppState extends State<SyncNotesApp> with WidgetsBindingObserver
   late AppServices _services;
   bool _loggedIn = false;
   final _rootNav = GlobalKey<NavigatorState>();
-  final _popupObserver = PopupCoverObserver();
+  final _originObserver = TapOriginObserver();
 
   /// 桌面端 Esc 关闭当前页面：只在焦点树里没人处理 Esc 时才生效
   /// （对话框、菜单、搜索框自己的 Esc 优先），到根页面不做任何事。
@@ -138,6 +123,7 @@ class _SyncNotesAppState extends State<SyncNotesApp> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    TapOrigin.install();
     if (isDesktop) FocusManager.instance.addLateKeyEventHandler(_lateEscape);
     _sync = _newClient();
     _services = _makeServices();
@@ -230,7 +216,7 @@ class _SyncNotesAppState extends State<SyncNotesApp> with WidgetsBindingObserver
         valueListenable: _themeMode,
         builder: (context, mode, _) => MaterialApp(
         navigatorKey: _rootNav,
-        navigatorObservers: [_popupObserver],
+        navigatorObservers: [_originObserver],
         themeMode: mode,
         title: 'SyncNotes',
         debugShowCheckedModeBanner: false,

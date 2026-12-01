@@ -237,9 +237,9 @@ ThemeData buildAppTheme(Brightness b, {DesignLanguage? language, String preset =
         shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: rL, side: hairline)),
       ),
     ),
-    // 对话框是不透明圆角卡片；下层页面由 PopupCover 换成背景图，这里只留很淡的压暗
+    // 对话框是实心圆角卡片；后面的内容保持可见，只加淡压暗（OverlayTokens.scrim）
     dialogTheme: DialogThemeData(
-      barrierColor: const Color(0x1F000000),
+      barrierColor: OverlayTokens.scrim(b == Brightness.dark),
       backgroundColor: c.elevated.withValues(alpha: 1),
       surfaceTintColor: Colors.transparent,
       elevation: 12,

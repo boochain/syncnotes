@@ -81,8 +81,8 @@ Future<Block?> showQuickSwitcher(BuildContext context, SyncClient sync) => showG
       context: context,
       barrierDismissible: true,
       barrierLabel: '关闭',
-      barrierColor: Colors.black26,
-      transitionDuration: Motion.short4,
+      barrierColor: OverlayTokens.scrim(Theme.of(context).brightness == Brightness.dark),
+      transitionDuration: Motion.medium1,
       pageBuilder: (c, _, _) => _QuickSwitcher(sync: sync),
       transitionBuilder: (_, animation, _, child) => MotionFade(animation: animation, child: child),
     );
@@ -109,11 +109,11 @@ class _QuickSwitcherState extends State<_QuickSwitcher> {
     return Align(
       alignment: h < 500 ? Alignment.topCenter : const Alignment(0, -0.6),
       child: Padding(
-        padding: const EdgeInsets.all(Gap.l),
-        // v0.8.2：不透明卡片
+        padding: EdgeInsets.all(OverlayTokens.inset(MediaQuery.sizeOf(context).width)),
+        // 实心卡片：后面的页面保持可见（淡压暗），卡片自己的文字清楚
         child: CardSurface(
           key: const Key('quickSwitcher'),
-          radius: AppRadius.l,
+          radius: OverlayTokens.radiusCard,
           child: Material(
             type: MaterialType.transparency,
             child: ConstrainedBox(
