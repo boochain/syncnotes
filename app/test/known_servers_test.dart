@@ -60,6 +60,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('knownServer:https://notes.example.com')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('forgetServer:https://notes.example.com')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('forgetServer:https://notes.example.com')));
     await tester.pumpAndSettle();
 
@@ -105,6 +107,8 @@ void main() {
       200,
       scrollable: find.descendant(of: find.byKey(const Key('settingsList')), matching: find.byType(Scrollable)),
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('forgetServer:https://notes.example.com')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('forgetServer:https://notes.example.com')));
     await tester.pumpAndSettle();
 

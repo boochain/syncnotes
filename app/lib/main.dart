@@ -19,7 +19,6 @@ import 'services/auth_api.dart';
 import 'services/settings.dart';
 import 'sync/local_store.dart';
 import 'sync/sync_client.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'ui/app_shell.dart';
 import 'ui/back_handler.dart';
@@ -65,14 +64,6 @@ Future<void> _main(List<String> args) async {
   Glass.preset.value = settings.bgPreset;
   Glass.bgImage.value = settings.bgImagePath;
   Glass.bgDim.value = settings.bgImageDim;
-  if (Glass.useShader) {
-    try {
-      await LiquidGlassWidgets.initialize(enablePerformanceMonitor: false);
-    } catch (e, st) {
-      debugPrint('glass init failed: $e\n$st');
-      Glass.useShader = false;
-    }
-  }
 
   final dir = await getApplicationSupportDirectory();
   settings.localDataDir = dir.path;
@@ -80,13 +71,7 @@ Future<void> _main(List<String> args) async {
     settings: settings,
     store: FileStore(File('${dir.path}${Platform.pathSeparator}syncnotes_cache.json')),
   );
-  runApp(Glass.useShader
-      ? LiquidGlassWidgets.wrap(
-          brightnessResolver: Theme.maybeBrightnessOf,
-          adaptiveQuality: false,
-          child: app,
-        )
-      : app);
+  runApp(app);
 }
 
 ThemeData buildTheme(Brightness b) => buildAppTheme(b, preset: Glass.preset.value);

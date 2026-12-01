@@ -1,21 +1,19 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'acrylic.dart';
 import 'ds.dart';
 import 'motion.dart';
-import 'theme.dart';
 import 'tokens.dart';
 
-/// 浮层与导航栏材质（基于 `liquid_glass_widgets` + Fresnel 双层镜面高光与色散折射边缘实现 Apple Liquid Glass）。
+/// 浮层与导航栏材质（v0.8.3：Apple 系统材质 / Fluent Acrylic 风格，见 [AcrylicSurface]）。
 ///
-/// 实时响应 `opacity`（玻璃透光与模糊强度）、`refraction`（折射厚度、镜面高光光斑与色散虹彩边）、
-/// `quality`（minimal / standard / premium 三档光学质感）以及 `fluidBg`（流体动态背景）。
+/// 响应 `opacity`（色调不透明度）、`quality`（minimal 纯色调 / standard σ16 / premium σ24 模糊）
+/// 以及 `fluidBg`（流体动态背景）。`refraction` 只为兼容旧设置保留，不再画折射光斑。
 class Glass extends StatelessWidget {
   static bool useShader = true;
 
@@ -88,10 +86,6 @@ class Glass extends StatelessWidget {
     return (phase / step).round() * step;
   }
 
-  static GlassQuality resolveQuality(String q) => switch (q) {
-    'premium' => GlassQuality.premium,
-    _ => GlassQuality.standard,
-  };
 
   /// 折射滑块归一化强度 0.0 – 1.0，供所有液态玻璃表面实时联动光学参数。
   static double refractionStrength(double ior, String qName) {
@@ -142,132 +136,57 @@ class Glass extends StatelessWidget {
     return base.withValues(alpha: alpha);
   }
 
+  /// 材质档位 → 色调不透明度（越高越实，正文对比度越好）。
+  static double tintOpacityFor(double alpha, String qName) {
+    final n = ((alpha - 0.22) / (0.88 - 0.22)).clamp(0.0, 1.0);
+    final lo = qName == 'premium' ? 0.66 : 0.72;
+    return lo + (0.94 - lo) * n;
+  }
+
+  /// 克制的模糊：minimal 不模糊（纯色调），standard σ16，premium σ24。
+  static double materialBlurFor(String qName) => switch (qName) {
+    'minimal' => 0.0,
+    'premium' => 24.0,
+    _ => 16.0,
+  };
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([enabled, opacity, refraction, quality]),
+      listenable: Listenable.merge([enabled, opacity, quality]),
       builder: (context, _) {
         final on = enabled.value;
-        final alpha = opacity.value;
-        final ior = refraction.value;
-        final qName = quality.value;
-        final inner = padding == null
-            ? child
-            : Padding(padding: padding!, child: child);
-        final deco = floatingDecoration(context, radius: radius);
-        final dpr = MediaQuery.devicePixelRatioOf(context);
-        final bend = refractsAt(dpr);
+        final inner = padding == null ? child : Padding(padding: padding!, child: child);
         final dark = Theme.of(context).brightness == Brightness.dark;
-        final q = resolveQuality(qName);
-        final rStr = refractionStrength(ior, qName);
-        final blur = blurSigmaFor(alpha, qName);
-        final shaderActive =
-            useShader && on && qName != 'minimal' && radius > 0;
-
+        final qName = quality.value;
         final Widget body;
-        if (shaderActive) {
-          body = GlassContainer(
-            useOwnLayer: true,
-            quality: q,
-            clipBehavior: Clip.antiAlias,
-            shape: LiquidRoundedSuperellipse(borderRadius: radius),
-            settings: LiquidGlassSettings(
-              glassColor: tint(
-                context,
-                frosted: true,
-                alpha: (alpha * (dark ? 0.56 : 0.68)).clamp(0.14, 0.72),
-              ),
-              blur: blur,
-              thickness: bend ? (14.0 + rStr * 22.0) : 0,
-              refractiveIndex: bend ? ior : 1.0,
-              saturation: (dark ? 1.32 : 1.24) + rStr * 0.34,
-              lightIntensity: (dark ? 0.56 : 0.70) + rStr * 0.30,
-              glowIntensity: (dark ? 0.30 : 0.26) + rStr * 0.34,
-              chromaticAberration: bend ? (0.02 + rStr * 0.085) : 0,
-              bodyMode: GlassBodyMode.clear,
+        if (on) {
+          body = AcrylicSurface(
+            radius: radius,
+            style: AcrylicStyle(
+              tint: AppColors.of(context).elevated,
+              tintOpacity: tintOpacityFor(opacity.value, qName),
+              blurSigma: materialBlurFor(qName),
+              noise: useShader && qName != 'minimal',
             ),
-            child: CustomPaint(
-              foregroundPainter: _LiquidRimPainter(
-                radius: radius,
-                dark: dark,
-                strength: rStr,
-                premium: qName == 'premium',
-                glintBias: 0.62,
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Colors.white.withValues(
-                        alpha:
-                            (dark ? 0.14 : 0.50) + rStr * (dark ? 0.10 : 0.18),
-                      ),
-                      Colors.transparent,
-                      Colors.white.withValues(
-                        alpha: (dark ? 0.05 : 0.14) + rStr * 0.06,
-                      ),
-                    ],
-                    stops: const [0.0, 0.48, 1.0],
-                  ),
-                ),
-                child: inner,
-              ),
-            ),
-          );
-        } else if (on) {
-          body = ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-              child: CustomPaint(
-                foregroundPainter: _LiquidRimPainter(
-                  radius: radius,
-                  dark: dark,
-                  strength: rStr,
-                  premium: false,
-                  glintBias: 0.62,
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Color.alphaBlend(
-                          Colors.white.withValues(alpha: dark ? 0.12 : 0.48),
-                          tint(context, frosted: true, alpha: alpha),
-                        ),
-                        tint(
-                          context,
-                          frosted: true,
-                          alpha: (alpha + 0.06).clamp(0.18, 0.84),
-                        ),
-                      ],
-                    ),
-                  ),
-                  child: inner,
-                ),
-              ),
-            ),
+            child: inner,
           );
         } else {
           body = DecoratedBox(
             decoration: BoxDecoration(
               color: tint(context, frosted: false),
               borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: hairlineColor(dark)),
             ),
             child: inner,
           );
         }
-
         return Padding(
           padding: margin ?? EdgeInsets.zero,
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
-              boxShadow: on ? deco.boxShadow : const [],
+              boxShadow: materialShadow(dark, elevation: 1.5),
             ),
             child: body,
           ),
@@ -275,191 +194,6 @@ class Glass extends StatelessWidget {
       },
     );
   }
-}
-
-/// Fresnel 液态玻璃折射线 + 标志性顶部镜面聚焦光斑（还原 Apple macOS Tahoe & iOS 26 概念图质感）。
-class _LiquidRimPainter extends CustomPainter {
-  final double radius;
-  final bool dark;
-  final double strength;
-  final bool premium;
-  final Color? accent;
-  final double glintBias;
-
-  const _LiquidRimPainter({
-    required this.radius,
-    required this.dark,
-    required this.strength,
-    required this.premium,
-    this.accent,
-    this.glintBias = 0.68,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      rect.deflate(0.7),
-      Radius.circular(radius),
-    );
-
-    // 1. 主 Fresnel 液态高光描边（左上/右上明亮折光 → 中段通透 → 底部柔和回光）
-    final topAlpha = ((dark ? 0.40 : 0.90) + strength * (dark ? 0.36 : 0.10))
-        .clamp(0.0, 1.0);
-    final midAlpha = ((dark ? 0.10 : 0.28) + strength * 0.12).clamp(0.0, 1.0);
-    final botAlpha = ((dark ? 0.24 : 0.62) + strength * 0.22).clamp(0.0, 1.0);
-
-    final rimPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2 + strength * 1.35
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withValues(alpha: topAlpha),
-          (accent ?? Colors.white).withValues(alpha: midAlpha),
-          Colors.white.withValues(alpha: botAlpha),
-        ],
-        stops: const [0.0, 0.50, 1.0],
-      ).createShader(rect);
-    canvas.drawRRect(rrect, rimPaint);
-
-    // 2. 色散棱镜内边（随折射滑块与 premium 档位增强）
-    if (strength > 0.02 || premium) {
-      final chromaAlpha = (0.08 + strength * (premium ? 0.72 : 0.50)).clamp(
-        0.0,
-        0.86,
-      );
-      final innerRect = RRect.fromRectAndRadius(
-        rect.deflate(2.0),
-        Radius.circular((radius - 1.5).clamp(0.0, radius)),
-      );
-      final chromaPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = (premium ? 1.7 : 1.25) + strength * 1.1
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            const Color(0xFF7DD3FC).withValues(alpha: chromaAlpha),
-            Colors.transparent,
-            const Color(0xFFC084FC).withValues(alpha: chromaAlpha * 0.9),
-          ],
-          stops: const [0.0, 0.5, 1.0],
-        ).createShader(rect);
-      canvas.drawRRect(innerRect, chromaPaint);
-    }
-
-    // 3. 顶部微弱镜面高光（仅在宽卡片/胶囊上绘制，避免在小圆形按钮上产生白斑）
-    if (size.width >= 96 && size.height >= 28) {
-      final glintCx = (size.width * glintBias)
-          .clamp(
-            radius + 18.0,
-            math.max(radius + 18.0, size.width - radius - 18.0),
-          )
-          .toDouble();
-      final specWidth = (size.width * 0.44).clamp(32.0, 160.0).toDouble();
-      final startX = (glintCx - specWidth / 2).clamp(radius * 0.65, size.width);
-      final endX = (glintCx + specWidth / 2).clamp(
-        0.0,
-        size.width - radius * 0.65,
-      );
-
-      if (endX > startX + 12) {
-        final bloomRect = Rect.fromCenter(
-          center: Offset(glintCx, 1.0),
-          width: specWidth * 0.85,
-          height: 10,
-        );
-        final bloomPaint = Paint()
-          ..shader = RadialGradient(
-            center: Alignment.center,
-            radius: 0.62,
-            colors: [
-              Colors.white.withValues(
-                alpha: ((dark ? 0.22 : 0.40) + strength * 0.12).clamp(
-                  0.0,
-                  0.56,
-                ),
-              ),
-              Colors.white.withValues(
-                alpha: ((dark ? 0.06 : 0.12) + strength * 0.04).clamp(
-                  0.0,
-                  0.22,
-                ),
-              ),
-              Colors.transparent,
-            ],
-            stops: const [0.0, 0.45, 1.0],
-          ).createShader(bloomRect);
-        canvas.save();
-        canvas.clipRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(radius)),
-        );
-        canvas.drawOval(bloomRect, bloomPaint);
-        canvas.restore();
-
-        final specPaint = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.35 + strength * 0.45
-          ..strokeCap = StrokeCap.round
-          ..shader = LinearGradient(
-            colors: [
-              Colors.transparent,
-              Colors.white.withValues(
-                alpha: ((dark ? 0.55 : 0.82) + strength * 0.12).clamp(
-                  0.0,
-                  0.94,
-                ),
-              ),
-              Colors.transparent,
-            ],
-          ).createShader(Rect.fromLTWH(startX, 0, endX - startX, 2));
-        canvas.drawLine(Offset(startX, 0.9), Offset(endX, 0.9), specPaint);
-      }
-    }
-
-    // 4. 底部左下角微弱对称反光条（增强液态玻璃厚度立体感）
-    final botWidth = (size.width * 0.34).clamp(20.0, 110.0);
-    final botStart = (size.width * 0.18).clamp(radius * 0.6, size.width);
-    final botEnd = (botStart + botWidth).clamp(0.0, size.width - radius * 0.6);
-    if (botEnd > botStart + 8) {
-      final botPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.15
-        ..strokeCap = StrokeCap.round
-        ..shader =
-            LinearGradient(
-              colors: [
-                Colors.transparent,
-                Colors.white.withValues(
-                  alpha: ((dark ? 0.26 : 0.58) + strength * 0.14).clamp(
-                    0.0,
-                    0.82,
-                  ),
-                ),
-                Colors.transparent,
-              ],
-            ).createShader(
-              Rect.fromLTWH(botStart, size.height - 2, botEnd - botStart, 2),
-            );
-      canvas.drawLine(
-        Offset(botStart, size.height - 1.1),
-        Offset(botEnd, size.height - 1.1),
-        botPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _LiquidRimPainter old) =>
-      old.radius != radius ||
-      old.dark != dark ||
-      old.strength != strength ||
-      old.premium != premium ||
-      old.accent != accent ||
-      old.glintBias != glintBias;
 }
 
 /// 窗口底色与 Apple 流体动态环境光场 / 自定义壁纸层。
@@ -841,7 +575,6 @@ class SpecularGlassCard extends StatelessWidget {
         final c = AppColors.of(context);
         final dark = Theme.of(context).brightness == Brightness.dark;
         final alpha = Glass.opacity.value;
-        final ior = Glass.refraction.value;
         final qName = Glass.quality.value;
         final translucent = Glass.surfaceTranslucent;
 
@@ -865,146 +598,28 @@ class SpecularGlassCard extends StatelessWidget {
           );
         }
 
-        final rStr = Glass.refractionStrength(ior, qName);
-        final blur = Glass.blurSigmaFor(alpha, qName);
         final active = hover || elevated;
-        // 保持高通透度，让底层流体极光清晰折射穿透玻璃卡片
-        final baseAlpha = dark
-            ? (active
-                  ? (alpha * 0.58).clamp(0.18, 0.56)
-                  : (alpha * 0.38).clamp(0.12, 0.44))
-            : (active
-                  ? (alpha * 0.84).clamp(0.26, 0.68)
-                  : (alpha * 0.62).clamp(0.20, 0.56));
-        final baseColor = tintAccent != null
-            ? Color.lerp(
-                c.elevated,
-                tintAccent,
-                dark ? 0.30 : 0.20,
-              )!.withValues(alpha: baseAlpha)
-            : c.elevated.withValues(alpha: baseAlpha);
-
+        final base = tintAccent != null ? Color.lerp(c.elevated, tintAccent, dark ? 0.22 : 0.14)! : c.elevated;
+        // 列表卡片不做背景模糊（120fps），只用近实心色调 + 发丝描边 + 顶部内高光 + 柔和阴影
+        final tintOpacity = (Glass.tintOpacityFor(alpha, qName) + (active ? 0.04 : 0)).clamp(0.0, 0.98);
         return AnimatedContainer(
           duration: Motion.short3,
           curve: MotionCurves.standard,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(radius),
-            boxShadow: [
-              BoxShadow(
-                color:
-                    (tintAccent != null && active ? tintAccent! : Colors.black)
-                        .withValues(
-                          alpha: dark
-                              ? (elevated
-                                    ? 0.58
-                                    : hover
-                                    ? 0.46
-                                    : 0.34)
-                              : (elevated
-                                    ? 0.18
-                                    : hover
-                                    ? 0.12
-                                    : 0.07),
-                        ),
-                blurRadius: elevated ? 34 : (hover ? 26 : 18),
-                spreadRadius: elevated ? 2 : 0,
-                offset: Offset(0, elevated ? 16 : (hover ? 10 : 6)),
-              ),
-            ],
+            boxShadow: materialShadow(dark, elevation: elevated ? 3 : (hover ? 2 : 1)),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: _maybeBlur(
-              enabled: qName == 'premium',
-              sigma: blur,
-              child: CustomPaint(
-                foregroundPainter: _LiquidRimPainter(
-                  radius: radius,
-                  dark: dark,
-                  strength: active ? (rStr + 0.24).clamp(0.0, 1.0) : rStr,
-                  premium: qName == 'premium',
-                  accent: tintAccent,
-                  glintBias: 0.68,
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(radius),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Color.alphaBlend(
-                          Colors.white.withValues(
-                            alpha:
-                                (dark ? 0.12 : 0.52) +
-                                rStr * (dark ? 0.08 : 0.14),
-                          ),
-                          baseColor,
-                        ),
-                        baseColor,
-                        Color.alphaBlend(
-                          (tintAccent ?? Colors.black).withValues(
-                            alpha: dark ? 0.18 : 0.04,
-                          ),
-                          baseColor,
-                        ),
-                      ],
-                      stops: const [0.0, 0.48, 1.0],
-                    ),
-                  ),
-                  child: Stack(
-                    fit: StackFit.passthrough,
-                    children: [
-                      // 顶部液态焦散漫反射光晕
-                      Positioned(
-                        top: -20,
-                        left: -8,
-                        right: -8,
-                        height: 52,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: RadialGradient(
-                                center: const Alignment(0.32, -0.45),
-                                radius: 0.72,
-                                colors: [
-                                  Colors.white.withValues(
-                                    alpha:
-                                        ((dark ? 0.16 : 0.38) +
-                                                rStr * (dark ? 0.12 : 0.20) +
-                                                (active ? 0.08 : 0.0))
-                                            .clamp(0.0, 0.78),
-                                  ),
-                                  Colors.transparent,
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      child,
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          child: AcrylicSurface(
+            radius: radius,
+            style: AcrylicStyle(tint: base, tintOpacity: tintOpacity, noise: false),
+            customBorder: tintAccent != null ? Border.all(color: tintAccent!.withValues(alpha: 0.35)) : null,
+            child: child,
           ),
         );
       },
     );
   }
 
-  static Widget _maybeBlur({
-    required bool enabled,
-    required double sigma,
-    required Widget child,
-  }) {
-    if (!enabled) return child;
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-      child: child,
-    );
-  }
 }
 
 /// 列表卡片用的轻量玻璃边：只画折射边缘与高光，不做 BackdropFilter，以免一行一张模糊层打掉 120fps。
@@ -1022,30 +637,12 @@ class GlassSheen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!Glass.surfaceTranslucent) return child;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return ListenableBuilder(
-      listenable: Listenable.merge([Glass.refraction, Glass.quality]),
-      builder: (context, _) {
-        final rStr = Glass.refractionStrength(
-          Glass.refraction.value,
-          Glass.quality.value,
-        );
-        return CustomPaint(
-          foregroundPainter: _LiquidRimPainter(
-            radius: radius,
-            dark: dark,
-            strength: rStr,
-            premium: Glass.quality.value == 'premium',
-            accent: accent,
-          ),
-          child: child,
-        );
-      },
-    );
+    // v0.8.3：只留顶部 1px 渐隐内高光，不再画折射彩边与光斑
+    return child;
   }
 }
 
-/// 侧边栏 / 抽屉 / 顶栏 / 底栏液态玻璃容器。
+/// 侧边栏 / 抽屉 / 顶栏 / 底栏材质容器（Fluent Mica / Apple sidebar material）。
 class Frosted extends StatelessWidget {
   final Widget child;
   final Color color;
@@ -1075,79 +672,19 @@ class Frosted extends StatelessWidget {
             child: child,
           );
         }
-        final alpha = Glass.opacity.value;
-        final ior = Glass.refraction.value;
         final qName = Glass.quality.value;
-        final dark = Theme.of(context).brightness == Brightness.dark;
-        final dpr = MediaQuery.devicePixelRatioOf(context);
-        final bend = Glass.refractsAt(dpr);
-        final rStr = Glass.refractionStrength(ior, qName);
-        final blur = Glass.blurSigmaFor(alpha, qName);
-
-        if (radius > 0 && Glass.useShader && on && qName != 'minimal') {
-          return GlassContainer(
-            useOwnLayer: true,
-            quality: Glass.resolveQuality(qName),
-            clipBehavior: Clip.antiAlias,
-            shape: LiquidRoundedSuperellipse(borderRadius: radius),
-            settings: LiquidGlassSettings(
-              glassColor: color.withValues(
-                alpha: (alpha * 0.76).clamp(0.16, 0.76),
-              ),
-              blur: blur,
-              thickness: bend ? (10.0 + rStr * 16.0) : 0,
-              refractiveIndex: bend ? ior : 1.0,
-              saturation: (dark ? 1.28 : 1.20) + rStr * 0.25,
-              lightIntensity: (dark ? 0.44 : 0.58) + rStr * 0.28,
-              glowIntensity: (dark ? 0.22 : 0.20) + rStr * 0.25,
-              chromaticAberration: bend ? (0.015 + rStr * 0.06) : 0,
-              bodyMode: GlassBodyMode.clear,
-            ),
-            child: CustomPaint(
-              foregroundPainter: _LiquidRimPainter(
-                radius: radius,
-                dark: dark,
-                strength: rStr,
-                premium: qName == 'premium',
-              ),
-              child: child,
-            ),
-          );
-        }
-
-        final topSheen = dark
-            ? Colors.white.withValues(alpha: 0.07 + rStr * 0.05)
-            : Colors.white.withValues(alpha: 0.52 + rStr * 0.14);
-        final effAlpha = (alpha * (dark ? 0.86 : 0.88)).clamp(0.24, 0.86);
-        final innerBox = DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color.alphaBlend(topSheen, color.withValues(alpha: effAlpha)),
-                color.withValues(alpha: (effAlpha + 0.06).clamp(0.28, 0.90)),
-              ],
-            ),
-            border: border,
-            borderRadius: radius > 0 ? BorderRadius.circular(radius) : null,
+        return AcrylicSurface(
+          radius: radius,
+          customBorder: border,
+          style: AcrylicStyle(
+            tint: color,
+            tintOpacity: Glass.tintOpacityFor(Glass.opacity.value, qName),
+            blurSigma: Glass.materialBlurFor(qName),
+            noise: Glass.useShader && qName != 'minimal',
+            highlight: radius > 0,
+            border: false,
           ),
           child: child,
-        );
-        if (radius > 0) {
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-              child: innerBox,
-            ),
-          );
-        }
-        return ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: innerBox,
-          ),
         );
       },
     );

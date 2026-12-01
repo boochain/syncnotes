@@ -237,8 +237,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 SettingsRow(
                   key: const Key('settingsGlass'),
                   icon: CupertinoIcons.drop,
-                  title: '液态玻璃',
-                  subtitle: st.liquidGlass ? '侧边栏、顶栏与悬浮底栏实时折射模糊背后内容与光场。' : '纯色界面',
+                  title: '半透明材质',
+                  subtitle: st.liquidGlass ? '侧边栏与浮动栏透出背后的背景（系统材质风格）。' : '纯色界面',
                   trailing: sw(st.liquidGlass, (v) {
                     st.liquidGlass = v;
                     Glass.enabled.value = v;
@@ -251,7 +251,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     icon: CupertinoIcons.sparkles,
                     title: '流体动态背景',
                     subtitle: st.fluidBackground
-                        ? '多光晕柔和流动，透过液态玻璃卡片产生实时折射光影。'
+                        ? '背景色彩缓慢流动。'
                         : '静态环境光场（更省电）',
                     trailing: sw(st.fluidBackground, (v) {
                       st.fluidBackground = v;
@@ -390,7 +390,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     icon: CupertinoIcons.photo_on_rectangle,
                     title: '自定义背景图片',
                     subtitle: st.bgImagePath == null
-                        ? '支持选择本地壁纸图片，配合液态玻璃实时折射模糊'
+                        ? '支持选择本地壁纸图片，透过半透明材质显示'
                         : '已启用自定义壁纸：${st.bgImagePath!.split(RegExp(r'[/\\]')).last}',
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -432,7 +432,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
                     child: Row(children: [
-                      Text('玻璃透明度', style: Theme.of(context).textTheme.bodySmall),
+                      Text('材质浓度', style: Theme.of(context).textTheme.bodySmall),
                       Expanded(
                         child: Slider(
                           value: st.glassOpacity,
@@ -449,31 +449,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 if (st.liquidGlass && Glass.useShader)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, 0),
-                    child: Row(children: [
-                      Text('玻璃折射率', style: Theme.of(context).textTheme.bodySmall),
-                      Expanded(
-                        child: Slider(
-                          value: st.glassRefraction,
-                          min: 1.00,
-                          max: 1.12,
-                          onChanged: (v) {
-                            st.glassRefraction = v;
-                            Glass.refraction.value = v;
-                            setState(() {});
-                          },
-                        ),
-                      ),
-                    ]),
-                  ),
-                if (st.liquidGlass && Glass.useShader)
-                  Padding(
                     padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.xs),
                     child: Wrap(spacing: Gap.s, runSpacing: Gap.s, children: [
                       for (final (id, label) in const [
-                        ('standard', '标准着色器'),
-                        ('premium', '高阶折射高光'),
-                        ('minimal', '轻量毛玻璃'),
+                        ('standard', '标准'),
+                        ('premium', '更通透'),
+                        ('minimal', '纯色（省电）'),
                       ])
                         ChoiceChip(
                           label: Text(label),
