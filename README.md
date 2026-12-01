@@ -2,12 +2,13 @@
 
 一个可自部署的多设备实时同步笔记、便签、消息与文件工具：在任意一台设备上发消息、写笔记、整理便签或传文件，其他设备**立即**同步。
 
-> **当前版本**：[v0.8.2](https://github.com/boochain/syncnotes/releases/latest) · [更新日志](docs/release-notes/v0.8.2.md) · [动效规范](docs/motion.md) · [设计系统](docs/design-system.md) · [服务端管理脚本](docs/server-script.md) · [密码找回与数据救援](docs/password-recovery.md) · [任务仪表盘](docs/task-dashboard.md) · [日历](docs/calendar.md) · [同步、备份与恢复](docs/backup-restore.md) · [网页版部署](docs/web-client.md)
+> **当前版本**：[v0.8.5](https://github.com/boochain/syncnotes/releases/latest) · [更新日志](docs/release-notes/v0.8.5.md) · [动效规范](docs/motion.md) · [设计系统](docs/design-system.md) · [服务端管理脚本](docs/server-script.md) · [密码找回与数据救援](docs/password-recovery.md) · [任务仪表盘](docs/task-dashboard.md) · [日历](docs/calendar.md) · [同步、备份与恢复](docs/backup-restore.md) · [网页版部署](docs/web-client.md)
 
 ---
 
-## 核心特性（v0.8.2）
+## 核心特性（v0.8.5）
 
+- **v0.8.5 打包修复**：v0.8.4 的 Android 安装包系统版本号仍是 0.8.3+31，无法覆盖 v0.8.3。本版为 0.8.5+32，签名与 v0.7.0 及之后正式版相同；CI 会拦住版本号或证书不符的安装包。产品改动见 [v0.8.4](docs/release-notes/v0.8.4.md)。见 [`docs/release-notes/v0.8.5.md`](docs/release-notes/v0.8.5.md)。
 - **v0.8.2 卡片式弹层**：所有弹出页面（笔记、页面、任务、日历编辑、设置、备份与同步、回收站、对话框、底部弹层、菜单、抽屉）都是不透明圆角卡片，四周只露流动背景；下层界面先模糊淡出再出卡片，进出动画对称，任何一帧都不叠字。App 与网页版一致。见 [`docs/release-notes/v0.8.2.md`](docs/release-notes/v0.8.2.md)。
 - **v0.8.1 修复版**：多设备同时修改时保留冲突副本、页面转场不再文字重叠、删除有退出动画、玻璃背景对比度达到 WCAG AA、登录限流、网页登录页与 App 统一等。见 [`docs/release-notes/v0.8.1.md`](docs/release-notes/v0.8.1.md)。
 - **v0.8.0 新增**
@@ -57,7 +58,7 @@ Linux 与 Windows 服务器压缩包内已分别附带管理脚本（也可从�
 ```bash
 sudo ./syncnotes-server.sh            # 打开中文菜单：临时运行 / 持久运行 / 安装为服务并开机自启 / 停止 / 状态 / 更新 / 卸载
 sudo ./syncnotes-server.sh install    # 直接安装为系统服务并开机自启（会逐项询问端口、目录等，回车用默认值）
-sudo ./syncnotes-server.sh update ./syncnotes-server-v0.8.2-linux-x86_64.tar.gz   # 升级，失败自动回滚
+sudo ./syncnotes-server.sh update ./syncnotes-server-v0.8.5-linux-x86_64.tar.gz   # 升级，失败自动回滚
 ```
 
 脚本会自动识别旧安装（旧 systemd 服务、nohup 或手动进程及其数据库），备份后再迁移到 `/opt/syncnotes`，配置保存在 `/etc/syncnotes/syncnotes.env`。脚本默认不修改防火墙（仅在交互确认或显式传入 `--open-firewall` 时放行）。详细说明见 [`docs/server-script.md`](docs/server-script.md)。
@@ -100,8 +101,8 @@ powershell -ExecutionPolicy Bypass -File .\syncnotes-server.ps1 backup
 压缩包内包含服务器程序、管理/救援脚本、README 和 `deploy/`（systemd / Docker / Caddy / Nginx 示例配置）。
 
 ```bash
-tar xzf syncnotes-server-v0.8.2-linux-x86_64.tar.gz
-cd syncnotes-server-v0.8.2-linux-x86_64
+tar xzf syncnotes-server-v0.8.5-linux-x86_64.tar.gz
+cd syncnotes-server-v0.8.5-linux-x86_64
 ./syncnotes-server --bind 0.0.0.0:7700
 ```
 
@@ -181,7 +182,7 @@ Android 上若搜索不到，请直接手动填写 IP（部分路由器/系统�
 | Windows | `SyncNotes-windows-x64.zip` | 解压后运行 `SyncNotes\syncnotes.exe`（已附带 VC++ 运行库） |
 | Linux | `SyncNotes-linux-x64.tar.gz` | 解压后运行 `SyncNotes/syncnotes`（需要 GTK3；托盘需 `libayatana-appindicator3-1`） |
 | Android | `SyncNotes-android.apk` | 允许“安装未知来源应用”后安装 |
-| 网页版 | `SyncNotes-web-v0.8.2.zip` | 解压后把 `syncnotes-web/` 放到任意静态主机，打开后填服务器地址；见 [`docs/web-client.md`](docs/web-client.md) |
+| 网页版 | `SyncNotes-web-v0.8.5.zip` | 解压后把 `syncnotes-web/` 放到任意静态主机，打开后填服务器地址；见 [`docs/web-client.md`](docs/web-client.md) |
 
 ### 网页版（独立站点）
 
@@ -274,13 +275,13 @@ SYNCNOTES_SERVER_BIN="$(pwd)/../server/target/release/syncnotes-server" flutter 
 
 ### 发布新版本
 
-1. 更新 `app/pubspec.yaml`（`version: X.Y.Z+N`，递增 `+N`）、`app/lib/ui/settings_page.dart`（`appVersion`）与 `server/Cargo.toml` / `server/Cargo.lock`。
+1. 同步更新所有版本号，且必须一致：`app/pubspec.yaml`（`version: X.Y.Z+N`，递增 `+N`）、`app/lib/ui/settings_page.dart`（`appVersion`）、`web/package.json` / `web/package-lock.json`、`web/src/views/SettingsPage.tsx`（`WEB_VERSION`）与 `server/Cargo.toml` / `server/Cargo.lock`。漏改 pubspec 会导致 Android 安装包仍是旧的 `versionName` / `versionCode`，无法覆盖上一版。
 2. 在 `docs/release-notes/vX.Y.Z.md` 编写更新说明（存在时会自动作为 GitHub Release 正文）。
-3. 提交并推送 `v*` 标签，GitHub Actions 将自动测试、构建 6 平台产物并发布到 Releases：
+3. 提交并推送 `v*` 标签，GitHub Actions 将自动测试、构建 6 平台产物并发布到 Releases。CI 会核对上述版本号是否一致、APK 的版本是否高于上一份 Release，以及签名是否为正式证书；对不上或缺失正式密钥时不会发布。
 
 ```bash
-git tag -a v0.8.2 -m "SyncNotes v0.8.2"
-git push origin v0.8.2
+git tag -a v0.8.5 -m "SyncNotes v0.8.5"
+git push origin v0.8.5
 ```
 
 <details>
