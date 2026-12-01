@@ -26,60 +26,52 @@
 | 角色 | Token | 值 |
 | --- | --- | --- |
 | 页面进入（走过大部分屏幕） | `Motion.medium4` + `MotionCurves.emphasizedDecelerate` | 400ms，`cubic-bezier(0.05, 0.7, 0.1, 1)` |
-| 页面返回（临时退出，还可回来） | `Motion.medium2` + `MotionCurves.emphasized` | 300ms，`cubic-bezier(0.2, 0, 0, 1)` |
+| 页面返回（精确倒放） | `Motion.medium2` + 同一条 `emphasizedDecelerate` 反向 | 300ms |
 | 被盖住的下层视差/压暗 | 与当前转场同一时钟，曲线 `MotionCurves.emphasizedAccelerate` 用于压暗出现 | 视差位移最大 30% 屏宽 |
-| 对话框 / 快速切换器 | `Motion.medium1` + 进入 `emphasizedDecelerate`、关闭 `emphasizedAccelerate` | 250ms，缩放 0.96→1，透明度仅用于浮层本身 |
+| 对话框 / 快速切换器 | `kDialogEnter` / `kDialogExit` + `emphasizedDecelerate`（关闭倒放） | 300ms / 200ms，缩放 0.8→1 |
+| 菜单 | `kMenuEnter` / `kMenuExit` | 200ms / 150ms，缩放 0.85→1 |
 | 页内切换（`MotionSwitch`） | `Motion.short4` + `emphasizedDecelerate` | 200ms；**只绘制当前子视图**，旧层立即卸下 |
 | 微交互（芯片、按钮、悬停） | `Motion.short2`–`short3` + `MotionCurves.standard` | 100–150ms |
 
 减少动态效果（`MediaQuery.disableAnimations`）时：所有页面转场时长视为 0，直接切到终态。
 
-## 弹出层：不透明卡片（v0.8.2 起）
+## 浮层与页面（v0.8.3 起）
 
-v0.8.2 起，所有盖在页面上的内容（笔记 / 页面编辑器、任务详情与编辑、日历与日程编辑、设置及其子页、备份与同步、回收站、传输、对话框、底部面板、日期 / 时间选择器、快速切换器、右键菜单、抽屉）都是**不透明的圆角卡片**，四周留边距，边距里露出的只有流动背景图，**任何一帧都不能透出下层文字**。
+v0.8.2 的“先盖住再让卡片突然出现”被用户否决：卡片在 0.35 处一下子冒出一大块，不连贯。v0.8.3 改成**从触发处长出来、退出精确倒放**。
 
-### 卡片页面（`OpaqueFadeTransitionsBuilder`，所有 `MaterialPageRoute`）
+### 1. 全屏页面：容器变换（Material 3 Container transform）
 
-时间轴 t ∈ [0, 1]：进入 `Motion.medium4`（400ms），退出 `Motion.medium2`（300ms），退出完全是进入的倒放。
+- 起点是被点的元素（列表卡片、侧边栏条目、按钮）的矩形，由 `TapOrigin`（App）/ `installTapOrigin`（网页）在按下时记录。
+- 时间轴 t ∈ [0,1]：进入 400ms（`Motion.medium4`），返回 300ms（`Motion.medium2`），同一条 `emphasizedDecelerate` 曲线；返回时不另设 reverseCurve，所以是进入的**精确倒放**。
+- 容器从第一帧起就是一块实心表面（`ContainerTransform.surfaceColor`），从起点矩形和圆角连续长到整页；页面内容在 t = 0.30–0.75 淡入。下层页面同步淡压暗，结束后离屏。
+- 没有起点（键盘快捷键、深链）时从尾侧滑入 + 轻微缩放。
+- 网页：`.page-layer-card` 用 WAAPI 只动 `transform` / `opacity` / 反算圆角，不动宽高、不触发布局。
 
-| 阶段 | 内容 |
-| --- | --- |
-| 0 – 0.35 | **遮盖层**：下层页面立即做 σ=20 的高斯模糊（0<t<1 全程），再叠一层与窗口背景对齐的不透明流动背景，不透明度 0→1（进入 easeOut，退出 easeIn）。此时卡片尚未出现。 |
-| 0.35 | 遮盖层已完全不透明，卡片**一次性以实心出现**（`Threshold(0.35)`，不做透明度渐变）。 |
-| 0.35 – 1 | 卡片从下方 40px、缩放 0.92 推入到原位（进入 `emphasizedDecelerate`，退出 `emphasizedAccelerate`）。 |
+### 2. 部分覆盖的浮层
 
-- 卡片：`CardSurface`，实心表面色，圆角 `cardRadiusFor`（手机 20 / 桌面 24），边距 `cardMarginFor`（手机 8，桌面按宽度居中，最大内容宽度）。
-- 宽屏：侧栏由 `OutsideCover` 同步遮住；宽屏内嵌页面也包在卡片里。
-- 窄屏抽屉：卡片式抽屉（宽度 `(w-48).clamp(240,320)`），透明遮罩，主体由 140ms 的 `CoverLayer` 模糊+覆盖。
+| 浮层 | 进入 | 退出 | 运动 |
+| --- | --- | --- | --- |
+| 对话框、快速查找、日期 / 时间选择器 | 300ms | 200ms | 从触发点方向缩放 0.8→1；前 20%（约 60ms）变成实心 |
+| 菜单（新建、右键、斜杠） | 200ms | 150ms | 以锚点（指针 / 按钮）为变换原点缩放 0.85→1；约 50ms 后实心 |
+| 底部面板（手机） | 400ms | 300ms | 从底边滑入到离边 12 的位置，滑回底边退出 |
+| 抽屉（手机 / 平板） | 300ms | 250ms | 从左边滑入到离边 12 的位置 |
 
-### 对话框 / 选择器（`showCardDialog`、`showCardDatePicker`、`showCardTimePicker`）
+- 压暗层与浮层用同一时钟淡入淡出；菜单不压暗。
+- 退出都是同一路径的倒放（网页 `Animation.reverse()`，App 同一条曲线反向）。中途再次触发会从当前帧接着反向，不跳帧。
 
-`Motion.medium2`（300ms），进出对称：0–0.30 由 `PopupCover` 把下层模糊并覆盖到不透明；0.30 时对话框实心出现；之后缩放 0.92→1、上移 16px 到位。底部面板 `showCardSheet` 同理。
+### 3. 禁止
 
-### 浮层（`MotionFade`：快速切换器、取色器、Spotlight；右键菜单）
+- 浮层或页面在某一帧突然以完整尺寸出现。
+- 进入和退出走不同路径，或只有进入没有退出。
+- 动画宽高、`top/left` 等会触发布局的属性，或 `box-shadow`、`backdrop-filter` 这类昂贵的重绘（网页）。容器变换只动 `transform`、`opacity` 和按缩放反算的 `border-radius`（只重绘一张卡片，见 perf.md）。
+- 部分覆盖的浮层把背后的内容完全遮住或做模糊。
 
-同样在 0.30 处实心出现，再做 12px 位移 + 微缩放，下层由 `PopupCover` 遮住。
+### 4. 验收
 
-### 网页版
-
-同一时间轴的 CSS 版本：`.shell.covered` 立即模糊、140ms 内不透明覆盖；卡片在 140ms 时以 `steps(1)` 实心出现，再 300ms 推入（translateY 40px、scale .92）；退出 200ms 倒放。弹出菜单 220ms 进 / 130ms 出。`confirm` / `prompt` 换成同风格的卡片对话框。
-
-### 已知例外
-
-- Material 自带的 `PopupMenuButton` / `DropdownButton` 菜单保留框架的短暂淡入，但此时下层页面已被卡片覆盖或模糊，背后只有背景图。
-- 系统原生文件选择器（备份 / 恢复选文件）是操作系统窗口，不受应用控制。
-- 正文里的 `/` 斜杠菜单不遮盖页面（需要看到正在输入的那一行），但菜单本身是不透明卡片。
-- 底部提示条（SnackBar）不透明、短暂出现，不遮盖页面。
-
-### 禁止
-
-- 卡片或对话框以半透明状态和下层正文叠在一起（哪怕一帧）。
-- 遮盖层未完全不透明时显示卡片。
-- 进入和退出走不同路径。
-
-### 验收
-
-Xvfb 多帧连图：`docs/design-audit/v081-cards/app/`（App，手机 + 宽屏）和 `docs/design-audit/v081-cards/web/`（网页），每张图上排 10 帧进入、下排 10 帧退出，包含中间帧。自动测试：`app/test/route_transition_test.dart`（逐帧检查卡片可见时遮盖层 ≥ 0.999、卡片无半透明帧）、`web/e2e/app.spec.ts`「pop-ups are opaque cards and hide the page below」。
+- 逐帧截图：App `CAPTURE_DIR=… flutter test test/capture/frames_capture_test.dart`；网页 `CAPTURE_DIR=… npx playwright test e2e/capture.spec.ts`（动画放慢 10 倍按正常速度时间点截图）。用 `docs/design-audit/make-strip.sh` 拼成帧条，存放于 `docs/design-audit/v083/app/` 和 `docs/design-audit/v083/web/`。
+- 帧时间：`PERF_OUT=… npx playwright test e2e/perf.spec.ts`，结果见 `docs/design-audit/v083/perf.md`。
+- 自动测试：`web/e2e/overlays.spec.ts`（容器变换起点与倒放、浮层背后可见且不贴边、z-index 刻度、手机抽屉、侧边栏与 App 一致）。
+- 慢放：网页 `?animSlow=4` 或 `localStorage.SYNCNOTES_ANIM_SLOW`；App `SYNCNOTES_ANIM_SLOW` 环境变量。
 
 ## 其它运动
 
