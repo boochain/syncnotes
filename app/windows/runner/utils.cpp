@@ -17,6 +17,8 @@ void CreateAndAttachConsole() {
       _dup2(_fileno(stdout), 2);
     }
     std::ios::sync_with_stdio();
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
     FlutterDesktopResyncOutputStreams();
   }
 }

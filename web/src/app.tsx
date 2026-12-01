@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { forgetServerPub, logout, fetchHealth, type PinStore } from './api/http';
 import { FluidBackdrop, applyChrome } from './ui/glass';
-import { PageLayer, Popup } from './ui/presence';
+import { PageLayer, Popup, ViewSwitch } from './ui/presence';
 import { installTapOrigin } from './ui/motion';
 import { DialogHost, askText } from './ui/dialog';
 import { Icons, KindIcon } from './ui/icons';
@@ -522,10 +522,7 @@ function Shell(props: {
   );
 
   const overlay = isOverlay(route);
-  const swap = useRef<{ key: string; open: boolean }>({ key: '', open: false });
   const key = routeKey(route);
-  const isSwap = overlay && swap.current.open && swap.current.key !== key;
-  useEffect(() => { swap.current = { key, open: overlay }; });
 
   const ctxBlock = ctx ? sync.byId(ctx.id) : undefined;
   const plus = plusOpen ? plusAnchor() : null;
@@ -596,7 +593,7 @@ function Shell(props: {
         </div>
 
         <PageLayer open={overlay} radius={wide ? 16 : 0} behind={() => inboxPane.current} onCovered={setCovered}>
-          <div className={`page-slot ${isSwap ? 'swap' : ''}`} key={key}>
+          <ViewSwitch id={key}>
             {route.name === 'note' && <NoteEditor sync={sync} block={route.id ? sync.byId(route.id) ?? null : null} parentId={route.parentId ?? folderId} onClose={goBack} />}
             {route.name === 'page' && sync.byId(route.id) && (
               <PageEditor sync={sync} page={sync.byId(route.id)!} onClose={goBack} onOpenPage={(id) => navigate({ name: 'page', id })} files={fileIO} />
@@ -608,7 +605,7 @@ function Shell(props: {
             {route.name === 'settings' && (
               <SettingsPage session={session} sync={sync} settings={settings} updateSettings={props.updateSettings} pins={props.pins} transfers={transfers} onClose={goBack} onSignOut={props.onSignOut} onToast={onToast} onRecovery={props.onRecovery} onOpenTrash={() => navigate({ name: 'trash' })} />
             )}
-          </div>
+          </ViewSwitch>
         </PageLayer>
       </main>
 

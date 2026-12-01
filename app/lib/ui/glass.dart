@@ -285,7 +285,8 @@ class _GlassBackdropState extends State<GlassBackdrop>
       Glass.enabled.value &&
       Glass.fluidBg.value &&
       !Glass.hasCustomBg &&
-      Glass.quality.value != 'minimal';
+      Glass.quality.value != 'minimal' &&
+      !MotionBusy.active;
 
   void _syncTicker() {
     if (_shouldAnimate) {
@@ -300,6 +301,7 @@ class _GlassBackdropState extends State<GlassBackdrop>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Glass.backdropListenable.addListener(_syncTicker);
+    MotionBusy.value.addListener(_syncTicker);
     _syncTicker();
   }
 
@@ -316,6 +318,7 @@ class _GlassBackdropState extends State<GlassBackdrop>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Glass.backdropListenable.removeListener(_syncTicker);
+    MotionBusy.value.removeListener(_syncTicker);
     _ctrl.dispose();
     super.dispose();
   }

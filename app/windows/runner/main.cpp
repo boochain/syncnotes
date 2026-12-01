@@ -13,6 +13,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
+  // 控制台与窄字符 API 一律用 UTF-8，避免中文日志/参数在系统 ANSI/GBK 代码页下乱码。
+  // 可执行文件清单里也声明了 activeCodePage=UTF-8。
+  SetConsoleOutputCP(CP_UTF8);
+  SetConsoleCP(CP_UTF8);
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.

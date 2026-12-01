@@ -1,16 +1,39 @@
 @import './tokens.css';
 
 /* =====================================================================
- * SyncNotes 网页版样式（v0.8.3）。规范见 docs/design-system.md / docs/motion.md：
+ * SyncNotes 网页版样式（v0.8.4）。规范见 docs/design-system.md / docs/motion.md：
  * - 层级只用 tokens.css 里的 --z-*；
  * - 浮层是实心卡片（--surface + 发丝描边 + 多层阴影），后面内容保持可见，只淡压暗；
  * - 材质（侧边栏 / 顶栏 / 输入栏）= 克制模糊 + 色调 + 1px 内高光，不做光泽渐变；
  * - 动画只动 transform / opacity；大面积不用 backdrop-filter。
  * ===================================================================== */
 
+/* 随包 Noto Sans SC（OFL）：西文 + 简体中文，各端一致，避免 Windows 缺字形或乱码。 */
+@font-face {
+  font-family: "Noto Sans SC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/NotoSansSC-Regular.woff") format("woff");
+}
+@font-face {
+  font-family: "Noto Sans SC";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../assets/fonts/NotoSansSC-Medium.woff") format("woff");
+}
+@font-face {
+  font-family: "Noto Sans SC";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../assets/fonts/NotoSansSC-SemiBold.woff") format("woff");
+}
+
 :root {
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "HarmonyOS Sans SC",
-    "Microsoft YaHei UI", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --font: "Noto Sans SC", "Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", "PingFang SC",
+    "Hiragino Sans GB", "HarmonyOS Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Roboto", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
   --inset: var(--inset-desktop);
   --side-w: 260px;
@@ -81,6 +104,12 @@ button { cursor: pointer; touch-action: manipulation; }
 .no-material .material, .no-material .material-blur {
   background-color: var(--surface-page);
   background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* 动画进行中关掉大面积 backdrop-filter，避免掉帧；流体背景已在 motion-active 时暂停。 */
+html.motion-active .material,
+html.motion-active .material-blur {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -293,9 +322,12 @@ input[type='checkbox'] { accent-color: var(--accent); width: 16px; height: 16px;
   .page-layer-card { inset: var(--inset); border: 1px solid var(--hairline); box-shadow: var(--shadow-overlay); }
 }
 .page-slot { position: absolute; inset: 0; display: flex; flex-direction: column; }
-/* 页面层已打开时在页面之间切换：淡入 + 轻微放大（M3 fade through） */
-.page-slot.swap { animation: fade-through var(--dur-medium2) var(--ease-emphasized-decelerate) both; }
-@keyframes fade-through { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
+.view-switch { position: absolute; inset: 0; background: var(--surface-page); }
+/* 侧边栏切换：共享轴交叉淡化，旧层滑出、新层滑入，中间不会闪成空白。不做缩放，避免错位。 */
+.page-slot.view-switch-in { animation: shared-axis-in var(--dur-page-enter) var(--ease-emphasized-decelerate) both; }
+.page-slot.view-switch-out { animation: shared-axis-out var(--dur-page-exit) var(--ease-emphasized-accelerate) both; pointer-events: none; }
+@keyframes shared-axis-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@keyframes shared-axis-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-12px); } }
 
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .page-head {

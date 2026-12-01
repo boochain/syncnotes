@@ -7,7 +7,7 @@ import 'package:syncnotes/ui/theme.dart';
 import 'package:syncnotes/ui/tokens.dart';
 
 void main() {
-  testWidgets('page switch fades the old view out before the new one fades in', (tester) async {
+  testWidgets('page switch cross-fades without a blank frame', (tester) async {
     final page = ValueNotifier(0);
     await tester.pumpWidget(MaterialApp(
       home: ValueListenableBuilder<int>(
@@ -17,19 +17,26 @@ void main() {
     ));
     expect(find.text('0'), findsOneWidget);
     page.value = 1;
-    double op(String t) => tester
-        .widgetList<Opacity>(find.ancestor(of: find.text(t), matching: find.byType(Opacity)))
-        .fold(1.0, (a, o) => a * o.opacity);
-    // 每一帧：两层不能同时可见（不叠字），旧层有退出动画（不是瞬间消失）。
+    double op(String t) {
+      if (find.text(t).evaluate().isEmpty) return 0.0;
+      return tester
+          .widgetList<Opacity>(find.ancestor(of: find.text(t), matching: find.byType(Opacity)))
+          .fold(1.0, (a, o) => a * o.opacity);
+    }
+
     var sawOldFading = false;
-    for (var ms = 0; ms <= 300; ms += 16) {
+    var sawNewFading = false;
+    for (var ms = 0; ms <= 250; ms += 16) {
       await tester.pump(const Duration(milliseconds: 16));
-      final a = find.text('0').evaluate().isEmpty ? 0.0 : op('0');
+      final a = op('0');
       final b = op('1');
-      if (a > 0 && a < 1) sawOldFading = true;
-      expect(a > 0.01 && b > 0.01, isFalse, reason: 't=${ms}ms old=$a new=$b');
+      if (a > 0 && a < 0.99) sawOldFading = true;
+      if (b > 0 && b < 0.99) sawNewFading = true;
+      // 任何一帧至少有一层清楚地在，不能两层同时接近 0（闪屏）。
+      expect(a + b, greaterThan(0.35), reason: 't=${ms}ms old=$a new=$b would flash');
     }
     expect(sawOldFading, isTrue);
+    expect(sawNewFading, isTrue);
     await tester.pumpAndSettle();
     expect(find.text('0'), findsNothing);
     expect(op('1'), 1.0);
@@ -99,8 +106,15 @@ void main() {
   });
 
   test('page routes use the documented motion tokens', () {
-    expect(Motion.medium4, const Duration(milliseconds: 400));
-    expect(Motion.medium2, const Duration(milliseconds: 300));
+    expect(kPageEnter, Motion.medium1);
+    expect(kPageEnter, const Duration(milliseconds: 250));
+    expect(kPageExit, Motion.short4);
+    expect(kPageExit, const Duration(milliseconds: 200));
+    expect(kDialogEnter, const Duration(milliseconds: 250));
+    expect(kDialogExit, const Duration(milliseconds: 200));
+    expect(kMenuEnter, const Duration(milliseconds: 200));
+    expect(kMenuExit, const Duration(milliseconds: 150));
+    expect(Motion.medium4, const Duration(milliseconds: 400)); // token 本身保留，只是页面不再用这么慢的值
     expect(MotionCurves.enter, MotionCurves.emphasizedDecelerate);
     expect(MotionCurves.exit, MotionCurves.emphasizedAccelerate);
   });

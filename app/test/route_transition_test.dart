@@ -4,7 +4,7 @@ import 'package:syncnotes/ui/context_menu.dart';
 import 'package:syncnotes/ui/motion.dart';
 import 'package:syncnotes/ui/theme.dart';
 
-/// v0.8.3 回归：
+/// v0.8.4 回归：
 /// - 全屏页面从被点的地方长出来（容器变换），第一帧不是一整块；返回是倒放；结束后不透明。
 /// - 只盖住一部分的浮层（对话框 / 底部面板 / 菜单）后面内容保持可见：不模糊、只淡压暗；
 ///   浮层从原点放大淡入，离屏幕边缘至少 12。
@@ -97,8 +97,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     final scale1 = tester.getRect(find.byKey(const Key('cardSurface'))).width / 280;
     final fade1 = tester.widget<FadeTransition>(find.byKey(const Key('overlayFade'))).opacity.value;
-    expect(scale1, lessThan(0.9));
-    expect(fade1, lessThan(0.6));
+    expect(scale1, lessThan(0.95));
+    expect(fade1, lessThan(0.85));
     await tester.pumpAndSettle();
     expect(find.text('ROOT'), findsOneWidget, reason: 'partial overlay keeps the page behind');
     expect(find.byType(BackdropFilter), findsNothing, reason: 'no heavy blur over content');

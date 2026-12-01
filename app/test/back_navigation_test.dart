@@ -134,9 +134,9 @@ void main() {
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('menuButton')));
     await tester.pumpAndSettle();
-    expect(find.byType(Drawer), findsOneWidget);
+    expect(find.byKey(const Key('drawerCard')), findsOneWidget);
     await back(tester);
-    expect(find.byType(Drawer), findsNothing);
+    expect(find.byKey(const Key('drawerCard')), findsNothing);
 
     await tester.tap(find.byKey(const Key('homeSearch')));
     await tester.pumpAndSettle();

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * v0.8.3 浮层规范的端到端检查（docs/motion.md）：
+ * v0.8.4 浮层规范的端到端检查（docs/motion.md）：
  * - 全屏页面从被点的元素做容器变换长出来，退出是倒放，结束后卸载；
  * - 部分覆盖的浮层（对话框 / 菜单 / 抽屉）后面的内容保持可见，只有淡压暗；浮层本身是不透明卡片且不贴边；
  * - 统一层级：toast > modal > scrim > dropdown > page > sticky > base。
@@ -30,7 +30,7 @@ const rectOf = (page: Page, sel: string) => page.locator(sel).first().evaluate((
 const zOf = (page: Page, sel: string) => page.locator(sel).first().evaluate((el) => Number(getComputedStyle(el).zIndex));
 
 test('page layer grows from the tapped item and exits in reverse', async ({ page }) => {
-  await register(page, 8); // 400ms × 8 = 3.2s，足够逐帧采样
+  await register(page, 8); // 250ms × 8 = 2.0s，足够逐帧采样
   const errs: string[] = [];
   page.on('pageerror', (e) => errs.push(e.message));
   const trigger = page.getByRole('button', { name: /^设置/ }).first();
@@ -42,7 +42,7 @@ test('page layer grows from the tapped item and exits in reverse', async ({ page
   await page.waitForTimeout(150);
   const early = await rectOf(page, '.page-layer-card');
   // 结束帧：铺满内容区（桌面留 24px 外边距）
-  await page.waitForTimeout(3600);
+  await page.waitForTimeout(2400);
   const end = await rectOf(page, '.page-layer-card');
   expect(early.width).toBeLessThan(end.width * 0.6);
   expect(Math.abs(early.left - from.left)).toBeLessThan(end.width * 0.25);
@@ -56,7 +56,7 @@ test('page layer grows from the tapped item and exits in reverse', async ({ page
   // 退出：倒放，过程中卡片缩回，结束后卸载，收件箱回来
   await page.getByRole('button', { name: '返回' }).first().click();
   await expect(page.locator('.page-layer')).toHaveAttribute('data-state', 'out');
-  await page.waitForTimeout(1600);
+  await page.waitForTimeout(700); // 退出 200ms×8=1600ms，在中段取样，避免已经卸载
   const mid = await rectOf(page, '.page-layer-card');
   expect(mid.width).toBeLessThan(end.width);
   await expect(page.locator('.page-layer')).toHaveCount(0, { timeout: 6000 });
