@@ -545,7 +545,7 @@ function Shell(props: {
               {folderId && <button className="icon-btn" onClick={goBack} aria-label="返回"><Icons.back /></button>}
             </div>
             <div className="brand">
-              <h1>{folder ? folder.title || '文件夹' : '收件箱'}</h1>
+              <h1>{folder ? folder.title || '文件夹' : 'SyncNotes'}</h1>{/* 与 App 主页标题一致 */}
               {!wide && <ConnStatus sync={sync} />}
             </div>
             <div className="right">
