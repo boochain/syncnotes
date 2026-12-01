@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'glass.dart';
 import 'tokens.dart';
 
-/// 动效与浮层套组见 `docs/motion.md`（v0.8.3）。
+/// 动效与浮层套组见 `docs/motion.md`（v0.8.4）。
 ///
 /// 两条规则：
 /// 1. **连贯**：任何浮层都从触发它的地方长出来——全屏页面从被点的卡片 / 按钮做容器变换
@@ -15,16 +15,17 @@ import 'tokens.dart';
 /// 2. **透明规则**：铺满屏幕的页面不透明；只盖住一部分的浮层（菜单、对话框、底部面板、抽屉）
 ///    让后面的内容保持可见，只加淡压暗（[OverlayTokens.scrim]），浮层本身是实心表面。
 
-/// 全屏页面容器变换：进入 400ms（M3 medium4）、返回 300ms（M3 medium2），同一条 emphasized 曲线，
-/// 返回就是进入的倒放。
-const kPageEnter = Motion.medium4;
-const kPageExit = Motion.medium2;
+/// 全屏页面容器变换：进入 250ms（M3 medium1）、返回 200ms（M3 short4），同一条 emphasized 曲线，
+/// 返回就是进入的倒放。比 v0.8.3 的 400/300ms 更干脆，仍然连续、不会突然冒出一大块。
+const kPageEnter = Motion.medium1;
+const kPageExit = Motion.short4;
 
-/// 对话框：进入 300ms，退出 200ms；菜单：进入 200ms，退出 150ms（M3 / Fluent）。
-const kDialogEnter = Motion.medium2;
+/// 对话框 / 底部面板 / 抽屉：进入 250ms，退出 200ms；菜单：进入 200ms，退出 150ms（M3 / Fluent）。
+const kDialogEnter = Motion.medium1;
 const kDialogExit = Motion.short4;
 const kMenuEnter = Motion.short4;
 const kMenuExit = Motion.short3;
+
 
 /// 卡片外边距：手机 12（[OverlayTokens.insetMobile]），桌面 24，内容最宽 960 居中；并让开安全区。
 EdgeInsets cardMarginFor(MediaQueryData mq) {
@@ -123,6 +124,11 @@ class TapOrigin {
       fallback ??= r;
     }
     return fallback ?? Rect.fromCenter(center: position, width: 40, height: 40);
+  }
+
+  /// 丢掉当前原点。窄屏抽屉关闭后再开页面时不要沿用已经错位的行矩形。
+  static void clear() {
+    _rect = null;
   }
 
   /// 取走原点（只用一次）。过期返回 null。
@@ -473,8 +479,8 @@ Future<T?> showCardSheet<T>({
     showDragHandle: false,
     constraints: constraints ?? const BoxConstraints(maxWidth: 560),
     sheetAnimationStyle: AnimationStyle(
-      duration: kPageEnter,
-      reverseDuration: kPageExit,
+      duration: kDialogEnter,
+      reverseDuration: kDialogExit,
       curve: MotionCurves.emphasizedDecelerate,
       reverseCurve: MotionCurves.emphasizedDecelerate,
     ),
@@ -631,40 +637,67 @@ Future<TimeOfDay?> showCardTimePicker({required BuildContext context, required T
 class MotionSwitch extends StatelessWidget {
   final Widget child;
   final Duration duration;
-  const MotionSwitch({super.key, required this.child, this.duration = Motion.medium2});
-
-  static const fadeOutPortion = 0.35;
+  const MotionSwitch({super.key, required this.child, this.duration = Motion.medium1});
 
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
     if (reduce) return child;
-    return AnimatedSwitcher(
+    return _MotionBusySwitch(
       duration: duration,
-      reverseDuration: duration,
-      switchInCurve: Curves.linear,
-      switchOutCurve: Curves.linear,
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        fit: StackFit.passthrough,
-        alignment: Alignment.topLeft,
-        children: [
-          for (final p in previousChildren) IgnorePointer(child: p),
-          ?currentChild,
-        ],
+      child: AnimatedSwitcher(
+        duration: duration,
+        reverseDuration: duration,
+        switchInCurve: Curves.linear,
+        switchOutCurve: Curves.linear,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          fit: StackFit.passthrough,
+          alignment: Alignment.topLeft,
+          children: [
+            for (final p in previousChildren) IgnorePointer(child: p),
+            ?currentChild,
+          ],
+        ),
+        transitionBuilder: (child, animation) => _SharedAxis(animation: animation, child: child),
+        child: child,
       ),
-      transitionBuilder: (child, animation) => _FadeThrough(animation: animation, child: child),
-      child: child,
     );
   }
 }
 
-class _FadeThrough extends StatelessWidget {
+/// 切换期间标记 [MotionBusy]，让模糊层先关掉。
+class _MotionBusySwitch extends StatefulWidget {
+  final Duration duration;
+  final Widget child;
+  const _MotionBusySwitch({required this.duration, required this.child});
+  @override
+  State<_MotionBusySwitch> createState() => _MotionBusySwitchState();
+}
+
+class _MotionBusySwitchState extends State<_MotionBusySwitch> {
+  @override
+  void didUpdateWidget(covariant _MotionBusySwitch old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.child, widget.child)) {
+      MotionBusy.begin();
+      Future<void>.delayed(widget.duration, MotionBusy.end);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// 共享轴（横向轻移 + 交叉淡化）：两层在时间上重叠，任何一帧都不会同时透明（避免闪屏），
+/// 空间上错开 12px（避免叠字），不做缩放（避免错位感）。
+class _SharedAxis extends StatelessWidget {
   final Animation<double> animation;
   final Widget child;
-  const _FadeThrough({required this.animation, required this.child});
+  const _SharedAxis({required this.animation, required this.child});
 
-  static final _in = CurveTween(curve: const Interval(MotionSwitch.fadeOutPortion, 1.0, curve: MotionCurves.emphasizedDecelerate));
-  static final _out = CurveTween(curve: const Interval(1.0 - MotionSwitch.fadeOutPortion, 1.0, curve: MotionCurves.emphasizedAccelerate));
+  static const _slide = 12.0;
+  static final _in = CurveTween(curve: const Interval(0.0, 0.85, curve: MotionCurves.emphasizedDecelerate));
+  static final _out = CurveTween(curve: const Interval(0.15, 1.0, curve: MotionCurves.emphasizedAccelerate));
 
   @override
   Widget build(BuildContext context) {
@@ -674,18 +707,12 @@ class _FadeThrough extends StatelessWidget {
       builder: (context, child) {
         final v = animation.value;
         final leaving = animation.status == AnimationStatus.reverse;
-        final double opacity;
-        double scale = 1.0;
-        if (leaving) {
-          opacity = _out.transform(v);
-        } else {
-          final t = _in.transform(v);
-          opacity = t;
-          scale = 0.96 + 0.04 * t;
-        }
+        final t = leaving ? _out.transform(v) : _in.transform(v);
+        final opacity = t.clamp(0.0, 1.0);
+        final dx = leaving ? -_slide * (1 - t) : _slide * (1 - t);
         return Opacity(
-          opacity: opacity.clamp(0.0, 1.0),
-          child: Transform.scale(scale: scale, child: child),
+          opacity: opacity,
+          child: Transform.translate(offset: Offset(dx, 0), child: child),
         );
       },
     );
@@ -714,9 +741,71 @@ class OpaqueFadeTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// 独立页面路由（笔记编辑器、页面、文件夹、设置等）：必须是 [MaterialPageRoute]，
-/// 走主题里的 [OpaqueFadeTransitionsBuilder]。
-PageRoute<T> fadeRoute<T>(Widget page, {Duration? duration, Duration? reverse}) => MaterialPageRoute<T>(builder: (_) => page);
+/// 独立页面路由（笔记编辑器、页面、文件夹、设置等）：走主题里的 [OpaqueFadeTransitionsBuilder]。
+/// [skipTransition] 为真时进入/返回时长为 0，用于侧边栏切换时立刻清掉盖在上面的设置等页面，避免先闪回主页。
+class AppPageRoute<T> extends MaterialPageRoute<T> {
+  AppPageRoute({
+    required super.builder,
+    super.settings,
+    super.fullscreenDialog,
+    Duration? duration,
+    Duration? reverse,
+    this.instant = false,
+  })  : _duration = duration ?? kPageEnter,
+        _reverse = reverse ?? kPageExit;
+
+  final Duration _duration;
+  final Duration _reverse;
+  final bool instant;
+
+  /// 下一次（或当前进行中的）转场跳过动画。在 [popUntil] 之前置位，结束后清掉。
+  static bool skipTransition = false;
+
+  bool get _skip => instant || skipTransition;
+
+  @override
+  Duration get transitionDuration => _skip ? Duration.zero : _duration;
+
+  @override
+  Duration get reverseTransitionDuration => _skip ? Duration.zero : _reverse;
+
+  @override
+  void install() {
+    super.install();
+    animation?.addStatusListener(_onStatus);
+  }
+
+  @override
+  void dispose() {
+    animation?.removeStatusListener(_onStatus);
+    super.dispose();
+  }
+
+  void _onStatus(AnimationStatus s) {
+    switch (s) {
+      case AnimationStatus.forward:
+      case AnimationStatus.reverse:
+        MotionBusy.begin();
+      case AnimationStatus.completed:
+      case AnimationStatus.dismissed:
+        MotionBusy.end();
+    }
+  }
+}
+
+PageRoute<T> fadeRoute<T>(Widget page, {Duration? duration, Duration? reverse, bool instant = false}) =>
+    AppPageRoute<T>(builder: (_) => page, duration: duration, reverse: reverse, instant: instant);
+
+/// 立刻把嵌套导航栈弹回到根（无退场动画），避免侧边栏切换时闪出下层页面。
+void popToRootInstant(NavigatorState? nav) {
+  if (nav == null || !nav.canPop()) return;
+  AppPageRoute.skipTransition = true;
+  try {
+    nav.popUntil((r) => r.isFirst);
+  } finally {
+    AppPageRoute.skipTransition = false;
+  }
+}
 
 /// 列表项退出动画：被删除 / 移走的一行先淡出并收起高度，再真正从列表里拿掉（与进入的
 /// 淡入 + 上移对称）。用法：每次 build 把当前行交给 [merge]，按返回顺序渲染；

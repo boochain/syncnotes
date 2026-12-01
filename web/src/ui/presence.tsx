@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { DUR, EASE, containerTransformFrames, growFrames, peekOrigin, reverseOrRun, run, takeOrigin, type RectLike } from './motion';
 
 /**
- * v0.8.3 浮层（与 App 同一套规则，见 docs/motion.md）：
+ * v0.8.4 浮层（与 App 同一套规则，见 docs/motion.md）：
  * - 铺满屏幕 / 内容区的页面（[PageLayer]）：不透明，从被点的卡片或按钮做容器变换长出来；
  * - 只盖住一部分的浮层（[Popup]：菜单、对话框、底部面板、抽屉）：后面的内容保持可见，只有淡压暗，
  *   浮层本身是实心卡片；
@@ -75,9 +75,9 @@ export function PageLayer({
     const [ac, at, ab] = anims.current;
     const be = behind?.() ?? null;
     await Promise.all([
-      reverseOrRun(ac, card.current, f.container, DUR.medium2),
-      reverseOrRun(at, content.current, f.content, DUR.medium2),
-      reverseOrRun(ab, be, behindFrames, DUR.medium2, EASE.emphasized),
+      reverseOrRun(ac, card.current, f.container, DUR.pageExit),
+      reverseOrRun(at, content.current, f.content, DUR.pageExit),
+      reverseOrRun(ab, be, behindFrames, DUR.pageExit, EASE.emphasized),
     ]);
     be?.getAnimations().forEach((a) => a.cancel());
   });
@@ -88,9 +88,9 @@ export function PageLayer({
     const f = frames();
     const be = behind?.() ?? null;
     const list = [
-      run(card.current, f.container, DUR.medium4),
-      run(content.current, f.content, DUR.medium4),
-      run(be, behindFrames, DUR.medium4, { easing: EASE.emphasized }),
+      run(card.current, f.container, DUR.pageEnter),
+      run(content.current, f.content, DUR.pageEnter),
+      run(be, behindFrames, DUR.pageEnter, { easing: EASE.emphasized }),
     ];
     anims.current = list.filter((a): a is Animation => !!a);
     const done = list[0]?.finished ?? Promise.resolve();
@@ -132,8 +132,8 @@ function framesFor(kind: PopupKind, cardEl: HTMLElement, origin: RectLike | null
         { offset: 0.25, opacity: 1 }, // 约 50ms 后就是实心卡片
         { offset: 1, transform: 'scale(1)', opacity: 1 },
       ] as Keyframe[],
-      enter: DUR.short4,
-      exit: DUR.short3,
+      enter: DUR.menuEnter,
+      exit: DUR.menuExit,
     };
   }
   if (kind === 'sheet' && isPhone()) {
@@ -143,8 +143,8 @@ function framesFor(kind: PopupKind, cardEl: HTMLElement, origin: RectLike | null
         { offset: 0, transform: `translate3d(0, calc(100% + 24px), 0)` },
         { offset: 1, transform: 'translate3d(0, 0, 0)' },
       ] as Keyframe[],
-      enter: DUR.medium4,
-      exit: DUR.medium2,
+      enter: DUR.dialogEnter,
+      exit: DUR.dialogExit,
     };
   }
   if (kind === 'drawer') {
@@ -154,12 +154,12 @@ function framesFor(kind: PopupKind, cardEl: HTMLElement, origin: RectLike | null
         { offset: 0, transform: `translate3d(calc(-100% - 24px), 0, 0)` },
         { offset: 1, transform: 'translate3d(0, 0, 0)' },
       ] as Keyframe[],
-      enter: DUR.medium2,
-      exit: DUR.medium1,
+      enter: DUR.dialogEnter,
+      exit: DUR.dialogExit,
     };
   }
   const g = growFrames(origin, { left: r.left, top: r.top, width: r.width, height: r.height });
-  return { transformOrigin: g.transformOrigin, frames: g.frames, enter: DUR.medium2, exit: DUR.short4 };
+  return { transformOrigin: g.transformOrigin, frames: g.frames, enter: DUR.dialogEnter, exit: DUR.dialogExit };
 }
 
 /**
@@ -251,5 +251,41 @@ export function Popup({
       {open ? children : last.current}
     </div>,
     document.body,
+  );
+}
+
+/** 内容区切换：保留即将离开的一页做共享轴退场，和新页交叉，避免旧页瞬间卸下造成闪屏。 */
+export function ViewSwitch({ id, children }: { id: string; children: ReactNode }) {
+  const prev = useRef<{ id: string; children: ReactNode }>({ id, children });
+  const [leaving, setLeaving] = useState<{ id: string; children: ReactNode } | null>(null);
+
+  useLayoutEffect(() => {
+    if (prev.current.id === id) {
+      prev.current = { id, children };
+      return;
+    }
+    const outgoing = prev.current;
+    prev.current = { id, children };
+    setLeaving(outgoing);
+    document.documentElement.classList.add('motion-active');
+    const ms = DUR.pageEnter;
+    const t = window.setTimeout(() => {
+      setLeaving(null);
+      document.documentElement.classList.remove('motion-active');
+    }, ms);
+    return () => window.clearTimeout(t);
+  }, [id, children]);
+
+  return (
+    <div className="view-switch">
+      {leaving && (
+        <div key={leaving.id} className="page-slot view-switch-out" aria-hidden>
+          {leaving.children}
+        </div>
+      )}
+      <div key={id} className={`page-slot ${leaving ? 'view-switch-in' : ''}`}>
+        {children}
+      </div>
+    </div>
   );
 }

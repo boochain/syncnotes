@@ -1,5 +1,5 @@
 /*
- * SyncNotes 设计 token（v0.8.3）。与 Flutter `app/lib/ui/tokens.dart` 的 Motion / MotionCurves /
+ * SyncNotes 设计 token（v0.8.4）。与 Flutter `app/lib/ui/tokens.dart` 的 Motion / MotionCurves /
  * OverlayTokens 同名同值；改动时两边一起改（docs/design-system.md 有对照表）。
  */
 :root {
@@ -10,6 +10,12 @@
   --dur-medium1: 250ms;
   --dur-medium2: 300ms;
   --dur-medium4: 400ms;
+  --dur-page-enter: var(--dur-medium1);   /* 250ms，全屏 / 容器变换进入 */
+  --dur-page-exit: var(--dur-short4);     /* 200ms，返回 */
+  --dur-dialog-enter: var(--dur-medium1); /* 250ms，对话框 / 面板 / 抽屉 */
+  --dur-dialog-exit: var(--dur-short4);   /* 200ms */
+  --dur-menu-enter: var(--dur-short4);    /* 200ms */
+  --dur-menu-exit: var(--dur-short3);     /* 150ms */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);

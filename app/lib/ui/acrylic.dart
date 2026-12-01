@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'tokens.dart';
+
 /// v0.8.3 材质：参照 Apple 系统材质（regular / thick）与 Fluent Acrylic / Mica，取代 v0.8.2 的
 /// 「液态玻璃」光泽渐变（被反馈「太塑料」）。
 ///
@@ -93,7 +95,15 @@ class AcrylicSurface extends StatelessWidget {
           : DecoratedBox(decoration: BoxDecoration(border: customBorder, borderRadius: br), child: body),
     );
     if (style.blurSigma > 0) {
-      body = BackdropFilter(filter: _vibrantBlur(style.blurSigma), child: body);
+      final blurred = body;
+      body = ValueListenableBuilder<int>(
+        valueListenable: MotionBusy.value,
+        child: blurred,
+        builder: (context, busy, child) {
+          if (busy > 0) return child!;
+          return BackdropFilter(filter: _vibrantBlur(style.blurSigma), child: child);
+        },
+      );
     }
     return radius > 0
         ? ClipRRect(borderRadius: br!, child: body)

@@ -44,36 +44,69 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   final _scaffold = GlobalKey<ScaffoldState>();
   final _navKey = GlobalKey<NavigatorState>();
   final _originObserver = TapOriginObserver();
+  late final AnimationController _drawerCtrl;
   bool _wide = false;
   bool _sidebarCollapsed = false;
   SyncClient? _syncForReminders;
 
   String? get currentPage => _page;
   bool get sidebarCollapsed => _sidebarCollapsed;
+  bool get _drawerVisible => _drawerCtrl.value > 0;
 
   void toggleSidebar() => setState(() => _sidebarCollapsed = !_sidebarCollapsed);
+
+  void _openDrawer() {
+    if (_wide) return;
+    _drawerCtrl.duration = kDialogEnter;
+    _drawerCtrl.reverseDuration = kDialogExit;
+    _drawerCtrl.forward();
+  }
+
+  void _closeDrawer({bool instant = false}) {
+    if (instant) {
+      _drawerCtrl.value = 0;
+    } else {
+      _drawerCtrl.reverse();
+    }
+  }
 
   @override
   void showPage(String id) => setState(() => _page = id);
 
   void _select(String? id) {
+    // 先立刻清掉盖在内容上的设置/回收站等，避免闪回主页再打开目标。
+    popToRootInstant(_navKey.currentState);
     if (!_wide) {
-      _scaffold.currentState?.closeDrawer();
-      _navKey.currentState?.popUntil((r) => r.isFirst);
+      // 抽屉行在关闭后会错位，不要把它当容器变换原点。
+      TapOrigin.clear();
+      _closeDrawer(instant: true);
       if (id != null) {
         _navKey.currentState?.push(pageRoute(PageScreen(pageId: id, standalone: true)));
       }
-      setState(() => _page = id);
+      setState(() {
+        _page = id;
+        _clearOverlayFlags();
+      });
       return;
     }
-    // 宽屏：侧边栏切换目标时关掉叠在上面的设置等页面（否则点击页面没有反应）
-    _navKey.currentState?.popUntil((r) => r.isFirst);
-    setState(() => _page = id);
+    setState(() {
+      _page = id;
+      _clearOverlayFlags();
+    });
+  }
+
+  void _clearOverlayFlags() {
+    _inSettings = false;
+    _inTrash = false;
+    _inTasks = false;
+    _inTransfers = false;
+    _inCalendar = false;
   }
 
   @override
   void initState() {
     super.initState();
+    _drawerCtrl = AnimationController(vsync: this, duration: kDialogEnter, reverseDuration: kDialogExit);
     Notifier.opened.addListener(_onNotificationOpened);
     ShareReceiver.incoming.addListener(_onShared);
     ShareReceiver.init();
@@ -121,6 +154,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     _rescheduleDebounce?.cancel();
     Notifier.opened.removeListener(_onNotificationOpened);
     ShareReceiver.incoming.removeListener(_onShared);
+    _drawerCtrl.dispose();
     super.dispose();
   }
 
@@ -165,62 +199,54 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   bool _inSettings = false;
-  Future<void> _settings() async {
-    _scaffold.currentState?.closeDrawer();
-    if (_inSettings) return;
-    if (_inTrash || _inTransfers || _inTasks || _inCalendar) _navKey.currentState?.popUntil((r) => r.isFirst);
-    setState(() => _inSettings = true);
-    await _navKey.currentState?.push(MaterialPageRoute(builder: (_) => const SettingsPage()));
-    if (mounted) setState(() => _inSettings = false);
-  }
-
   bool _inTrash = false;
-  Future<void> _trash() async {
-    _scaffold.currentState?.closeDrawer();
-    if (_inTrash) return;
-    if (_inSettings || _inTransfers || _inTasks || _inCalendar) _navKey.currentState?.popUntil((r) => r.isFirst);
-    setState(() => _inTrash = true);
-    await _navKey.currentState?.push(MaterialPageRoute(builder: (_) => const TrashPage()));
-    if (mounted) setState(() => _inTrash = false);
-  }
-
   bool _inTasks = false;
-  Future<void> _tasks() async {
-    _scaffold.currentState?.closeDrawer();
-    if (_inTasks) return;
-    if (_inSettings || _inTrash || _inTransfers || _inCalendar) _navKey.currentState?.popUntil((r) => r.isFirst);
-    setState(() => _inTasks = true);
-    await _navKey.currentState?.push(MaterialPageRoute(builder: (_) => const TaskDashboardPage()));
-    if (mounted) setState(() => _inTasks = false);
-  }
-
   bool _inTransfers = false;
-  Future<void> _transfers() async {
-    _scaffold.currentState?.closeDrawer();
-    if (_inTransfers) return;
-    if (_inSettings || _inTrash || _inTasks || _inCalendar) _navKey.currentState?.popUntil((r) => r.isFirst);
-    setState(() => _inTransfers = true);
-    await _navKey.currentState?.push(MaterialPageRoute(builder: (_) => const TransferPage()));
-    if (mounted) setState(() => _inTransfers = false);
-  }
-
   bool _inCalendar = false;
-  Future<void> _calendar() async {
-    _scaffold.currentState?.closeDrawer();
-    if (_inCalendar) return;
-    if (_inSettings || _inTrash || _inTransfers || _inTasks) _navKey.currentState?.popUntil((r) => r.isFirst);
-    setState(() => _inCalendar = true);
-    await _navKey.currentState?.push(MaterialPageRoute(builder: (_) => const CalendarPage()));
-    if (mounted) setState(() => _inCalendar = false);
+
+  Future<void> _settings() => _openOverlay(already: () => _inSettings, setFlag: (v) => _inSettings = v, page: const SettingsPage());
+  Future<void> _trash() => _openOverlay(already: () => _inTrash, setFlag: (v) => _inTrash = v, page: const TrashPage());
+  Future<void> _tasks() => _openOverlay(already: () => _inTasks, setFlag: (v) => _inTasks = v, page: const TaskDashboardPage());
+  Future<void> _transfers() => _openOverlay(already: () => _inTransfers, setFlag: (v) => _inTransfers = v, page: const TransferPage());
+  Future<void> _calendar() => _openOverlay(already: () => _inCalendar, setFlag: (v) => _inCalendar = v, page: const CalendarPage());
+
+  /// 侧边栏打开设置 / 任务 / 日历等：宽屏从该行做容器变换；若已有一层覆盖页则 [pushReplacement]，不闪回主页。
+  /// 窄屏先瞬间收起抽屉（避免从正在滑走的行长出页面造成错位），再从侧边滑入。
+  Future<void> _openOverlay({
+    required bool Function() already,
+    required void Function(bool) setFlag,
+    required Widget page,
+  }) async {
+    if (already()) {
+      if (!_wide) _closeDrawer(instant: true);
+      return;
+    }
+    if (!_wide) {
+      TapOrigin.clear();
+      _closeDrawer(instant: true);
+    }
+    final nav = _navKey.currentState;
+    final replacing = nav != null && nav.canPop();
+    setState(() {
+      _clearOverlayFlags();
+      setFlag(true);
+    });
+    if (nav == null) return;
+    final route = fadeRoute(page);
+    if (replacing) {
+      await nav.pushReplacement(route);
+    } else {
+      await nav.push(route);
+    }
+    if (mounted) setState(() => setFlag(false));
   }
 
   /// 系统返回（Android 返回键 / 预测性返回手势）：
   /// 抽屉 → 内容区嵌套 Navigator（底部菜单、弹出菜单、页面、设置、文件夹、页面内状态）
   /// → 宽屏打开的页面回到收件箱 → 交给根页面“再按一次退出”。
   Future<bool> handleBack() async {
-    final sc = _scaffold.currentState;
-    if (sc != null && sc.isDrawerOpen) {
-      sc.closeDrawer();
+    if (_drawerVisible) {
+      _closeDrawer();
       return true;
     }
     final nav = _navKey.currentState;
@@ -296,7 +322,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onCalendar: _calendar,
               onSelect: _select,
               onSearch: () {
-                _scaffold.currentState?.closeDrawer();
+                _closeDrawer(instant: !_wide);
                 openSwitcher();
               },
               onSettings: _settings,
@@ -332,7 +358,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                       ),
               );
             } else {
-              home = HomePage(onMenu: () => _scaffold.currentState?.openDrawer());
+              home = HomePage(onMenu: _openDrawer);
             }
             // 内容区使用嵌套 Navigator，设置/文件夹/旧笔记等页面在内容区打开
             final content = FileDropZone(
@@ -361,38 +387,29 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                 final shell = Scaffold(
                   key: _scaffold,
                   backgroundColor: glassOn ? Colors.transparent : pal.bg,
-                  // 禁用 Flutter 默认的 20dp 边缘拖出抽屉，彻底避免与 Android 系统左右边缘返回手势冲突
-                  drawerEnableOpenDragGesture: false,
-                  // 抽屉只盖住一部分：后面的内容保持可见，只加淡压暗（Notion / M3 modal drawer）
-                  drawerScrimColor: OverlayTokens.scrim(Theme.of(context).brightness == Brightness.dark),
-                  drawer: _wide
-                      ? null
-                      : Drawer(
-                          key: const Key('drawerCard'),
-                          backgroundColor: Colors.transparent,
-                          elevation: 0,
-                          shadowColor: Colors.transparent,
-                          shape: const RoundedRectangleBorder(),
-                          width: (MediaQuery.sizeOf(context).width - 56).clamp(256.0, 336.0),
-                          child: SafeArea(
-                            right: false,
-                            child: Padding(
-                              padding: const EdgeInsets.all(OverlayTokens.insetMobile),
-                              child: CardSurface(child: sidebar),
-                            ),
-                          ),
-                        ),
                   body: Stack(fit: StackFit.expand, children: [
                     Column(children: [
                     Expanded(
-                      child: showSidebar
+                      child: _wide
                           ? Row(children: [
-                              SizedBox(
-                                width: Sizes.sidebarWidth,
-                                child: Frosted(
-                                  color: pal.sidebar,
-                                  border: Border(right: BorderSide(color: pal.separator)),
-                                  child: sidebar,
+                              ClipRect(
+                                child: AnimatedContainer(
+                                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : kDialogEnter,
+                                  curve: MotionCurves.emphasized,
+                                  width: showSidebar ? Sizes.sidebarWidth : 0,
+                                  child: OverflowBox(
+                                    maxWidth: Sizes.sidebarWidth,
+                                    minWidth: Sizes.sidebarWidth,
+                                    alignment: Alignment.centerLeft,
+                                    child: SizedBox(
+                                      width: Sizes.sidebarWidth,
+                                      child: Frosted(
+                                        color: pal.sidebar,
+                                        border: Border(right: BorderSide(color: pal.separator)),
+                                        child: sidebar,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                               Expanded(
@@ -402,19 +419,23 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                                 ),
                               ),
                             ])
-                          : (!_wide
-                              ? _SafeZoneDrawerGesture(
-                                  canOpen: () => !(_navKey.currentState?.canPop() ?? false) && !(_scaffold.currentState?.isDrawerOpen ?? false),
-                                  onOpenDrawer: () {
-                                    HapticFeedback.selectionClick();
-                                    _scaffold.currentState?.openDrawer();
-                                  },
-                                  child: narrowBody,
-                                )
-                              : narrowBody),
+                          : _SafeZoneDrawerGesture(
+                              canOpen: () => !(_navKey.currentState?.canPop() ?? false) && !_drawerVisible,
+                              onOpenDrawer: () {
+                                HapticFeedback.selectionClick();
+                                _openDrawer();
+                              },
+                              child: narrowBody,
+                            ),
                     ),
                     TransferStrip(onOpen: _transfers),
                   ]),
+                    if (!_wide)
+                      _ShellDrawer(
+                        controller: _drawerCtrl,
+                        onDismiss: _closeDrawer,
+                        child: sidebar,
+                      ),
                   ]),
                 );
                 return GlassBackdrop(child: shell);
@@ -423,6 +444,50 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           }),
         ),
       ),
+    );
+  }
+}
+
+/// 窄屏导航抽屉：我们自己控制动画，可以在打开页面时瞬间收起（不会跟页面转场抢、也不会错位）。
+class _ShellDrawer extends StatelessWidget {
+  final AnimationController controller;
+  final VoidCallback onDismiss;
+  final Widget child;
+  const _ShellDrawer({required this.controller, required this.onDismiss, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final width = (MediaQuery.sizeOf(context).width - 56).clamp(256.0, 336.0);
+    final move = CurvedAnimation(parent: controller, curve: MotionCurves.emphasizedDecelerate, reverseCurve: MotionCurves.emphasizedAccelerate);
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        if (controller.value == 0) return const SizedBox.shrink();
+        return Stack(fit: StackFit.expand, children: [
+          GestureDetector(
+            onTap: onDismiss,
+            behavior: HitTestBehavior.opaque,
+            child: ColoredBox(color: OverlayTokens.scrim(dark).withValues(alpha: OverlayTokens.scrim(dark).a * controller.value)),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SlideTransition(
+              position: Tween<Offset>(begin: const Offset(-1, 0), end: Offset.zero).animate(move),
+              child: SafeArea(
+                right: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(OverlayTokens.insetMobile),
+                  child: SizedBox(
+                    width: width,
+                    child: CardSurface(key: const Key('drawerCard'), child: child),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ]);
+      },
     );
   }
 }

@@ -4,10 +4,23 @@
  *   对话框从触发按钮方向放大，底部面板从底边滑入，抽屉从侧边滑入；
  * - 退出就是进入的倒放（同一组关键帧 reverse）；
  * - 只动 transform / opacity（圆角只在容器层做绘制级插值，不触发布局）。
- * 时长 / 曲线读 tokens.css。逐帧验收：URL 加 `?animSlow=4` 或 localStorage `SYNCNOTES_ANIM_SLOW=4`。
+ * 时长 / 曲线读 tokens.css（v0.8.4：页面 250/200，对话框 250/200，菜单 200/150）。逐帧验收：URL 加 `?animSlow=4` 或 localStorage `SYNCNOTES_ANIM_SLOW=4`。
  */
 
-export const DUR = { short3: 150, short4: 200, medium1: 250, medium2: 300, medium4: 400 } as const;
+export const DUR = {
+  short2: 100,
+  short3: 150,
+  short4: 200,
+  medium1: 250,
+  medium2: 300,
+  medium4: 400,
+  pageEnter: 250,
+  pageExit: 200,
+  dialogEnter: 250,
+  dialogExit: 200,
+  menuEnter: 200,
+  menuExit: 150,
+} as const;
 export const EASE = {
   emphasized: 'cubic-bezier(0.2, 0, 0, 1)',
   decelerate: 'cubic-bezier(0.05, 0.7, 0.1, 1)',

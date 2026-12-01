@@ -7,6 +7,7 @@
 // 完整说明见 docs/design-system.md。
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/animation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/physics.dart';
@@ -66,30 +67,32 @@ Color pick((Color, Color) c, bool dark) => dark ? c.$2 : c.$1;
 
 // ---------------------------------------------------------------- typography
 
-/// 字体族：西文优先各平台系统 UI 字体，中文回退到免费 CJK 字体。
+/// 字体族：各端统一使用随包的 Noto Sans SC（覆盖中文与西文），再回退到系统 UI / CJK 字体。
+/// v0.8.4：不再把 Windows 的 "Segoe UI Variable Text" 当作主字体——该字体缺 CJK 字形，
+/// 且 Flutter 在 Windows 上从 Variable 字体回退经常失败，表现为乱码或豆腐块。
 abstract final class FontTokens {
-  /// [Fluent] Segoe UI Variable（Windows 11）；[HIG] SF Pro；[M3] Roboto。Linux 使用 Noto Sans。
-  static String? get family {
-    try {
-      if (Platform.isWindows) return 'Segoe UI Variable Text';
-      if (Platform.isMacOS || Platform.isIOS) return '.AppleSystemUIFont';
-      if (Platform.isAndroid) return 'Roboto';
-    } catch (_) {}
-    return 'Noto Sans';
-  }
+  /// 随包字体（app/assets/fonts，OFL），所有平台同一家族。
+  static const bundled = 'Noto Sans SC';
 
-  /// CJK 回退链：系统自带（微软雅黑 / 苹方）→ 免费开源/免费商用字体
-  /// （HarmonyOS Sans SC、MiSans、Noto Sans CJK SC / 思源黑体）。
+  static String get family => bundled;
+
+  /// 回退链：先用随包 Noto（已是 [family]，此处再写一次无害）→ 系统 CJK → 系统 UI → emoji。
   static const cjkFallback = <String>[
-    'Segoe UI',
+    bundled,
     'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Microsoft JhengHei UI',
+    'Microsoft JhengHei',
     'PingFang SC',
+    'Hiragino Sans GB',
     'HarmonyOS Sans SC',
     'MiSans',
     'Noto Sans CJK SC',
-    'Noto Sans SC',
     'Source Han Sans SC',
     'WenQuanYi Micro Hei',
+    'Segoe UI',
+    'Roboto',
+    'Noto Sans',
     'Noto Color Emoji',
     'Segoe UI Emoji',
     'Apple Color Emoji',
@@ -285,6 +288,16 @@ abstract final class Motion {
   static const fluentFast = Duration(milliseconds: 150);
   static const fluentNormal = Duration(milliseconds: 200);
   static const fluentGentle = Duration(milliseconds: 250);
+}
+
+/// 页面 / 浮层动画进行中为 true。此时大面积 BackdropFilter / 流体背景暂停，避免掉帧。
+abstract final class MotionBusy {
+  static final value = ValueNotifier<int>(0);
+  static bool get active => value.value > 0;
+  static void begin() => value.value++;
+  static void end() {
+    if (value.value > 0) value.value--;
+  }
 }
 
 /// 缓动曲线。
