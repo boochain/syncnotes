@@ -67,7 +67,9 @@ const stickyColorOptions = <StickyColorOption>[
 ];
 
 StickyColorOption stickyColorOf(Block block) {
-  final key = block.payload['sticky_color'] as String? ?? 'default';
+  final raw = block.payload['sticky_color'] as String? ?? 'default';
+  // v0.8.0–0.8.2 网页版写入的旧键（urgent / important …）映射到 App 的键
+  final key = const {'urgent': 'red', 'important': 'amber', 'todo': 'blue', 'idea': 'purple', 'memo': 'green'}[raw] ?? raw;
   for (final opt in stickyColorOptions) {
     if (opt.key == key) return opt;
   }

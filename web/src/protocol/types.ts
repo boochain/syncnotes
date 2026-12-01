@@ -134,19 +134,24 @@ export function nowMs(): number {
   return Date.now();
 }
 
+/** 与 App `stickyColorOptions` 完全一致（键、颜色、优先级），两端写入的 sticky_color 才能互通。 */
 export const STICKY_COLORS = [
-  { key: 'urgent', label: '紧急', tag: '紧急', color: '#ff453a', priority: 50 },
-  { key: 'important', label: '重要', tag: '重要', color: '#ffd60a', priority: 40 },
-  { key: 'todo', label: '待办', tag: '待办', color: '#0a84ff', priority: 30 },
-  { key: 'idea', label: '灵感', tag: '灵感', color: '#bf5af2', priority: 20 },
-  { key: 'memo', label: '备忘', tag: '备忘', color: '#30d158', priority: 10 },
+  { key: 'red', label: '紧急', tag: '紧急', color: '#ef4444', priority: 5 },
+  { key: 'amber', label: '重要', tag: '重要', color: '#f59e0b', priority: 4 },
+  { key: 'blue', label: '待办', tag: '待办', color: '#3b82f6', priority: 3 },
+  { key: 'purple', label: '灵感', tag: '灵感', color: '#a855f7', priority: 2 },
+  { key: 'green', label: '备忘', tag: '备忘', color: '#10b981', priority: 1 },
   { key: 'default', label: '默认', tag: '', color: null as string | null, priority: 0 },
 ] as const;
 
 export type StickyColorKey = (typeof STICKY_COLORS)[number]['key'];
 
+/** v0.8.0–0.8.2 网页版曾写入的旧键，读取时映射到 App 的键。 */
+const LEGACY_STICKY: Record<string, StickyColorKey> = { urgent: 'red', important: 'amber', todo: 'blue', idea: 'purple', memo: 'green' };
+
 export function stickyColorOf(b: Block) {
-  const key = asString(b.payload.sticky_color, 'default');
+  const raw = asString(b.payload.sticky_color, 'default');
+  const key = LEGACY_STICKY[raw] ?? raw;
   return STICKY_COLORS.find((c) => c.key === key) ?? STICKY_COLORS[STICKY_COLORS.length - 1]!;
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { detectShortcut, docRows, filterCommands, orderAfter, coverKey, emojiIcon } from '../src/features/doc';
 import { emptyTask, inTaskView, taskData, taskToPayload, withStatus } from '../src/features/tasks';
 import { draftFromBlock, draftToPayload, newCalendarDraft } from '../src/features/calendar';
-import { docTypeOf, type Block } from '../src/protocol/types';
+import { STICKY_COLORS, blockPriority, docTypeOf, stickyColorOf, type Block } from '../src/protocol/types';
 import { migrateSettings } from '../src/store/session';
 import { materialVars } from '../src/ui/glass';
 import { containerTransformFrames, emphasized } from '../src/ui/motion';
@@ -145,5 +145,19 @@ describe('motion', () => {
     expect(String(first.transform)).toContain('translate');
     expect(String(last.transform)).toMatch(/translate3d\(0\.00px, 0\.00px, 0\) scale\(1(\.0+)?, 1(\.0+)?\)/);
     for (const k of f.container) for (const key of Object.keys(k)) expect(['offset', 'transform', 'opacity', 'borderRadius', 'easing', 'clipPath']).toContain(key);
+  });
+});
+
+describe('sticky colors match the App keys', () => {
+  const mk = (sticky_color?: string) => ({ id: 'x', kind: 'message', title: '', payload: sticky_color ? { sticky_color } : {}, parent_id: null, viewed_mode: 'per_device', viewed_global: false, created_at: 0, updated_at: 0, created_by: '', deleted: false, seq: 0 }) as unknown as Block;
+  it('uses red/amber/blue/purple/green/default like stickyColorOptions', () => {
+    expect(STICKY_COLORS.map((c) => c.key)).toEqual(['red', 'amber', 'blue', 'purple', 'green', 'default']);
+    expect(stickyColorOf(mk('red')).tag).toBe('紧急');
+    expect(stickyColorOf(mk()).key).toBe('default');
+  });
+  it('reads keys written by older web versions', () => {
+    expect(stickyColorOf(mk('urgent')).key).toBe('red');
+    expect(stickyColorOf(mk('memo')).key).toBe('green');
+    expect(blockPriority(mk('important'))).toBe(4);
   });
 });
