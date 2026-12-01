@@ -61,7 +61,6 @@ Future<void> showGlassContextMenu(
       final shown = CurvedAnimation(
         parent: animation,
         curve: const Interval(0, 0.5, curve: Curves.easeOut),
-        reverseCurve: const Interval(0, 0.5, curve: Curves.easeIn),
       );
       return FadeTransition(key: const Key('menuFade'), opacity: shown, child: child);
     },
@@ -137,8 +136,7 @@ class _GlassContextMenuOverlay extends StatelessWidget {
                 key: const Key('menuScale'),
                 scale: Tween<double>(begin: 0.85, end: 1.0).animate(CurvedAnimation(
                     parent: animation,
-                    curve: MotionCurves.emphasizedDecelerate,
-                    reverseCurve: MotionCurves.emphasizedAccelerate)),
+                    curve: MotionCurves.emphasizedDecelerate)),
                 alignment: origin,
                 // 实心菜单卡片：后面的内容保持可见，菜单自己的文字不会和它混在一起
                 child: CardSurface(

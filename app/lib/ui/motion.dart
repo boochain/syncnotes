@@ -460,7 +460,7 @@ Future<T?> showCardSheet<T>({
       duration: kPageEnter,
       reverseDuration: kPageExit,
       curve: MotionCurves.emphasizedDecelerate,
-      reverseCurve: MotionCurves.emphasizedAccelerate,
+      reverseCurve: MotionCurves.emphasizedDecelerate,
     ),
     builder: (ctx) {
       final mq = MediaQuery.of(ctx);
@@ -533,13 +533,12 @@ class OverlayGrow extends StatelessWidget {
     final scaleFrom = origin == null ? (fromScale + 1) / 2 : fromScale; // 无原点：0.9→1，居中
     final move = CurvedAnimation(
       parent: animation,
+      // 不设 reverseCurve：关闭时沿同一曲线倒放，就是进入的精确倒放（时间上表现为加速离场）
       curve: MotionCurves.emphasizedDecelerate,
-      reverseCurve: MotionCurves.emphasizedAccelerate,
     );
     final fade = CurvedAnimation(
       parent: animation,
       curve: const Interval(0, 0.4, curve: Curves.easeOut),
-      reverseCurve: const Interval(0, 0.4, curve: Curves.easeIn),
     );
     return FadeTransition(
       key: const Key('overlayFade'),

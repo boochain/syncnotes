@@ -555,7 +555,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     context: context,
                     applicationName: 'SyncNotes',
                     applicationVersion: appVersion,
-                    applicationLegalese: '多设备实时同步笔记 / 消息队列 · Apple HIG & Liquid Glass (liquid_glass_widgets)',
+                    applicationLegalese: '多设备实时同步笔记 / 消息队列 · 设计参考 Apple HIG、Material 3、Fluent 2 与 Notion',
                   ),
                 ),
               ]),
@@ -567,7 +567,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-const appVersion = '0.8.2';
+const appVersion = '0.8.3';
 
 /// 设置分组标题：12/500 次级色，上 24 下 4（Notion 设置分组）
 class SettingsSection extends StatelessWidget {
