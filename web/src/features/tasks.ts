@@ -2,7 +2,7 @@
  * 任务（kind = "task"）的只读解析与少量安全写回。
  *
  * 载荷格式以原生客户端为准（docs/task-dashboard.md，schema = 1）。
- * 网页版只做：列表、加权进度、逾期判断、勾选完成 / 取消完成。
+ * v0.8.3 起网页版可完整新建 / 编辑（与 App TaskData.toPayload 同一写法）。
  * 写回时一律在原载荷上做浅拷贝修改，未识别的键原样保留。
  */
 
@@ -19,6 +19,9 @@ export interface ProgressItem {
   done: boolean;
   percent: number;
   subtaskId: string | null;
+  startAt?: number | null;
+  dueAt?: number | null;
+  completedAt?: number | null;
 }
 
 export interface TaskData {
@@ -33,6 +36,8 @@ export interface TaskData {
   notes: string;
   milestone: boolean;
   flagged: boolean;
+  autoCompleteParent: boolean;
+  autoCompleteChildren: boolean;
   items: ProgressItem[];
 }
 
@@ -76,6 +81,9 @@ export function taskData(b: Block): TaskData {
       done: j.done === true,
       percent: num(j.percent) ?? 0,
       subtaskId: typeof j.subtask_id === 'string' ? j.subtask_id : null,
+      startAt: num(j.start_at),
+      dueAt: num(j.due_at),
+      completedAt: num(j.completed_at),
     });
   }
   const pr = num(p.priority) ?? 0;
@@ -91,6 +99,8 @@ export function taskData(b: Block): TaskData {
     notes: typeof p.notes === 'string' ? p.notes : '',
     milestone: p.milestone === true,
     flagged: p.flagged === true,
+    autoCompleteParent: p.auto_complete_parent === true,
+    autoCompleteChildren: p.auto_complete_children === true,
     items,
   };
 }
@@ -200,4 +210,114 @@ export function sortedRootTasks(blocks: Iterable<Block>, all: ReadonlyMap<string
 
 export function subtasksOf(id: string, all: ReadonlyMap<string, Block>): Block[] {
   return [...all.values()].filter((b) => b.parent_id === id && live(b)).sort((a, b) => a.created_at - b.created_at);
+}
+
+/** 写回载荷：与 App `TaskData.toPayload(existing)` 键名与规则一致。 */
+export function taskToPayload(d: TaskData, existing: Record<string, unknown> = {}): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...existing };
+  next.schema = typeof existing.schema === 'number' ? existing.schema : 1;
+  next.is_task = true;
+  next.status = d.status;
+  next.priority = d.priority;
+  next.start_at = d.startAt;
+  next.due_at = d.dueAt;
+  next.completed_at = d.completedAt;
+  next.all_day = d.allDay;
+  next.progress_mode = d.progressMode;
+  next.manual_progress = d.manualProgress;
+  next.auto_complete_parent = d.autoCompleteParent;
+  next.auto_complete_children = d.autoCompleteChildren;
+  next.notes = d.notes;
+  next.milestone = d.milestone;
+  next.flagged = d.flagged;
+  next.progress_items = d.items.map((i) => ({
+    id: i.id,
+    title: i.title,
+    weight: i.weight,
+    kind: i.kind,
+    done: i.done,
+    percent: i.percent,
+    subtask_id: i.subtaskId,
+    start_at: i.startAt ?? null,
+    due_at: i.dueAt ?? null,
+    completed_at: i.completedAt ?? null,
+  }));
+  if (d.status === 'done') {
+    next.completed = true;
+    if (d.completedAt != null) next.completed_at = d.completedAt;
+  } else {
+    delete next.completed;
+  }
+  return next;
+}
+
+export function emptyTask(): TaskData {
+  return {
+    status: 'todo',
+    priority: 0,
+    startAt: null,
+    dueAt: null,
+    completedAt: null,
+    allDay: true,
+    progressMode: 'weighted',
+    manualProgress: 0,
+    notes: '',
+    milestone: false,
+    flagged: false,
+    autoCompleteParent: false,
+    autoCompleteChildren: false,
+    items: [],
+  };
+}
+
+/** 状态切换的副作用（与 App 一致）：完成时记录完成时间，取消完成清空。 */
+export function withStatus(d: TaskData, status: TaskStatus, now = Date.now()): TaskData {
+  return { ...d, status, completedAt: status === 'done' ? d.completedAt ?? now : null };
+}
+
+/** 任务智能视图（名称与 App TaskSmartView 一致）。 */
+export type TaskView = 'active' | 'today' | 'upcoming' | 'overdue' | 'inProgress' | 'atRisk' | 'completed' | 'milestones';
+export const TASK_VIEW_LABELS: Record<TaskView, string> = {
+  today: '今天',
+  upcoming: '即将',
+  overdue: '逾期',
+  inProgress: '进行中',
+  atRisk: '有风险',
+  active: '全部未完成',
+  completed: '已完成',
+  milestones: '里程碑',
+};
+
+function startOfDay(ms: number) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+export function inTaskView(b: Block, view: TaskView, all: ReadonlyMap<string, Block>, now = Date.now()): boolean {
+  const d = taskData(b);
+  const closed = d.status === 'done' || d.status === 'cancelled';
+  if (view === 'completed') return closed;
+  if (closed) return false;
+  const today0 = startOfDay(now);
+  const tomorrow0 = today0 + 86_400_000;
+  switch (view) {
+    case 'active':
+      return true;
+    case 'today':
+      return d.flagged || (d.dueAt != null && d.dueAt < tomorrow0) || (d.startAt != null && d.startAt < tomorrow0 && (d.dueAt == null || d.dueAt >= today0));
+    case 'upcoming':
+      return d.dueAt != null && d.dueAt >= tomorrow0 && d.dueAt < today0 + 8 * 86_400_000;
+    case 'overdue':
+      return isOverdue(b, now);
+    case 'inProgress':
+      return d.status === 'in_progress' || (taskProgress(b, all) > 0 && taskProgress(b, all) < 1);
+    case 'atRisk': {
+      if (d.dueAt == null || d.startAt == null || d.dueAt <= d.startAt) return isOverdue(b, now);
+      const elapsed = (now - d.startAt) / (d.dueAt - d.startAt);
+      return elapsed > 0 && taskProgress(b, all) + 0.15 < Math.min(1, elapsed);
+    }
+    case 'milestones':
+      return d.milestone;
+  }
+  return false;
 }

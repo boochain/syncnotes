@@ -266,8 +266,9 @@ export async function downloadStream(
   pub: Uint8Array,
   onChunk: (plain: Uint8Array) => void,
   hooks?: TransferHooks,
+  op: 'get' | 'backup_export' = 'get',
 ): Promise<void> {
-  const meta = { op: 'get', file_id: fileId, token };
+  const meta = op === 'get' ? { op, file_id: fileId, token } : { op, token };
   const pending = HttpPending.seal(pub, 3, '/api/blob', utf8('{}'), utf8(JSON.stringify(meta)));
   const body = frameHeader(pending.envelope, []);
   let res: Response;
@@ -312,4 +313,23 @@ export async function downloadStream(
     const ct = await reader.take(n);
     onChunk(openChunk(key, idx++, ct));
   }
+}
+
+/** 账号备份（服务器上的全部可见内容）。与 App 的「备份」相同：blob op `backup_export`，返回 zip。 */
+export async function downloadBackup(server: string, token: string, pins?: PinStore, hooks?: TransferHooks): Promise<Uint8Array> {
+  const pub = await serverPublic(server, pins);
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  await downloadStream(server, token, '', pub, (chunk) => {
+    parts.push(chunk);
+    total += chunk.length;
+    hooks?.onProgress?.(total, total);
+  }, hooks, 'backup_export');
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
 }

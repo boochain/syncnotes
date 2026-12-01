@@ -106,7 +106,7 @@ export function LoginView({
   if (forceChange) {
     return (
       <div className="login">
-        <form className="login-card glass" onSubmit={(e) => { e.preventDefault(); void doChange(); }}>
+        <form className="login-card popup-card" onSubmit={(e) => { e.preventDefault(); void doChange(); }}>
           <h1>设置新密码</h1>
           <p className="lead">管理员重置了临时密码，登录前需要改成你自己的密码。笔记数据没有改动。</p>
           <div className="stack">
@@ -127,7 +127,7 @@ export function LoginView({
         <div className="app-mark" aria-hidden><Icons.sync size={28} strokeWidth={2.2} /></div>
         <h1>SyncNotes</h1>
         <p className="lead">{mode === 'recover' ? '用恢复码设置新密码，笔记不会丢失' : '多设备实时同步的笔记与消息'}</p>
-        <div className="form-group glass">
+        <div className="form-group material">
           <label className="form-row">
             <Icons.globe size={17} />
             <input aria-label="服务器地址" placeholder="服务器地址，例如 192.168.1.8:7700" value={server} onChange={(e) => setServer(e.target.value)} onBlur={() => void probe()} autoCapitalize="off" autoCorrect="off" />

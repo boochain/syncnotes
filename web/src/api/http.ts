@@ -170,3 +170,18 @@ export async function logout(server: string, token: string, pins?: PinStore): Pr
     // Ignore network errors on logout.
   }
 }
+
+export interface RestoreSummary {
+  blocks: number;
+  trashed: number;
+  files: number;
+  missing_files: number;
+  latest_seq: number;
+}
+
+/** 用已上传的备份 zip 替换当前账号内容（服务器会先自动做一份安全备份）。 */
+export async function restoreBackup(server: string, token: string, fileId: string, pins?: PinStore): Promise<RestoreSummary> {
+  const { status, body } = await sealedPost(server, '/api/restore', { file_id: fileId }, { token, pins });
+  if (status !== 200) throwStatus(status, body);
+  return decodeJson(body) as unknown as RestoreSummary;
+}

@@ -125,10 +125,12 @@ export function mountFluid(canvas: HTMLCanvasElement): FluidHandle {
   let raf = 0;
   const start = performance.now();
 
-  const scaleOf = () => (quality === 'high' ? 1 : quality === 'medium' ? 0.6 : 0.35);
+  // 背景是柔和渐变：半分辨率渲染再由合成器放大，肉眼看不出差别，GPU 负担降到 1/4
+  const scaleOf = () => (quality === 'high' ? 0.5 : quality === 'medium' ? 0.4 : 0.3);
+  let lastDraw = 0;
 
   const resize = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1);
     const s = scaleOf();
     const w = Math.max(1, Math.floor(canvas.clientWidth * dpr * s));
     const h = Math.max(1, Math.floor(canvas.clientHeight * dpr * s));
@@ -141,6 +143,12 @@ export function mountFluid(canvas: HTMLCanvasElement): FluidHandle {
 
   const frame = (now: number) => {
     if (!running || quality === 'off') return;
+    // 最多 30fps（与 App 流体背景同步进），浮层动画进行中不重绘，把帧预算留给前景动画
+    if (now - lastDraw < 32 || document.documentElement.classList.contains('motion-active')) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    lastDraw = now;
     resize();
     gl.uniform2f(uRes, canvas.width, canvas.height);
     gl.uniform1f(uTime, (now - start) / 1000);

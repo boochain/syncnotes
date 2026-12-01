@@ -1,75 +1,250 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { DUR, EASE, containerTransformFrames, growFrames, peekOrigin, reverseOrRun, run, takeOrigin, type RectLike } from './motion';
 
 /**
- * v0.8.2 卡片式弹层（与 App 同一套规则）：
- * - 弹层打开时，下层界面先淡出（只剩流动背景），弹层卡片再淡入；关闭时倒放。
- * - 卡片表面不透明，任何一帧都不会让下层文字和卡片内容叠在一起。
- * 时长：下层淡出 / 淡入 140ms，卡片进入 300ms（延迟 140ms），退出 200ms。
+ * v0.8.3 浮层（与 App 同一套规则，见 docs/motion.md）：
+ * - 铺满屏幕 / 内容区的页面（[PageLayer]）：不透明，从被点的卡片或按钮做容器变换长出来；
+ * - 只盖住一部分的浮层（[Popup]：菜单、对话框、底部面板、抽屉）：后面的内容保持可见，只有淡压暗，
+ *   浮层本身是实心卡片；
+ * - 退出 = 进入倒放；打开过程中关闭会从当前进度原路退回。
  */
-export const COVER_MS = 140;
-export const CARD_OUT_MS = 200;
 
-/** 打开时保持挂载，关闭时先播放退出动画（data-state="out"）再卸载。 */
-export function usePresence(open: boolean, exitMs = CARD_OUT_MS) {
+/** 打开时保持挂载，关闭时等 [onExit] 的动画结束再卸载。 */
+function useExitPresence(open: boolean, onExit: () => Promise<void>) {
   const [mounted, setMounted] = useState(open);
-  const [state, setState] = useState<'in' | 'out'>(open ? 'in' : 'out');
+  const exiting = useRef(false);
   useEffect(() => {
     if (open) {
+      exiting.current = false;
       setMounted(true);
-      setState('in');
       return;
     }
-    setState('out');
-    const t = setTimeout(() => setMounted(false), exitMs);
-    return () => clearTimeout(t);
-  }, [open, exitMs]);
-  return { mounted: open || mounted, state: open ? ('in' as const) : state };
+    if (!mounted || exiting.current) return;
+    exiting.current = true;
+    let alive = true;
+    void onExit().then(() => {
+      if (alive && exiting.current) setMounted(false);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  return open || mounted;
 }
 
-/** 页面卡片层：保留关闭前最后一次的内容，播放完退出动画再卸载。 */
-export function CardLayer({ open, onCover, children }: { open: boolean; onCover: (covered: boolean) => void; children: ReactNode }) {
-  const { mounted, state } = usePresence(open);
+// ------------------------------------------------------------------ page layer
+
+/**
+ * 全屏（手机）/ 铺满内容区（桌面）的页面层。不透明；进入时从原点做容器变换，内容按宽度等比缩放并淡入；
+ * 下层只加淡压暗，结束后被完全挡住。
+ */
+export function PageLayer({
+  open,
+  children,
+  radius = 0,
+  behind,
+  onCovered,
+}: {
+  open: boolean;
+  children: ReactNode;
+  radius?: number;
+  /** 被盖住的内容（收件箱）：与容器同一时钟淡出，盖住后隐藏；关闭时倒放淡回。 */
+  behind?: () => HTMLElement | null;
+  onCovered?: (covered: boolean) => void;
+}) {
+  const card = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const origin = useRef<RectLike | null>(null);
+  const anims = useRef<Animation[]>([]);
   const last = useRef<ReactNode>(children);
   if (open) last.current = children;
-  useEffect(() => { onCover(mounted); }, [mounted, onCover]);
+  const behindFrames: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
+
+  const frames = () => {
+    const el = card.current!;
+    const r = el.getBoundingClientRect();
+    return containerTransformFrames(origin.current, { left: r.left, top: r.top, width: r.width, height: r.height }, { fromRadius: 16, toRadius: radius });
+  };
+
+  const mounted = useExitPresence(open, async () => {
+    if (!card.current) return;
+    onCovered?.(false);
+    const f = frames();
+    const [ac, at, ab] = anims.current;
+    const be = behind?.() ?? null;
+    await Promise.all([
+      reverseOrRun(ac, card.current, f.container, DUR.medium2),
+      reverseOrRun(at, content.current, f.content, DUR.medium2),
+      reverseOrRun(ab, be, behindFrames, DUR.medium2, EASE.emphasized),
+    ]);
+    be?.getAnimations().forEach((a) => a.cancel());
+  });
+
+  useLayoutEffect(() => {
+    if (!open || !card.current) return;
+    origin.current = takeOrigin();
+    const f = frames();
+    const be = behind?.() ?? null;
+    const list = [
+      run(card.current, f.container, DUR.medium4),
+      run(content.current, f.content, DUR.medium4),
+      run(be, behindFrames, DUR.medium4, { easing: EASE.emphasized }),
+    ];
+    anims.current = list.filter((a): a is Animation => !!a);
+    const done = list[0]?.finished ?? Promise.resolve();
+    void done.then(() => { if (card.current) onCovered?.(true); }, () => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   if (!mounted) return null;
   return (
-    <div className="card-layer" data-state={state}>
-      {open ? children : last.current}
+    <div className="page-layer" data-state={open ? 'in' : 'out'}>
+      <div ref={card} className="page-layer-card" style={{ borderRadius: radius }}>
+        <div ref={content} className="page-layer-content">
+          {open ? children : last.current}
+        </div>
+      </div>
     </div>
   );
 }
 
-let popupCount = 0;
-function setPopup(delta: number) {
-  popupCount = Math.max(0, popupCount + delta);
-  document.documentElement.classList.toggle('popup-open', popupCount > 0);
+// ------------------------------------------------------------------ popups
+
+export type PopupKind = 'menu' | 'dialog' | 'sheet' | 'drawer';
+
+const stack: Array<{ close?: () => void }> = [];
+
+function isPhone() {
+  return typeof window !== 'undefined' && window.innerWidth < 600;
+}
+
+function framesFor(kind: PopupKind, cardEl: HTMLElement, origin: RectLike | null, anchor?: { x: number; y: number }) {
+  const r = cardEl.getBoundingClientRect();
+  if (kind === 'menu') {
+    const ax = anchor ? anchor.x - r.left : 0;
+    const ay = anchor ? anchor.y - r.top : 0;
+    return {
+      transformOrigin: `${Math.round(Math.min(Math.max(ax, 0), r.width))}px ${Math.round(Math.min(Math.max(ay, 0), r.height))}px`,
+      frames: [
+        { offset: 0, transform: 'scale(0.85)', opacity: 0 },
+        { offset: 0.5, opacity: 1 },
+        { offset: 1, transform: 'scale(1)', opacity: 1 },
+      ] as Keyframe[],
+      enter: DUR.short4,
+      exit: DUR.short3,
+    };
+  }
+  if (kind === 'sheet' && isPhone()) {
+    return {
+      transformOrigin: '50% 100%',
+      frames: [
+        { offset: 0, transform: `translate3d(0, calc(100% + 24px), 0)` },
+        { offset: 1, transform: 'translate3d(0, 0, 0)' },
+      ] as Keyframe[],
+      enter: DUR.medium4,
+      exit: DUR.medium2,
+    };
+  }
+  if (kind === 'drawer') {
+    return {
+      transformOrigin: '0 50%',
+      frames: [
+        { offset: 0, transform: `translate3d(calc(-100% - 24px), 0, 0)` },
+        { offset: 1, transform: 'translate3d(0, 0, 0)' },
+      ] as Keyframe[],
+      enter: DUR.medium2,
+      exit: DUR.medium1,
+    };
+  }
+  const g = growFrames(origin, { left: r.left, top: r.top, width: r.width, height: r.height });
+  return { transformOrigin: g.transformOrigin, frames: g.frames, enter: DUR.medium2, exit: DUR.short4 };
 }
 
 /**
- * 菜单、对话框：挂到 body 上（不在被隐藏的界面里），打开期间整个界面淡出只露背景，
- * 点空白处关闭（由透明的 scrim 接住点击，不会误点到看不见的卡片）。
+ * 部分覆盖的浮层。后面的内容保持可见：菜单不压暗，其它只加淡压暗（--scrim），不模糊。
+ * children 里必须有一个 `.popup-card`（实心卡片），动画作用在它上面。
  */
-export function Popup({ open, onClose, children, label }: { open: boolean; onClose?: () => void; children: ReactNode; label?: string }) {
-  const { mounted, state } = usePresence(open, 160);
+export function Popup({
+  open,
+  onClose,
+  children,
+  label,
+  kind = 'dialog',
+  anchor,
+}: {
+  open: boolean;
+  onClose?: () => void;
+  children: ReactNode;
+  label?: string;
+  kind?: PopupKind;
+  anchor?: { x: number; y: number };
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
+  const origin = useRef<RectLike | null>(null);
+  const anims = useRef<Animation[]>([]);
+  const restoreFocus = useRef<Element | null>(null);
   const last = useRef<ReactNode>(children);
   if (open) last.current = children;
+  const entry = useRef<{ close?: () => void }>({});
+  entry.current.close = onClose;
+
+  const cardEl = () => root.current?.querySelector<HTMLElement>('.popup-card') ?? null;
+  const scrimFrames: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
+
+  const mounted = useExitPresence(open, async () => {
+    const el = cardEl();
+    if (!el) return;
+    const f = framesFor(kind, el, origin.current, anchor);
+    const [ac, as] = anims.current;
+    await Promise.all([
+      reverseOrRun(ac, el, f.frames, f.exit, EASE.decelerate), // 同一曲线倒放 = 真正的倒放（时间上是加速离场）
+      reverseOrRun(as, scrim.current, scrimFrames, f.exit),
+    ]);
+    if (restoreFocus.current instanceof HTMLElement) restoreFocus.current.focus({ preventScroll: true });
+  });
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = cardEl();
+    if (!el) return;
+    origin.current = peekOrigin();
+    restoreFocus.current = document.activeElement;
+    const f = framesFor(kind, el, origin.current, anchor);
+    el.style.transformOrigin = f.transformOrigin;
+    anims.current = [
+      run(el, f.frames, f.enter, { easing: EASE.decelerate }),
+      run(scrim.current, scrimFrames, f.enter),
+    ].filter((a): a is Animation => !!a);
+    const focusable = el.querySelector<HTMLElement>('input, textarea, select, [autofocus]');
+    if (focusable) setTimeout(() => focusable.focus({ preventScroll: true }), 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   useEffect(() => {
-    if (!mounted) return;
-    setPopup(1);
-    return () => setPopup(-1);
-  }, [mounted]);
-  useEffect(() => {
-    if (!open || !onClose) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    if (!open) return;
+    const e = entry.current;
+    stack.push(e);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && stack[stack.length - 1] === e) {
+        ev.stopPropagation();
+        e.close?.();
+      }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      const i = stack.indexOf(e);
+      if (i >= 0) stack.splice(i, 1);
+    };
+  }, [open]);
+
   if (!mounted) return null;
   return createPortal(
-    <div className="popup-root" data-state={state} aria-label={label}>
-      <div className="popup-scrim" onClick={(e) => { e.stopPropagation(); onClose?.(); }} />
+    <div ref={root} className={`popup-root kind-${kind === 'sheet' && !isPhone() ? 'dialog' : kind}`} data-state={open ? 'in' : 'out'} aria-label={label}>
+      <div ref={scrim} className="popup-scrim" onClick={(e) => { e.stopPropagation(); onClose?.(); }} />
       {open ? children : last.current}
     </div>,
     document.body,
