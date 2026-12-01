@@ -15,6 +15,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  version-check:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version strings agree
+        run: bash scripts/check-version-consistency.sh
+
   server-test:
     name: Server tests
     runs-on: ubuntu-latest
@@ -74,6 +82,7 @@ jobs:
 
   web-test:
     name: Web client tests
+    needs: version-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,7 +130,7 @@ jobs:
 
   server-build:
     name: Server ${{ matrix.name }}
-    needs: server-test
+    needs: [server-test, version-check]
     strategy:
       fail-fast: false
       matrix:
@@ -194,7 +203,7 @@ jobs:
 
   app-linux:
     name: App Linux
-    needs: app-test
+    needs: [app-test, version-check]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -220,7 +229,7 @@ jobs:
 
   app-windows:
     name: App Windows
-    needs: app-test
+    needs: [app-test, version-check]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -243,7 +252,7 @@ jobs:
 
   app-android:
     name: App Android
-    needs: app-test
+    needs: [app-test, version-check]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -266,6 +275,9 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/syncnotes-release.p12"
             echo "SYNCNOTES_KEYSTORE=$RUNNER_TEMP/syncnotes-release.p12" >> "$GITHUB_ENV"
           fi
+      - name: Require official keystore on tag builds
+        if: github.ref_type == 'tag'
+        run: echo "SYNCNOTES_REQUIRE_RELEASE_KEY=1" >> "$GITHUB_ENV"
       - name: Build APK
         working-directory: app
         env:
@@ -276,6 +288,10 @@ jobs:
       - name: Package
         run: |
           bash scripts/package-android.sh
+      - name: Verify APK version and official signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-android-release.sh dist/SyncNotes-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: app-android
