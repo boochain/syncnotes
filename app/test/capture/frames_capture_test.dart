@@ -50,11 +50,17 @@ void main() {
     if (outDir == null) return;
     final flutterRoot =
         Platform.environment['FLUTTER_ROOT'] ?? File(Platform.resolvedExecutable).parent.parent.parent.parent.parent.parent.path;
-    await loadFont('Noto Sans', ['/usr/share/fonts/truetype/sand-box/google/Noto Sans/NotoSans-VariableFont_wdth,wght.ttf']);
+    final bundled = [
+      'assets/fonts/NotoSansSC-Regular.ttf',
+      'assets/fonts/NotoSansSC-Medium.ttf',
+      'assets/fonts/NotoSansSC-SemiBold.ttf',
+    ];
+    await loadFont('Noto Sans SC', bundled);
+    await loadFont('Noto Sans', bundled);
     await loadFont('Roboto', ['$flutterRoot/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf']);
-    // 回退链里排在前面的字体名在测试环境里会落到方块测试字体，统一指向 Noto Sans CJK
-    for (final fam in ['Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans CJK SC']) {
-      await loadFont(fam, ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc']);
+    // 回退链里的系统字体名在测试环境里统一落到随包 Noto Sans SC，避免豆腐块
+    for (final fam in ['Segoe UI', 'Microsoft YaHei UI', 'Microsoft JhengHei UI', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans CJK SC', 'Source Han Sans SC']) {
+      await loadFont(fam, bundled);
     }
     await loadFont('MaterialIcons', ['$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf']);
     final home = Platform.environment['HOME'];
@@ -116,14 +122,14 @@ void main() {
         ch.serverSend({'type': 'block_update', 'block': blk(id, kind, title, p, ++s, parent: parent)});
     send('p1', 'page', '产品周会', {'icon': '📒', 'order': 1000, 'cover': 'blue'});
     send('t1', 'text', '', {'type': 'h1', 'text': '本周目标', 'order': 1}, parent: 'p1');
-    send('t2', 'text', '', {'type': 'todo', 'text': '完成 v0.8.3 动效验收', 'checked': true, 'order': 2}, parent: 'p1');
+    send('t2', 'text', '', {'type': 'todo', 'text': '完成 v0.8.4 动效验收', 'checked': true, 'order': 2}, parent: 'p1');
     send('t3', 'text', '', {'type': 'todo', 'text': '网页版与 App 功能对齐', 'order': 3}, parent: 'p1');
     send('t4', 'text', '', {'type': 'callout', 'text': '所有退出动画都是进入的倒放', 'icon': '💡', 'order': 4}, parent: 'p1');
     send('m1', 'message', '晚上 8 点同步一下发布进度', {'text': '晚上 8 点同步一下发布进度'});
     send('m2', 'message', '服务器已升级到最新版本', {'text': '服务器已升级到最新版本'});
     send('n1', 'note', '读书笔记：设计系统', {'markdown': '# 读书笔记：设计系统\n\n- 动效要连贯\n- 卡片不贴边\n- 局部弹层透出下层'});
     send('n2', 'note', '采购清单', {'markdown': '# 采购清单\n\n- 显示器支架\n- 键盘'});
-    send('f1', 'file', '设计稿-v083.fig', {'name': '设计稿-v083.fig', 'size': 4823112});
+    send('f1', 'file', '设计稿-v084.fig', {'name': '设计稿-v084.fig', 'size': 4823112});
     send('d1', 'folder', '项目资料', {});
     send('m3', 'message', '文件夹里的消息', {'text': '文件夹里的消息'}, parent: 'd1');
     ch.serverSend({'type': 'sync_complete', 'latest_seq': s});
@@ -135,6 +141,25 @@ void main() {
     testWidgets('capture $tag', (tester) async {
       await pumpApp(tester, size);
       await shot(tester, '$tag/home');
+      // 0. 从左侧栏打开：宽屏共享轴切换 / 窄屏先瞬间收起抽屉再滑入，不能闪屏或错位
+      if (tag == 'phone') {
+        await tester.tap(find.byKey(const Key('menuButton')));
+        await tester.pumpAndSettle();
+      }
+      await frames(tester, '$tag/sidebar-in', () async {
+        await tester.tap(find.byKey(const Key('sidebarSettings')));
+      });
+      await frames(tester, '$tag/sidebar-out', () async {
+        await tester.binding.handlePopRoute();
+      });
+      if (tag == 'desktop') {
+        await frames(tester, '$tag/sidebar-page-in', () async {
+          await tester.tap(find.text('产品周会').first);
+        });
+        await frames(tester, '$tag/sidebar-page-out', () async {
+          await tester.tap(find.byKey(const Key('sidebarInbox')));
+        });
+      }
       // 1. 笔记全屏页：从被点的卡片容器变换展开，返回时倒放
       final card = find.text('读书笔记：设计系统').first;
       await frames(tester, '$tag/note-in', () async {

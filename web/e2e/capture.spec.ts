@@ -51,7 +51,14 @@ for (const [tag, vp] of [['phone', { width: 390, height: 844 }], ['desktop', { w
     }
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${out}/${tag}/home.png` });
-    // 0. 先建一篇笔记，回到收件箱后再从卡片打开它：容器变换从卡片展开，返回倒放
+    // 0. 从左侧栏打开设置：宽屏共享轴交叉淡化；窄屏先打开抽屉。不能闪成空白。
+    if (tag === 'phone') {
+      await page.getByRole('button', { name: '菜单' }).click();
+      await page.waitForTimeout(300 * SLOW);
+    }
+    await frames(page, `${tag}/sidebar-in`, () => page.getByRole('button', { name: /^设置/ }).first().click());
+    await frames(page, `${tag}/sidebar-out`, () => page.getByRole('button', { name: '返回' }).first().click());
+    // 1. 先建一篇笔记，回到收件箱后再从卡片打开它：容器变换从卡片展开，返回倒放
     await page.getByRole('button', { name: '新建', exact: true }).click();
     await page.getByRole('menuitem', { name: '笔记', exact: true }).click();
     await page.getByLabel('页面标题').fill('读书笔记：设计系统');

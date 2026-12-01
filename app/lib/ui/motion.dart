@@ -1,4 +1,5 @@
 // ignore_for_file: prefer_initializing_formals
+import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -675,13 +676,35 @@ class _MotionBusySwitch extends StatefulWidget {
 }
 
 class _MotionBusySwitchState extends State<_MotionBusySwitch> {
+  Timer? _busy;
+  bool _held = false;
+
+  void _arm() {
+    if (!_held) {
+      MotionBusy.begin();
+      _held = true;
+    }
+    _busy?.cancel();
+    _busy = Timer(widget.duration, () {
+      _busy = null;
+      if (_held) {
+        MotionBusy.end();
+        _held = false;
+      }
+    });
+  }
+
   @override
   void didUpdateWidget(covariant _MotionBusySwitch old) {
     super.didUpdateWidget(old);
-    if (!identical(old.child, widget.child)) {
-      MotionBusy.begin();
-      Future<void>.delayed(widget.duration, MotionBusy.end);
-    }
+    if (!identical(old.child, widget.child)) _arm();
+  }
+
+  @override
+  void dispose() {
+    _busy?.cancel();
+    if (_held) MotionBusy.end();
+    super.dispose();
   }
 
   @override
