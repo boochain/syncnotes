@@ -48,7 +48,7 @@ class _QuickSendBarState extends State<QuickSendBar> {
 
   void _openCreate(BuildContext btnCtx) {
     Offset? anchor;
-    if (isDesktop && Glass.useShader) {
+    if (isDesktop) {
       final box = btnCtx.findRenderObject() as RenderBox?;
       if (box != null) anchor = box.localToGlobal(Offset(box.size.width / 2, -10));
     }

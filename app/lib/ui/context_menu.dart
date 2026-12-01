@@ -58,9 +58,10 @@ Future<void> showGlassContextMenu(
     transitionBuilder: (ctx, animation, secondaryAnimation, child) {
       // 缩放在菜单自身上做、原点跟随锚点（见 _GlassContextMenuOverlay）；
       // 菜单不压暗、不遮盖，后面的内容保持可见（Notion / macOS / Fluent）。
+      // 前 1/4（约 50ms）就变成实心卡片，之后不会透出下层文字。
       final shown = CurvedAnimation(
         parent: animation,
-        curve: const Interval(0, 0.5, curve: Curves.easeOut),
+        curve: const Interval(0, 0.25, curve: Curves.easeOut),
       );
       return FadeTransition(key: const Key('menuFade'), opacity: shown, child: child);
     },

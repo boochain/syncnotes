@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -158,8 +159,14 @@ void main() {
           await tester.binding.handlePopRoute();
         });
       }
+      // 手机长按出底部面板；桌面右键在指针处弹出锚定菜单
       await frames(tester, '$tag/ctx-in', () async {
-        await tester.longPress(find.text('晚上 8 点同步一下发布进度').first);
+        final msg = find.text('晚上 8 点同步一下发布进度').first;
+        if (tag == 'phone') {
+          await tester.longPress(msg);
+        } else {
+          await tester.tap(msg, buttons: kSecondaryButton);
+        }
       });
       await frames(tester, '$tag/ctx-out', () async {
         await tester.binding.handlePopRoute();

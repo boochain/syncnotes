@@ -3,7 +3,7 @@ import 'package:syncnotes/models/block.dart';
 import 'package:syncnotes/ui/block_card.dart';
 
 Block _b(String? color) => Block.fromServer({
-      'id': 'x', 'kind': 'message', 'title': '', 'payload': {if (color != null) 'sticky_color': color},
+      'id': 'x', 'kind': 'message', 'title': '', 'payload': {'sticky_color': ?color},
       'parent_id': null, 'viewed_mode': 'per_device', 'viewed_global': false, 'created_at': 0, 'updated_at': 0,
       'created_by': 'd', 'deleted': false, 'seq': 1,
     });
