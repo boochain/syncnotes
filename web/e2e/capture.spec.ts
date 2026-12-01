@@ -40,7 +40,7 @@ async function frames(page: Page, dir: string, trigger: () => Promise<void>) {
 for (const [tag, vp] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]] as const) {
   test(`capture web ${tag}`, async ({ browser }) => {
     test.skip(!out, 'CAPTURE_DIR not set');
-    test.setTimeout(240_000);
+    test.setTimeout(360_000);
     const ctx = await browser.newContext({ viewport: vp, locale: 'zh-CN', hasTouch: tag === 'phone', isMobile: tag === 'phone' });
     const page = await ctx.newPage();
     await register(page);
@@ -51,12 +51,16 @@ for (const [tag, vp] of [['phone', { width: 390, height: 844 }], ['desktop', { w
     }
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${out}/${tag}/home.png` });
-    // 0. 从左侧栏打开设置：宽屏共享轴交叉淡化；窄屏先打开抽屉。不能闪成空白。
+    // 0. 从左侧栏打开设置：宽屏共享轴交叉淡化；窄屏从抽屉里的「设置」打开（不要点顶栏按钮，会被挡住）。
+    const settingsNav = tag === 'phone'
+      ? page.locator('.drawer').getByRole('button', { name: /^设置/ })
+      : page.locator('.sidebar').getByRole('button', { name: /^设置/ });
     if (tag === 'phone') {
       await page.getByRole('button', { name: '菜单' }).click();
+      await expect(settingsNav).toBeVisible();
       await page.waitForTimeout(300 * SLOW);
     }
-    await frames(page, `${tag}/sidebar-in`, () => page.getByRole('button', { name: /^设置/ }).first().click());
+    await frames(page, `${tag}/sidebar-in`, () => settingsNav.click());
     await frames(page, `${tag}/sidebar-out`, () => page.getByRole('button', { name: '返回' }).first().click());
     // 1. 先建一篇笔记，回到收件箱后再从卡片打开它：容器变换从卡片展开，返回倒放
     await page.getByRole('button', { name: '新建', exact: true }).click();

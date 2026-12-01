@@ -1,0 +1,166 @@
+{
+  "desktop": {
+    "设置页 打开": {
+      "frames": 115,
+      "fps": 374,
+      "mainP50": 0.93,
+      "mainP95": 3.23,
+      "mainMax": 16.65,
+      "pipeP95": 39.09,
+      "pipeMax": 42.98,
+      "over8": 5
+    },
+    "设置页 关闭": {
+      "frames": 94,
+      "fps": 363,
+      "mainP50": 0.9,
+      "mainP95": 3.21,
+      "mainMax": 16.59,
+      "pipeP95": 38.31,
+      "pipeMax": 42.6,
+      "over8": 4
+    },
+    "新建菜单 打开": {
+      "frames": 117,
+      "fps": 491,
+      "mainP50": 0.2,
+      "mainP95": 0.63,
+      "mainMax": 16.51,
+      "pipeP95": 16.05,
+      "pipeMax": 25.89,
+      "over8": 2
+    },
+    "新建菜单 关闭": {
+      "frames": 130,
+      "fps": 857,
+      "mainP50": 0.19,
+      "mainP95": 0.47,
+      "mainMax": 8.22,
+      "pipeP95": 15.77,
+      "pipeMax": 34.81,
+      "over8": 0
+    },
+    "右键菜单 打开": {
+      "frames": 116,
+      "fps": 485,
+      "mainP50": 0.23,
+      "mainP95": 0.89,
+      "mainMax": 16.1,
+      "pipeP95": 19.11,
+      "pipeMax": 30,
+      "over8": 3
+    },
+    "对话框 打开": {
+      "frames": 246,
+      "fps": 852,
+      "mainP50": 0.22,
+      "mainP95": 0.59,
+      "mainMax": 17.71,
+      "pipeP95": 17.7,
+      "pipeMax": 35.22,
+      "over8": 2
+    },
+    "对话框 关闭": {
+      "frames": 239,
+      "fps": 1000,
+      "mainP50": 0.19,
+      "mainP95": 0.48,
+      "mainMax": 17.46,
+      "pipeP95": 14.91,
+      "pipeMax": 35.07,
+      "over8": 2
+    },
+    "列表滚动": {
+      "frames": 456,
+      "fps": 285,
+      "mainP50": 2.27,
+      "mainP95": 3.04,
+      "mainMax": 8.38,
+      "pipeP95": 31.42,
+      "pipeMax": 35.04,
+      "over8": 1
+    }
+  },
+  "phone": {
+    "设置页 打开": {
+      "frames": 168,
+      "fps": 215,
+      "mainP50": 0.92,
+      "mainP95": 1.75,
+      "mainMax": 16.8,
+      "pipeP95": 18.13,
+      "pipeMax": 34.25,
+      "over8": 5
+    },
+    "设置页 关闭": {
+      "frames": 259,
+      "fps": 665,
+      "mainP50": 0.84,
+      "mainP95": 1.62,
+      "mainMax": 16.6,
+      "pipeP95": 17.21,
+      "pipeMax": 34.43,
+      "over8": 3
+    },
+    "新建菜单 打开": {
+      "frames": 231,
+      "fps": 975,
+      "mainP50": 0.57,
+      "mainP95": 1.16,
+      "mainMax": 16.63,
+      "pipeP95": 6.41,
+      "pipeMax": 34.58,
+      "over8": 3
+    },
+    "新建菜单 关闭": {
+      "frames": 94,
+      "fps": 622,
+      "mainP50": 0.25,
+      "mainP95": 1.01,
+      "mainMax": 8.55,
+      "pipeP95": 5.03,
+      "pipeMax": 34.64,
+      "over8": 1
+    },
+    "右键菜单 打开": {
+      "frames": 107,
+      "fps": 450,
+      "mainP50": 0.25,
+      "mainP95": 0.69,
+      "mainMax": 16.72,
+      "pipeP95": 4.88,
+      "pipeMax": 18.11,
+      "over8": 2
+    },
+    "对话框 打开": {
+      "frames": 216,
+      "fps": 751,
+      "mainP50": 0.28,
+      "mainP95": 0.79,
+      "mainMax": 16.72,
+      "pipeP95": 6.09,
+      "pipeMax": 34.65,
+      "over8": 1
+    },
+    "对话框 关闭": {
+      "frames": 223,
+      "fps": 418,
+      "mainP50": 0.25,
+      "mainP95": 0.69,
+      "mainMax": 17.75,
+      "pipeP95": 8.09,
+      "pipeMax": 34.23,
+      "over8": 2
+    },
+    "列表滚动": {
+      "frames": 1813,
+      "fps": 1043,
+      "mainP50": 0.52,
+      "mainP95": 1.18,
+      "mainMax": 26.45,
+      "pipeP95": 11.54,
+      "pipeMax": 34.24,
+      "over8": 2
+    }
+  }
+}
