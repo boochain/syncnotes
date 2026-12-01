@@ -253,7 +253,7 @@ Future<void> showStickyColorPicker(BuildContext context, Block block, {Offset? a
     barrierDismissible: true,
     barrierLabel: '选择便签颜色',
     barrierColor: Colors.transparent,
-    transitionDuration: Motion.short3,
+    transitionDuration: kMenuEnter,
     pageBuilder: (ctx, a1, a2) {
       final size = MediaQuery.sizeOf(ctx);
       final c = AppColors.of(ctx);
@@ -271,8 +271,9 @@ Future<void> showStickyColorPicker(BuildContext context, Block block, {Offset? a
             left: left,
             top: top,
             width: panelW,
-            child: Glass(
-              radius: 18,
+            child: CardSurface(
+              radius: OverlayTokens.radiusMenu,
+              child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Material(
                 type: MaterialType.transparency,
@@ -303,13 +304,18 @@ Future<void> showStickyColorPicker(BuildContext context, Block block, {Offset? a
                   ],
                 ),
               ),
+              ),
             ),
           ),
         ],
       );
     },
-    transitionBuilder: (ctx, animation, secondaryAnimation, child) =>
-        MotionFade(animation: animation, child: child),
+    transitionBuilder: (ctx, animation, secondaryAnimation, child) => OverlayGrow(
+      animation: animation,
+      origin: anchor == null ? null : Rect.fromCenter(center: anchor, width: 1, height: 1),
+      fromScale: 0.85,
+      child: child,
+    ),
   );
 }
 

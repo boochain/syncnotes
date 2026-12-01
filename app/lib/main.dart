@@ -123,7 +123,7 @@ class _SyncNotesAppState extends State<SyncNotesApp> with WidgetsBindingObserver
   late AppServices _services;
   bool _loggedIn = false;
   final _rootNav = GlobalKey<NavigatorState>();
-  final _popupObserver = PopupCoverObserver();
+  final _originObserver = TapOriginObserver();
 
   /// 桌面端 Esc 关闭当前页面：只在焦点树里没人处理 Esc 时才生效
   /// （对话框、菜单、搜索框自己的 Esc 优先），到根页面不做任何事。
@@ -138,6 +138,7 @@ class _SyncNotesAppState extends State<SyncNotesApp> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    TapOrigin.install();
     if (isDesktop) FocusManager.instance.addLateKeyEventHandler(_lateEscape);
     _sync = _newClient();
     _services = _makeServices();
@@ -230,7 +231,7 @@ class _SyncNotesAppState extends State<SyncNotesApp> with WidgetsBindingObserver
         valueListenable: _themeMode,
         builder: (context, mode, _) => MaterialApp(
         navigatorKey: _rootNav,
-        navigatorObservers: [_popupObserver],
+        navigatorObservers: [_originObserver],
         themeMode: mode,
         title: 'SyncNotes',
         debugShowCheckedModeBanner: false,

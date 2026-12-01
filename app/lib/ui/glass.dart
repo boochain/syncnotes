@@ -1160,12 +1160,13 @@ Future<void> showSpotlightModal(
   required String title,
   required Widget child,
 }) {
+  final origin = TapOrigin.peek();
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
     barrierLabel: '关闭全屏视图',
-    barrierColor: Colors.black54,
-    transitionDuration: Motion.medium1,
+    barrierColor: OverlayTokens.scrim(Theme.of(context).brightness == Brightness.dark),
+    transitionDuration: Motion.medium2,
     pageBuilder: (ctx, a1, a2) {
       final size = MediaQuery.sizeOf(ctx);
       final c = AppColors.of(ctx);
@@ -1173,14 +1174,14 @@ Future<void> showSpotlightModal(
       return Center(
         child: SizedBox(
           key: const Key('spotlightModal'),
-          width: (size.width * 0.964).clamp(300.0, 2400.0),
-          height: (size.height * 0.956).clamp(240.0, 1600.0),
+          width: math.max(0.0, size.width - 2 * OverlayTokens.inset(size.width)),
+          height: math.max(0.0, size.height - 2 * OverlayTokens.inset(size.width) - MediaQuery.paddingOf(ctx).vertical),
           child: CardSurface(
-            radius: AppRadius.xl,
+            radius: OverlayTokens.radiusCard,
             child: Material(
               type: MaterialType.transparency,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.xl),
+                borderRadius: BorderRadius.circular(OverlayTokens.radiusCard),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1236,7 +1237,7 @@ Future<void> showSpotlightModal(
       );
     },
     transitionBuilder: (ctx, animation, secondaryAnimation, dialogChild) =>
-        MotionFade(animation: animation, child: dialogChild),
+        OverlayGrow(animation: animation, origin: origin, child: dialogChild),
   );
 }
 

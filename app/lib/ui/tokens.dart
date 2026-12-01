@@ -328,3 +328,42 @@ class SpringCurve extends Curve {
   @override
   double transformInternal(double t) => SpringSimulation(spring, 0, 1, 0).x(t * span);
 }
+
+// ---------------------------------------------------------------- overlays (v0.8.3)
+
+/// 浮层统一 token（与 `web/src/styles/tokens.css` 同名同值，见 `docs/design-system.md`）。
+///
+/// 透明规则（参考 Notion / M3 / HIG）：
+/// - 铺满屏幕（或铺满内容区）的页面：不透明，后面什么都不露；
+/// - 只盖住一部分的浮层（菜单、气泡、对话框、底部面板、侧栏抽屉）：后面的内容保持可见，
+///   只加一层淡淡的压暗（scrim），不做大面积模糊；浮层本身是实心表面 + 细描边 + 柔和多层阴影。
+abstract final class OverlayTokens {
+  /// 对话框 / 底部面板 / 抽屉的压暗：浅色 16%，深色 40%（Notion ≈ rgba(15,15,15,.16)）。
+  static Color scrim(bool dark) => dark ? const Color(0x66000000) : const Color(0x29000000);
+
+  /// 菜单与气泡不压暗（Notion、macOS、Fluent 一致）。
+  static const menuScrim = Color(0x00000000);
+
+  /// 卡片离屏幕边缘的最小距离：手机 12，桌面 / 网页 24。
+  static const insetMobile = 12.0;
+  static const insetDesktop = 24.0;
+  static double inset(double width) => width < 600 ? insetMobile : insetDesktop;
+
+  /// 圆角：浮层卡片 16，菜单 / 气泡 12，控件 8（所有平台一致）。
+  static const radiusCard = 16.0;
+  static const radiusMenu = 12.0;
+  static const radiusControl = 8.0;
+
+  /// 浮层实心表面（不透明），文字永远不会和后面的内容混在一起。
+  static Color surface(bool dark) => dark ? const Color(0xFF252528) : const Color(0xFFFFFFFF);
+
+  /// 1px 发丝描边。
+  static Color hairline(bool dark) => dark ? const Color(0x1FFFFFFF) : const Color(0x14000000);
+
+  /// 多层柔和阴影（Notion popover：0 0 0 1px / 0 3px 6px / 0 9px 24px）。
+  static List<BoxShadow> shadow(bool dark) => [
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.30 : 0.06), offset: const Offset(0, 1), blurRadius: 2),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.32 : 0.08), offset: const Offset(0, 3), blurRadius: 6),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.40 : 0.14), offset: const Offset(0, 12), blurRadius: 32),
+      ];
+}

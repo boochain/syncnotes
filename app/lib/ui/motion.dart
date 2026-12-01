@@ -1,63 +1,64 @@
-import 'dart:ui' show ImageFilter;
-
-import 'package:flutter/foundation.dart';
+// ignore_for_file: prefer_initializing_formals
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'glass.dart';
 import 'tokens.dart';
 
-/// 页面转场套组见 `docs/motion.md`。
+/// 动效与浮层套组见 `docs/motion.md`（v0.8.3）。
 ///
-/// v0.8.2「卡片式弹出页」：所有盖在当前页之上的页面（笔记、页面、任务详情、日历编辑、
-/// 设置及子页、备份与同步、回收站……）都是一张**不透明圆角卡片**，四周留边距，边距里
-/// 只露出流动背景（[BackdropCover]），**永远不露出下层界面的文字**。
-///
-/// 动画分两段，区间不重叠，进出完全对称（返回就是同一条时间轴倒放）：
-///   0.00–0.35  背景层淡入，把下层页面整个盖住（下层文字在这段里淡出）
-///   0.35–1.00  卡片整体推入：从下方 40px 上移、从 0.92 放大到 1（emphasizedDecelerate）；
-///              卡片不透明度不渐变（0.35 时直接 0→1），全程是实心卡片
-/// 卡片出现时背景层已经完全不透明，所以任何一帧都不会有下层文字和卡片内容叠在一起。
-/// 背景层淡入的同时，下层页面从第一帧起就被高斯模糊到不可读（[CoverLayer]），
-/// 所以淡出过程中的任何一帧也读不到下层文字。
-/// 返回：卡片先淡出缩小，背景层再淡出露出下层页面。
-const kCardBackdropEnd = 0.35;
-/// 卡片本身不做淡入淡出：背景层不透明（0.35）的那一帧卡片直接以实心出现，
-/// 之后是「整张实体卡片推入」（位移 + 缩放）；任何一帧卡片都不是半透明的。
-const kCardRise = 40.0;
-const kCardScaleFrom = 0.92;
+/// 两条规则：
+/// 1. **连贯**：任何浮层都从触发它的地方长出来——全屏页面从被点的卡片 / 按钮做容器变换
+///    （M3 container transform），底部面板从底边滑入，菜单从锚点缩放展开，对话框从触发按钮
+///    方向放大。退出就是同一条路径倒放。只动 transform 与 opacity，不触发重新布局。
+/// 2. **透明规则**：铺满屏幕的页面不透明；只盖住一部分的浮层（菜单、对话框、底部面板、抽屉）
+///    让后面的内容保持可见，只加淡压暗（[OverlayTokens.scrim]），浮层本身是实心表面。
 
-/// 卡片外边距：手机接近全屏但保留 8dp 边距和圆角；桌面 / 宽屏四周 24，内容最宽 960 居中（Notion peek）。
+/// 全屏页面容器变换：进入 400ms（M3 medium4）、返回 300ms（M3 medium2），同一条 emphasized 曲线，
+/// 返回就是进入的倒放。
+const kPageEnter = Motion.medium4;
+const kPageExit = Motion.medium2;
+
+/// 对话框：进入 300ms，退出 200ms；菜单：进入 200ms，退出 150ms（M3 / Fluent）。
+const kDialogEnter = Motion.medium2;
+const kDialogExit = Motion.short4;
+const kMenuEnter = Motion.short4;
+const kMenuExit = Motion.short3;
+
+/// 卡片外边距：手机 12（[OverlayTokens.insetMobile]），桌面 24，内容最宽 960 居中；并让开安全区。
 EdgeInsets cardMarginFor(MediaQueryData mq) {
   final w = mq.size.width;
-  if (w < 600) {
-    return EdgeInsets.fromLTRB(8, mq.padding.top + 8, 8, mq.padding.bottom + 8);
-  }
-  final side = ((w - 960) / 2).clamp(24.0, double.infinity);
-  return EdgeInsets.fromLTRB(side, mq.padding.top + 24, side, mq.padding.bottom + 24);
+  final inset = OverlayTokens.inset(w);
+  final side = w < 600 ? inset : ((w - 960) / 2).clamp(inset, double.infinity);
+  return EdgeInsets.fromLTRB(
+    side + mq.padding.left,
+    mq.padding.top + inset,
+    side + mq.padding.right,
+    mq.padding.bottom + inset,
+  );
 }
 
-double cardRadiusFor(MediaQueryData mq) => mq.size.width < 600 ? 16 : 20;
+double cardRadiusFor(MediaQueryData mq) => OverlayTokens.radiusCard;
 
-/// 卡片表面：完全不透明（alpha = 1），细描边 + 柔和投影表现高度。
+/// 浮层表面：实心（alpha = 1）+ 1px 发丝描边 + 多层柔和阴影（Notion / Fluent shadow16 量级）。
 class CardSurface extends StatelessWidget {
   final Widget child;
   final double radius;
-  const CardSurface({super.key, required this.child, required this.radius});
+  const CardSurface({super.key, required this.child, this.radius = OverlayTokens.radiusCard});
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final surface = dark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF);
+    final surface = OverlayTokens.surface(dark);
     final r = BorderRadius.circular(radius);
     return DecoratedBox(
       key: const Key('cardSurface'),
       decoration: BoxDecoration(
         color: surface,
         borderRadius: r,
-        border: Border.all(color: dark ? const Color(0x33FFFFFF) : const Color(0x1F000000)),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.45 : 0.16), blurRadius: 32, offset: const Offset(0, 12)),
-        ],
+        border: Border.all(color: OverlayTokens.hairline(dark), width: 1),
+        boxShadow: OverlayTokens.shadow(dark),
       ),
       child: ClipRRect(
         borderRadius: r,
@@ -68,165 +69,376 @@ class CardSurface extends StatelessWidget {
   }
 }
 
-/// 盖住下层页面的一层：t>0 的第一帧起就把下层模糊到不可读（σ=20，不过渡），
-/// 再用不透明的流动背景淡入盖住。t=0 / t=1 时不做模糊（静止时零开销）。
-class CoverLayer extends StatelessWidget {
-  final double t;
-  final Key? coverKey;
-  const CoverLayer({super.key, required this.t, this.coverKey});
+// ------------------------------------------------------------------ tap origin
 
-  static double sigmaFor(double t) => t <= 0 || t >= 1 ? 0 : 20;
+/// 记录最近一次按下的控件（卡片、列表行、按钮）在窗口里的位置，作为下一个浮层「长出来」的原点。
+///
+/// 用全局指针路由（不需要包任何控件）：按下时做一次命中测试，取最内层手势区域
+/// （[RenderPointerListener]，即 InkWell / GestureDetector 的那块）作为原点矩形。
+class TapOrigin {
+  TapOrigin._();
+  static Rect? _rect;
+  static int _atMs = 0;
+  static bool _installed = false;
+  static final Stopwatch _clock = Stopwatch()..start();
+
+  /// 原点有效期：点下到推出页面一般 < 600ms（含长按）；超过就当作键盘 / 程序触发。
+  static const maxAge = Duration(milliseconds: 1200);
+
+  static void install() {
+    if (_installed) return;
+    _installed = true;
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
+  /// 测试 / 程序触发时手动指定原点。
+  @visibleForTesting
+  static void debugSet(Rect? r) {
+    _rect = r;
+    _atMs = _clock.elapsedMilliseconds;
+  }
+
+  static void _onPointer(PointerEvent e) {
+    if (e is! PointerDownEvent) return;
+    try {
+      _rect = _hit(e.position, e.viewId);
+      _atMs = _clock.elapsedMilliseconds;
+    } catch (_) {
+      _rect = null;
+    }
+  }
+
+  static Rect? _hit(Offset position, int viewId) {
+    final binding = WidgetsBinding.instance;
+    final view = binding.platformDispatcher.view(id: viewId);
+    if (view == null) return null;
+    final screen = view.physicalSize / view.devicePixelRatio;
+    final screenArea = screen.width * screen.height;
+    final result = HitTestResult();
+    binding.hitTestInView(result, position, viewId);
+    Rect? fallback;
+    for (final entry in result.path) {
+      final t = entry.target;
+      if (t is! RenderBox || !t.attached || !t.hasSize) continue;
+      final s = t.size;
+      if (s.height > 320 || s.width * s.height > screenArea * 0.35) break;
+      if (s.width < 16 || s.height < 16) continue;
+      final r = MatrixUtils.transformRect(t.getTransformTo(null), Offset.zero & s);
+      if (t is RenderPointerListener) return r;
+      fallback ??= r;
+    }
+    return fallback ?? Rect.fromCenter(center: position, width: 40, height: 40);
+  }
+
+  /// 取走原点（只用一次）。过期返回 null。
+  static Rect? take() {
+    final r = _rect;
+    if (r == null) return null;
+    _rect = null;
+    if (_clock.elapsedMilliseconds - _atMs > maxAge.inMilliseconds) return null;
+    return r;
+  }
+
+  /// 只看不取（菜单 / 对话框定位用）。
+  static Rect? peek() {
+    final r = _rect;
+    if (r == null || _clock.elapsedMilliseconds - _atMs > maxAge.inMilliseconds) return null;
+    return r;
+  }
+}
+
+class _OriginBox {
+  final Rect? rect;
+  const _OriginBox(this.rect);
+}
+
+final Expando<_OriginBox> _routeOrigins = Expando('routeOrigin');
+
+Rect? _originFor(Route<dynamic> route) => _routeOrigins[route]?.rect;
+
+/// 推入页面时（[didPush] 一定发生在动画开始前）记下原点，返回时用同一个原点倒放。
+/// 每个 Navigator 都要挂一个（根 MaterialApp 与宽屏内容区的嵌套 Navigator）。
+class TapOriginObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute && previousRoute != null && _routeOrigins[route] == null) {
+      _routeOrigins[route] = _OriginBox(TapOrigin.take());
+    }
+  }
+}
+
+// ------------------------------------------------------------- container transform
+
+/// 全屏页面的容器变换（M3 container transform）。
+///
+/// - 有原点（刚点过的卡片 / 按钮）：页面从那块矩形长成整屏，圆角 [OverlayTokens.radiusCard]→0；
+///   页面内容按宽度等比缩放跟着容器走（只做 transform + clip，不重新布局），
+///   内容在 15%–55% 区间淡入；容器本身从第一帧就是实心的小卡片，没有「突然一大块」。
+/// - 没有原点（键盘 / 程序触发）：页面从尾侧边缘整页滑入（iOS / Android 推入），不做淡入。
+/// - 下层页面不动，只随进度加一层淡压暗；结束后下层被完全挡住（不透明全屏页）。
+class ContainerTransform extends SingleChildRenderObjectWidget {
+  final double t;
+  final Rect? origin;
+  final double fromRadius;
+  final double toRadius;
+  final Color scrimColor;
+  final bool fadeContent;
+  const ContainerTransform({
+    super.key,
+    required this.t,
+    required this.origin,
+    this.fromRadius = OverlayTokens.radiusCard,
+    this.toRadius = 0,
+    required this.scrimColor,
+    this.fadeContent = true,
+    super.child,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    final sigma = sigmaFor(t);
-    return IgnorePointer(
-      child: Stack(fit: StackFit.expand, children: [
-        BackdropFilter(
-          key: const Key('coverBlur'),
-          enabled: sigma > 0,
-          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
-          child: const SizedBox.expand(),
-        ),
-        Opacity(key: coverKey, opacity: t.clamp(0.0, 1.0), child: const BackdropCover()),
-      ]),
+  RenderContainerTransform createRenderObject(BuildContext context) => RenderContainerTransform(
+        t: t,
+        origin: origin,
+        fromRadius: fromRadius,
+        toRadius: toRadius,
+        scrimColor: scrimColor,
+        fadeContent: fadeContent,
+        textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderContainerTransform renderObject) {
+    renderObject
+      ..t = t
+      ..origin = origin
+      ..fromRadius = fromRadius
+      ..toRadius = toRadius
+      ..scrimColor = scrimColor
+      ..fadeContent = fadeContent
+      ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
+  }
+}
+
+class RenderContainerTransform extends RenderProxyBox {
+  RenderContainerTransform({
+    required double t,
+    required Rect? origin,
+    required double fromRadius,
+    required double toRadius,
+    required Color scrimColor,
+    required bool fadeContent,
+    required TextDirection textDirection,
+  })  : _t = t,
+        _origin = origin,
+        _fromRadius = fromRadius,
+        _toRadius = toRadius,
+        _scrimColor = scrimColor,
+        _fadeContent = fadeContent,
+        _textDirection = textDirection;
+
+  double _t;
+  set t(double v) {
+    if (v == _t) return;
+    _t = v;
+    markNeedsPaint();
+  }
+
+  Rect? _origin;
+  set origin(Rect? v) {
+    if (v == _origin) return;
+    _origin = v;
+    markNeedsPaint();
+  }
+
+  double _fromRadius;
+  set fromRadius(double v) {
+    if (v == _fromRadius) return;
+    _fromRadius = v;
+    markNeedsPaint();
+  }
+
+  double _toRadius;
+  set toRadius(double v) {
+    if (v == _toRadius) return;
+    _toRadius = v;
+    markNeedsPaint();
+  }
+
+  Color _scrimColor;
+  set scrimColor(Color v) {
+    if (v == _scrimColor) return;
+    _scrimColor = v;
+    markNeedsPaint();
+  }
+
+  bool _fadeContent;
+  set fadeContent(bool v) {
+    if (v == _fadeContent) return;
+    _fadeContent = v;
+    markNeedsPaint();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection v) {
+    if (v == _textDirection) return;
+    _textDirection = v;
+    markNeedsPaint();
+  }
+
+  final _clip = LayerHandle<ClipRRectLayer>();
+  final _transform = LayerHandle<TransformLayer>();
+  final _opacity = LayerHandle<OpacityLayer>();
+
+  bool get _settled => _t >= 1;
+  @visibleForTesting
+  double get debugT => _t;
+
+  /// 当前帧容器矩形（本地坐标）。
+  @visibleForTesting
+  Rect get containerRect {
+    final full = Offset.zero & size;
+    final from = _localOrigin(full);
+    return Rect.lerp(from, full, _t.clamp(0.0, 1.0))!;
+  }
+
+  Rect _localOrigin(Rect full) {
+    final o = _origin;
+    if (o == null || !attached) {
+      // 没有原点：从尾侧边缘整页滑入
+      final dx = _textDirection == TextDirection.rtl ? -full.width : full.width;
+      return full.shift(Offset(dx, 0));
+    }
+    final a = globalToLocal(o.topLeft);
+    final b = globalToLocal(o.bottomRight);
+    final r = Rect.fromPoints(a, b);
+    // 原点在本区域之外（例如宽屏侧栏里点的）时夹到区域边缘，仍然从那一侧长出来
+    final l = r.left.clamp(full.left - r.width, full.right);
+    final tp = r.top.clamp(full.top, full.bottom - 1);
+    return Rect.fromLTWH(l, tp, r.width.clamp(1.0, full.width), r.height.clamp(1.0, full.height));
+  }
+
+  bool get _hasOrigin => _origin != null;
+
+  /// 内容淡入（只在容器变换时；滑入不淡）。
+  double get _contentOpacity {
+    if (!_fadeContent || !_hasOrigin) return 1;
+    return const Interval(0.15, 0.55, curve: Curves.easeOut).transform(_t.clamp(0.0, 1.0));
+  }
+
+  Matrix4 _childMatrix() {
+    final rect = containerRect;
+    final s = _hasOrigin ? (rect.width / size.width).clamp(0.001, 1.0) : 1.0;
+    return Matrix4.translationValues(rect.left, rect.top, 0)..scaleByDouble(s, s, 1, 1);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!_settled) return false; // 动画过程中不接收点击（下层页面也被路由挡住）
+    return super.hitTest(result, position: position);
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    if (_settled) return;
+    transform.multiply(_childMatrix());
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final c = child;
+    if (c == null) return;
+    if (_settled) {
+      _clip.layer = null;
+      _transform.layer = null;
+      _opacity.layer = null;
+      context.paintChild(c, offset);
+      return;
+    }
+    if (_t <= 0) {
+      _clip.layer = null;
+      _transform.layer = null;
+      _opacity.layer = null;
+      return;
+    }
+    // 下层页面上的淡压暗：随进度出现（只在原点模式；整页滑入时同样压暗，强度一致）
+    final scrimAlpha = (_scrimColor.a * _t).clamp(0.0, 1.0);
+    if (scrimAlpha > 0) {
+      context.canvas.drawRect(offset & size, Paint()..color = _scrimColor.withValues(alpha: scrimAlpha));
+    }
+    final rect = containerRect;
+    final radius = _hasOrigin ? _lerp(_fromRadius, _toRadius, _t) : _toRadius;
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final opacity = _contentOpacity;
+    _clip.layer = context.pushClipRRect(
+      true,
+      offset,
+      rect,
+      rrect,
+      (ctx, off) {
+        _transform.layer = ctx.pushTransform(true, off, _childMatrix(), (ctx2, off2) {
+          if (opacity >= 1) {
+            _opacity.layer = null;
+            ctx2.paintChild(c, off2);
+          } else {
+            _opacity.layer = ctx2.pushOpacity(off2, (opacity * 255).round(), (ctx3, off3) {
+              ctx3.paintChild(c, off3);
+            }, oldLayer: _opacity.layer);
+          }
+        }, oldLayer: _transform.layer);
+      },
+      oldLayer: _clip.layer,
     );
   }
-}
-
-Widget _buildCardTransition(
-  BuildContext context,
-  Animation<double> animation,
-  Widget child, {
-  required bool isRoot,
-}) {
-  final popups = PopupCover.maybeFor(context);
-  Widget withPopupCover(Widget page) {
-    if (popups == null) return page;
-    // 对话框、底部弹层、菜单打开时，盖住本页（只露背景图），弹层卡片在它上面。
-    return Stack(fit: StackFit.passthrough, children: [
-      page,
-      Positioned.fill(
-        child: AnimatedBuilder(
-          animation: popups,
-          builder: (context, _) {
-            final v = popups.value;
-            if (v <= 0) return const SizedBox.shrink();
-            return CoverLayer(t: v, coverKey: const Key('popupCover'));
-          },
-        ),
-      ),
-    ]);
-  }
-
-  if (isRoot) return withPopupCover(child);
-
-  final mq = MediaQuery.of(context);
-  final margin = cardMarginFor(mq);
-  final radius = cardRadiusFor(mq);
-  final reduce = MediaQuery.disableAnimationsOf(context);
-
-  final cover = reduce
-      ? kAlwaysCompleteAnimation
-      : CurvedAnimation(
-          parent: animation,
-          curve: const Interval(0, kCardBackdropEnd, curve: Curves.easeOut),
-          reverseCurve: const Interval(0, kCardBackdropEnd, curve: Curves.easeIn),
-        );
-  final fade = reduce
-      ? kAlwaysCompleteAnimation
-      : CurvedAnimation(
-          parent: animation,
-          // 不做渐变：背景层到位的那一刻卡片直接以实心出现（退出时缩回后才消失）
-          curve: const Threshold(kCardBackdropEnd),
-          reverseCurve: const Threshold(kCardBackdropEnd),
-        );
-  final move = reduce
-      ? kAlwaysCompleteAnimation
-      : CurvedAnimation(
-          parent: animation,
-          curve: const Interval(kCardBackdropEnd, 1, curve: Easing.emphasizedDecelerate),
-          reverseCurve: const Interval(kCardBackdropEnd, 1, curve: Easing.emphasizedAccelerate),
-        );
-
-  // 卡片内部的页面不再自己处理状态栏 / 刘海：卡片已经让开了。
-  final inner = MediaQuery(
-    data: mq.removePadding(removeTop: true, removeBottom: true, removeLeft: true, removeRight: true).copyWith(
-          size: Size(mq.size.width - margin.horizontal, mq.size.height - margin.vertical),
-        ),
-    child: child,
-  );
-
-  // 结构始终不变（不在动画结束时增删包装层），避免页面状态被重建。
-  return withPopupCover(Stack(
-    fit: StackFit.expand,
-    children: [
-      AnimatedBuilder(
-        animation: cover,
-        builder: (context, _) => CoverLayer(t: cover.value, coverKey: const Key('cardBackdrop')),
-      ),
-      Padding(
-        padding: margin,
-        child: AnimatedBuilder(
-          animation: move,
-          builder: (context, card) => Transform.translate(
-            offset: Offset(0, kCardRise * (1 - move.value)),
-            child: Transform.scale(scale: kCardScaleFrom + (1 - kCardScaleFrom) * move.value, child: card),
-          ),
-          child: FadeTransition(
-            opacity: fade,
-            child: RepaintBoundary(child: CardSurface(radius: radius, child: inner)),
-          ),
-        ),
-      ),
-    ],
-  ));
-}
-
-/// 弹层（对话框、底部弹层、菜单、日期选择器……）打开时，下层页面要被背景图盖住。
-/// 每个 Navigator 挂一个 [PopupCoverObserver]；它记下本 Navigator 上所有 [PopupRoute] 的动画，
-/// 本 Navigator 里的页面用 [PopupCover.value]（取最大值）画一层背景图。弹层的进入 / 退出
-/// 动画直接驱动这一层，所以遮盖与弹层同步、进出对称。
-class PopupCover extends ChangeNotifier implements ValueListenable<double> {
-  static final Expando<PopupCover> _byNavigator = Expando('PopupCover');
-  final List<Animation<double>> _anims = [];
-
-  static PopupCover? maybeFor(BuildContext context) {
-    final nav = Navigator.maybeOf(context);
-    return nav == null ? null : _byNavigator[nav];
-  }
 
   @override
-  double get value {
-    var v = 0.0;
-    for (final a in _anims) {
-      // 遮盖比弹层自身先到位：弹层动画前 30% 内背景层就完全不透明（模糊从第一帧开始）
-      final t = Curves.easeOut.transform((a.value / 0.3).clamp(0.0, 1.0));
-      if (t > v) v = t;
-    }
-    return v;
-  }
-
-  void _add(Animation<double> a) {
-    if (_anims.contains(a)) return;
-    _anims.add(a);
-    a.addListener(notifyListeners);
-    void status(AnimationStatus s) {
-      if (s == AnimationStatus.dismissed) {
-        a.removeListener(notifyListeners);
-        a.removeStatusListener(status);
-        _anims.remove(a);
-        notifyListeners();
-      }
-    }
-
-    a.addStatusListener(status);
-    notifyListeners();
+  void dispose() {
+    _clip.layer = null;
+    _transform.layer = null;
+    _opacity.layer = null;
+    super.dispose();
   }
 }
 
-/// 底部弹层也是卡片：四周留 8dp、全圆角、不透明，挂在根 Navigator 上（下层整页被背景盖住）。
-/// 进入从底部滑入、退出滑回底部（Material 默认，成对）。
+double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+Widget _buildPageTransition(
+  BuildContext context,
+  PageRoute<dynamic> route,
+  Animation<double> animation,
+  Widget child,
+) {
+  if (route.isFirst) return child;
+  final reduce = MediaQuery.disableAnimationsOf(context);
+  if (reduce) return child;
+  final origin = _originFor(route);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  // 同一条曲线进出：返回就是进入的倒放
+  final curved = CurvedAnimation(parent: animation, curve: MotionCurves.emphasized);
+  // 结构始终不变（只换 Stack 第 0 位的背景），页面状态不会被重建。
+  return AnimatedBuilder(
+    animation: curved,
+    child: child,
+    builder: (context, page) {
+      final t = curved.value;
+      return ContainerTransform(
+        key: const Key('containerTransform'),
+        t: animation.status == AnimationStatus.completed ? 1 : t,
+        origin: origin,
+        scrimColor: OverlayTokens.scrim(dark),
+        child: Stack(fit: StackFit.expand, children: [
+          // 动画过程中给页面垫上与窗口背景一致的不透明底（页面本身可能是透明 Scaffold）；
+          // 结束后下层路由已离屏，不再需要这一层。
+          if (t < 1) const BackdropCover(key: Key('pageBackdrop')) else const SizedBox.shrink(),
+          page!,
+        ]),
+      );
+    },
+  );
+}
+
+// ------------------------------------------------------------- partial overlays
+
+/// 底部面板：实心卡片，离左右和底边 12（桌面 24）并让开安全区；从底边滑入，滑回底边退出。
+/// 后面的内容保持可见，只加 [OverlayTokens.scrim] 淡压暗。
 Future<T?> showCardSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -234,22 +446,35 @@ Future<T?> showCardSheet<T>({
   bool showDragHandle = true,
   BoxConstraints? constraints,
 }) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
   return showModalBottomSheet<T>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: isScrollControlled,
     backgroundColor: Colors.transparent,
+    barrierColor: OverlayTokens.scrim(dark),
     elevation: 0,
     showDragHandle: false,
     constraints: constraints ?? const BoxConstraints(maxWidth: 560),
+    sheetAnimationStyle: AnimationStyle(
+      duration: kPageEnter,
+      reverseDuration: kPageExit,
+      curve: MotionCurves.emphasizedDecelerate,
+      reverseCurve: MotionCurves.emphasizedAccelerate,
+    ),
     builder: (ctx) {
       final mq = MediaQuery.of(ctx);
       final dark = Theme.of(ctx).brightness == Brightness.dark;
+      final inset = OverlayTokens.inset(mq.size.width);
       return Padding(
         key: const Key('cardSheet'),
-        padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + mq.padding.bottom),
+        padding: EdgeInsets.fromLTRB(
+          inset + mq.padding.left,
+          inset,
+          inset + mq.padding.right,
+          inset + mq.padding.bottom + mq.viewInsets.bottom,
+        ),
         child: CardSurface(
-          radius: 16,
           child: MediaQuery.removePadding(
             context: ctx,
             removeBottom: true,
@@ -275,45 +500,111 @@ Future<T?> showCardSheet<T>({
   );
 }
 
-/// 对话框：与卡片页同一条时间轴——前 30% 背景层盖住下层（第一帧起模糊），
-/// 对话框卡片在 0.30 时直接以实心出现（不渐变），随后整体放大推入（0.92→1、上移 16）。
-/// 关闭时倒放：卡片先缩回再消失，背景层再退开。
+/// 把窗口坐标的原点换成 [Transform.scale] 的对齐点（相对整屏）。
+Alignment _alignmentFor(Rect? origin, Size screen) {
+  if (origin == null || screen.isEmpty) return Alignment.center;
+  final c = origin.center;
+  return Alignment(
+    ((c.dx / screen.width) * 2 - 1).clamp(-1.0, 1.0),
+    ((c.dy / screen.height) * 2 - 1).clamp(-1.0, 1.0),
+  );
+}
+
+/// 浮层（对话框 / 快速切换器 / 取色器）出现：从原点方向放大（0.8→1）并在前 40% 淡入；
+/// 关闭倒放。后面内容可见，只有淡压暗（由 barrierColor 跟同一时钟淡入淡出）。
+class OverlayGrow extends StatelessWidget {
+  final Animation<double> animation;
+  final Rect? origin;
+  final double fromScale;
+  final Widget child;
+  const OverlayGrow({
+    super.key,
+    required this.animation,
+    required this.child,
+    this.origin,
+    this.fromScale = 0.8,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final screen = MediaQuery.sizeOf(context);
+    final align = _alignmentFor(origin, screen);
+    final scaleFrom = origin == null ? (fromScale + 1) / 2 : fromScale; // 无原点：0.9→1，居中
+    final move = CurvedAnimation(
+      parent: animation,
+      curve: MotionCurves.emphasizedDecelerate,
+      reverseCurve: MotionCurves.emphasizedAccelerate,
+    );
+    final fade = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0, 0.4, curve: Curves.easeOut),
+      reverseCurve: const Interval(0, 0.4, curve: Curves.easeIn),
+    );
+    return FadeTransition(
+      key: const Key('overlayFade'),
+      opacity: fade,
+      child: AnimatedBuilder(
+        animation: move,
+        child: RepaintBoundary(child: child),
+        builder: (context, c) => Transform.scale(
+          key: const Key('overlayScale'),
+          scale: scaleFrom + (1 - scaleFrom) * move.value,
+          alignment: align,
+          child: c,
+        ),
+      ),
+    );
+  }
+}
+
+/// 兼容旧名：快速切换器 / 取色器 / Spotlight 弹层。
+class MotionFade extends StatelessWidget {
+  final Animation<double> animation;
+  final Widget child;
+  final Rect? origin;
+  const MotionFade({super.key, required this.animation, required this.child, this.origin});
+  @override
+  Widget build(BuildContext context) =>
+      OverlayGrow(animation: animation, origin: origin, fromScale: 0.92, child: child);
+}
+
+/// 对话框：实心卡片，从触发按钮方向放大淡入，关闭倒放；后面内容可见（淡压暗，无模糊）。
 Future<T?> showCardDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
   bool useRootNavigator = true,
 }) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final origin = TapOrigin.peek();
   return showGeneralDialog<T>(
     context: context,
     useRootNavigator: useRootNavigator,
     barrierDismissible: barrierDismissible,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    barrierColor: const Color(0x1F000000),
-    transitionDuration: Motion.medium2,
-    pageBuilder: (ctx, _, _) => SafeArea(child: Builder(builder: builder)),
-    transitionBuilder: (ctx, animation, _, child) {
-      if (MediaQuery.disableAnimationsOf(ctx)) return child;
-      const start = 0.30;
-      final fade = CurvedAnimation(parent: animation, curve: const Threshold(start));
-      final move = CurvedAnimation(
-        parent: animation,
-        curve: const Interval(start, 1, curve: Easing.emphasizedDecelerate),
-        reverseCurve: const Interval(start, 1, curve: Easing.emphasizedAccelerate),
-      );
-      return AnimatedBuilder(
-        animation: move,
-        builder: (_, c) => Transform.translate(
-          offset: Offset(0, 16 * (1 - move.value)),
-          child: Transform.scale(scale: kCardScaleFrom + (1 - kCardScaleFrom) * move.value, child: c),
+    barrierColor: OverlayTokens.scrim(dark),
+    transitionDuration: kDialogEnter,
+    pageBuilder: (ctx, _, _) {
+      final mq = MediaQuery.of(ctx);
+      final inset = OverlayTokens.inset(mq.size.width);
+      return SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(inset),
+          child: Builder(builder: builder),
         ),
-        child: FadeTransition(key: const Key('cardDialogFade'), opacity: fade, child: child),
       );
     },
+    transitionBuilder: (ctx, animation, _, child) => OverlayGrow(
+      key: const Key('cardDialogGrow'),
+      animation: animation,
+      origin: origin,
+      child: child,
+    ),
   );
 }
 
-/// 日期 / 时间选择器也走卡片对话框的时间轴（系统 showDatePicker 是长时间半透明淡入）。
+/// 日期 / 时间选择器也走卡片对话框（系统 showDatePicker 是长时间半透明淡入）。
 Future<DateTime?> showCardDatePicker({
   required BuildContext context,
   required DateTime initialDate,
@@ -328,91 +619,21 @@ Future<DateTime?> showCardDatePicker({
 Future<TimeOfDay?> showCardTimePicker({required BuildContext context, required TimeOfDay initialTime}) =>
     showCardDialog<TimeOfDay>(context: context, builder: (_) => TimePickerDialog(initialTime: initialTime));
 
-/// 宽屏时内容区的 Navigator 在侧边栏旁边：内容区里推入卡片页或弹层时，侧边栏也要被盖住
-/// （只露背景），否则卡片旁边还能读到侧边栏文字。[value] 与卡片转场的背景层同一时间轴：
-/// 页面路由取 0–0.35 段，弹层取前 30%。
-class OutsideCover extends ChangeNotifier implements ValueListenable<double> {
-  final Map<Animation<double>, double> _anims = {};
-
-  @override
-  double get value {
-    var v = 0.0;
-    _anims.forEach((a, end) {
-      final t = Curves.easeOut.transform((a.value / end).clamp(0.0, 1.0));
-      if (t > v) v = t;
-    });
-    return v;
-  }
-
-  void _add(Animation<double> a, double end) {
-    if (_anims.containsKey(a)) return;
-    _anims[a] = end;
-    a.addListener(notifyListeners);
-    void status(AnimationStatus s) {
-      if (s == AnimationStatus.dismissed) {
-        a.removeStatusListener(status);
-        _remove(a);
-      }
-    }
-
-    a.addStatusListener(status);
-    notifyListeners();
-  }
-
-  void _remove(Animation<double> a) {
-    if (_anims.remove(a) == null) return;
-    a.removeListener(notifyListeners);
-    notifyListeners();
-  }
-}
-
-class PopupCoverObserver extends NavigatorObserver {
-  final cover = PopupCover();
-  final outside = OutsideCover();
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    final nav = navigator;
-    if (nav != null) PopupCover._byNavigator[nav] = cover;
-    final a = route is ModalRoute ? route.animation : null;
-    if (a == null) return;
-    if (route is PopupRoute) {
-      cover._add(a);
-      outside._add(a, 0.3);
-    } else if (route is PageRoute && previousRoute != null) {
-      outside._add(a, kCardBackdropEnd);
-    }
-  }
-
-  @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    final a = route is ModalRoute ? route.animation : null;
-    if (a != null) outside._remove(a);
-  }
-
-  @override
-  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    final a = oldRoute is ModalRoute ? oldRoute.animation : null;
-    if (a != null) outside._remove(a);
-  }
-}
+// ------------------------------------------------------------------ in-place switch
 
 /// 页内内容切换器（宽屏收件箱 ⇄ 页面等）：Material 3 Fade-through。
 ///
-/// 旧视图先在前 35% 时间里淡出（加速曲线），新视图在后 65% 里淡入并从 0.96 放大到 1（减速曲线）。
-/// 两层的不透明度区间不重叠，所以不会叠字；旧视图也有退出动画，不再「一下子消失 → 闪一下空白」。
+/// 旧视图在前 35% 淡出（加速），新视图在后 65% 淡入并从 0.96 放大到 1（减速）。
+/// 两层不透明度区间不重叠，不会叠字；不做模糊（v0.8.3：不用大面积模糊盖内容）。
 class MotionSwitch extends StatelessWidget {
   final Widget child;
   final Duration duration;
-  final double maxBlur;
   const MotionSwitch({
     super.key,
     required this.child,
     this.duration = Motion.medium2,
-    this.maxBlur = 0.0,
   });
 
-  /// 淡出所占的时间比例（M3 fade-through：outgoing 0–35%，incoming 35–100%）。
   static const fadeOutPortion = 0.35;
 
   @override
@@ -432,8 +653,7 @@ class MotionSwitch extends StatelessWidget {
           ?currentChild,
         ],
       ),
-      transitionBuilder: (child, animation) =>
-          _FadeThrough(animation: animation, child: child),
+      transitionBuilder: (child, animation) => _FadeThrough(animation: animation, child: child),
       child: child,
     );
   }
@@ -458,7 +678,6 @@ class _FadeThrough extends StatelessWidget {
       child: RepaintBoundary(child: child),
       builder: (context, child) {
         final v = animation.value;
-        // AnimatedSwitcher：进入的子视图 animation 0→1（forward），离开的 1→0（reverse）。
         final leaving = animation.status == AnimationStatus.reverse;
         final double opacity;
         double scale = 1.0;
@@ -469,31 +688,24 @@ class _FadeThrough extends StatelessWidget {
           opacity = t;
           scale = 0.96 + 0.04 * t;
         }
-        // 离开的视图淡出时同时模糊到不可读，避免中间帧还能读到旧内容
-        final blur = leaving && opacity < 1 ? 16.0 : 0.0;
         return Opacity(
           opacity: opacity.clamp(0.0, 1.0),
-          child: ImageFiltered(
-            enabled: blur > 0,
-            imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: Transform.scale(scale: scale, child: child),
-          ),
+          child: Transform.scale(scale: scale, child: child),
         );
       },
     );
   }
 }
 
-/// 全局页面路由转场：与 [fadeRoute] 使用同一套覆盖推入。
+/// 全局页面路由转场：容器变换（有原点）/ 整页滑入（无原点）。
 class OpaqueFadeTransitionsBuilder extends PageTransitionsBuilder {
   const OpaqueFadeTransitionsBuilder();
 
-  /// 进入 400ms（M3 medium4），返回 300ms（M3 medium2）。
   @override
-  Duration get transitionDuration => Motion.medium4;
+  Duration get transitionDuration => kPageEnter;
 
   @override
-  Duration get reverseTransitionDuration => Motion.medium2;
+  Duration get reverseTransitionDuration => kPageExit;
 
   @override
   Widget buildTransitions<T>(
@@ -503,60 +715,18 @@ class OpaqueFadeTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    return _buildCardTransition(context, animation, child, isRoot: route.isFirst);
+    return _buildPageTransition(context, route, animation, child);
   }
 }
 
-/// 独立页面路由（笔记编辑器、页面、文件夹、设置等）。
-///
-/// v0.8.1：必须是 [MaterialPageRoute]。之前用 `PageRouteBuilder`，而 Material 路由的
-/// `canTransitionTo` 只对 `MaterialRouteTransitionMixin` 返回 true —— 结果下层的主页
-/// 永远收不到 secondaryAnimation，既不视差、也不被遮挡，透明玻璃页滑进来时两层字叠在一起。
-/// 现在所有页面都走主题里的 [OpaqueFadeTransitionsBuilder]，上下两层由同一个时钟驱动。
+/// 独立页面路由（笔记编辑器、页面、文件夹、设置等）：必须是 [MaterialPageRoute]，
+/// 走主题里的 [OpaqueFadeTransitionsBuilder]。
 PageRoute<T> fadeRoute<T>(
   Widget page, {
   Duration? duration,
   Duration? reverse,
 }) => MaterialPageRoute<T>(builder: (_) => page);
 
-/// 浮层（快速切换器、颜色选择、全屏视图等 showGeneralDialog 弹层）：与卡片同一条时间轴。
-/// 前 30% 由 [PopupCover] 把下层盖住（第一帧起模糊）；0.30 时卡片直接以实心出现（不渐变），
-/// 随后整体放大推入（0.92→1、上移 12）。关闭倒放：先缩回，再消失，背景层最后退开。
-class MotionFade extends StatelessWidget {
-  final Animation<double> animation;
-  final Widget child;
-  const MotionFade({super.key, required this.animation, required this.child});
-
-  static const start = 0.30;
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, inner) {
-        final raw = animation.value.clamp(0.0, 1.0);
-        final reverse = animation.status == AnimationStatus.reverse;
-        final t = ((raw - start) / (1 - start)).clamp(0.0, 1.0);
-        final v = reverse
-            ? 1.0 - MotionCurves.emphasizedAccelerate.transform(1.0 - t)
-            : MotionCurves.emphasizedDecelerate.transform(t);
-        return Opacity(
-          opacity: raw > start ? 1 : 0,
-          child: Transform.translate(
-            offset: Offset(0, 12 * (1 - v)),
-            child: Transform.scale(
-              scale: kCardScaleFrom + (1 - kCardScaleFrom) * v,
-              filterQuality: FilterQuality.none,
-              child: inner,
-            ),
-          ),
-        );
-      },
-      child: child,
-    );
-  }
-}
 
 /// 列表项退出动画：被删除 / 移走的一行先淡出并收起高度，再真正从列表里拿掉（与进入的
 /// 淡入 + 上移对称）。用法：每次 build 把当前行交给 [merge]，按返回顺序渲染；

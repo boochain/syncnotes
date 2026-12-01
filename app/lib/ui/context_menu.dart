@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'ds.dart';
 import 'motion.dart';
+import 'tokens.dart';
 
 /// 桌面端右键上下文菜单项。
 sealed class ContextMenuEntry {
@@ -47,7 +48,7 @@ Future<void> showGlassContextMenu(
     barrierDismissible: true,
     barrierLabel: '关闭上下文菜单',
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 140),
+    transitionDuration: kMenuEnter,
     pageBuilder: (ctx, a1, a2) => _GlassContextMenuOverlay(
       animation: a1,
       anchor: anchor,
@@ -55,10 +56,14 @@ Future<void> showGlassContextMenu(
       header: header,
     ),
     transitionBuilder: (ctx, animation, secondaryAnimation, child) {
-      // 缩放在菜单自身上做、原点跟随锚点（见 _GlassContextMenuOverlay）。
-      // v0.8.2：不渐变——背景层先盖住下层（前 30%），菜单卡片再以实心出现。
-      final shown = CurvedAnimation(parent: animation, curve: const Threshold(0.3));
-      return FadeTransition(opacity: shown, child: child);
+      // 缩放在菜单自身上做、原点跟随锚点（见 _GlassContextMenuOverlay）；
+      // 菜单不压暗、不遮盖，后面的内容保持可见（Notion / macOS / Fluent）。
+      final shown = CurvedAnimation(
+        parent: animation,
+        curve: const Interval(0, 0.5, curve: Curves.easeOut),
+        reverseCurve: const Interval(0, 0.5, curve: Curves.easeIn),
+      );
+      return FadeTransition(key: const Key('menuFade'), opacity: shown, child: child);
     },
   );
 }
@@ -80,7 +85,7 @@ class _GlassContextMenuOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     const menuWidth = 228.0;
-    const pad = 10.0;
+    const pad = OverlayTokens.insetMobile;
 
     // 估算高度用于自动防裁切定位
     double estHeight = 14.0;
@@ -129,12 +134,15 @@ class _GlassContextMenuOverlay extends StatelessWidget {
               top: top,
               width: menuWidth,
               child: ScaleTransition(
-                scale: Tween<double>(begin: 0.92, end: 1.0).animate(
-                    CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
+                key: const Key('menuScale'),
+                scale: Tween<double>(begin: 0.85, end: 1.0).animate(CurvedAnimation(
+                    parent: animation,
+                    curve: MotionCurves.emphasizedDecelerate,
+                    reverseCurve: MotionCurves.emphasizedAccelerate)),
                 alignment: origin,
-                // v0.8.2：不透明卡片（下层页面由 PopupCover 盖住，只露背景）
+                // 实心菜单卡片：后面的内容保持可见，菜单自己的文字不会和它混在一起
                 child: CardSurface(
-                radius: AppRadius.l,
+                radius: OverlayTokens.radiusMenu,
                 child: Padding(
                 padding: const EdgeInsets.all(5),
                 child: Material(
