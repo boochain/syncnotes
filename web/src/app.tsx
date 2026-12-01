@@ -12,6 +12,7 @@ import { TasksPage } from './views/TasksPage';
 import { CalendarPage } from './views/CalendarPage';
 import { SettingsPage } from './views/SettingsPage';
 import { TrashPage, TransfersPage } from './views/SystemPages';
+import { QuickSwitcher } from './views/QuickSwitcher';
 import { Card, Canvas, FILTERS, arrange, compareInbox, kindLabel, matchFilter, matchQuery, previewOf } from './views/inbox';
 import { SyncEngine, type SyncPersist } from './sync/engine';
 import {
@@ -293,6 +294,15 @@ function Shell(props: {
   const [ctx, setCtx] = useState<MenuState>(null);
   const [moveFor, setMoveFor] = useState<string | null>(null);
   const [drawer, setDrawer] = useState(false);
+  const [switcher, setSwitcher] = useState(false);
+  useEffect(() => {
+    // Ctrl/⌘+K：快速查找（与 App 一致）
+    const onK = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setSwitcher((v) => !v); }
+    };
+    window.addEventListener('keydown', onK);
+    return () => window.removeEventListener('keydown', onK);
+  }, []);
   const [covered, setCovered] = useState(false);
   const [, setXfer] = useState(0);
   const width = useWidth();
@@ -480,17 +490,27 @@ function Shell(props: {
           <div className="name">{session.username}</div>
           <ConnStatus sync={sync} />
         </div>
+        {/* 与 App 侧边栏一致：浅色 / 深色快捷切换（再点一次深色回到跟随系统） */}
+        <div className="theme-btns">
+          <button className={`icon-btn ${settings.theme === 'light' ? 'on' : ''}`} aria-label="浅色模式" title="浅色模式" onClick={() => props.updateSettings({ theme: settings.theme === 'light' ? 'dark' : 'light' })}><Icons.sun size={16} /></button>
+          <button className={`icon-btn ${settings.theme === 'dark' ? 'on' : ''}`} aria-label="深色模式" title="深色模式" onClick={() => props.updateSettings({ theme: settings.theme === 'dark' ? 'system' : 'dark' })}><Icons.moon size={16} /></button>
+        </div>
       </div>
+      <button className="side-search" onClick={() => { setDrawer(false); setSwitcher(true); }} aria-label="搜索">
+        <Icons.search size={14} /><span>搜索</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>
+      </button>
       <div className="sidebar-scroll">
         <nav className="side-nav" aria-label="导航">
           <SideItem icon={<Icons.message size={17} />} label="收件箱" active={!isOverlay(route) && !folderId} onClick={() => navigate({ name: 'inbox' })} count={sync.visible().filter((b) => !b.parent_id && b.kind !== 'text' && !isViewed(b) && !isCompleted(b)).length || undefined} />
           <SideItem icon={<Icons.task size={17} />} label="任务" active={route.name === 'tasks'} onClick={() => navigate({ name: 'tasks' })} />
           <SideItem icon={<Icons.calendar size={17} />} label="日历" active={route.name === 'calendar'} onClick={() => navigate({ name: 'calendar' })} />
+          <SideItem icon={<Icons.settings size={17} />} label="设置" active={route.name === 'settings'} onClick={() => navigate({ name: 'settings' })} />
           <SideItem icon={<Icons.trash size={17} />} label="回收站" active={route.name === 'trash'} onClick={() => navigate({ name: 'trash' })} count={sync.trash.length || undefined} />
           <SideItem icon={<Icons.transfer size={17} />} label="传输" active={route.name === 'transfers'} onClick={() => navigate({ name: 'transfers' })} count={transfers.active.length || undefined} />
-          <SideItem icon={<Icons.settings size={17} />} label="设置" active={route.name === 'settings'} onClick={() => navigate({ name: 'settings' })} />
         </nav>
-        <div className="section-h">页面</div>
+        <div className="section-h with-add">页面
+          <button className="icon-btn" aria-label="新建页面" title="新建页面" onClick={() => { const p = sync.create({ kind: 'page', title: '', parentId: null, viewedMode: settings.defaultViewedMode }); navigate({ name: 'page', id: p.id }); }}><Icons.plus size={14} /></button>
+        </div>
         {sync.visible().filter((b) => b.kind === 'page' && !b.parent_id).map((p) => (
           <button key={p.id} className={`page-item ${route.name === 'page' && route.id === p.id ? 'active' : ''}`} onClick={() => navigate({ name: 'page', id: p.id })}>
             {typeof p.payload.icon === 'string' && p.payload.icon ? <span style={{ width: 15, textAlign: 'center' }}>{p.payload.icon}</span> : <Icons.page size={15} />}
@@ -596,6 +616,8 @@ function Shell(props: {
       <Popup open={drawer && !wide} onClose={() => setDrawer(false)} kind="drawer" label="导航">
         <aside className="drawer popup-card" role="dialog" aria-modal="true" aria-label="导航">{sideContent}</aside>
       </Popup>
+
+      <QuickSwitcher open={switcher} onClose={() => setSwitcher(false)} sync={sync} onOpen={(id) => openBlock(id)} />
 
       <Popup open={plusOpen} onClose={() => setPlusOpen(false)} kind="menu" label="新建" anchor={plus?.anchor}>
         <div className="menu popup-card" role="menu" style={plus?.style}>

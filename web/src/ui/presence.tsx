@@ -129,7 +129,7 @@ function framesFor(kind: PopupKind, cardEl: HTMLElement, origin: RectLike | null
       transformOrigin: `${Math.round(Math.min(Math.max(ax, 0), r.width))}px ${Math.round(Math.min(Math.max(ay, 0), r.height))}px`,
       frames: [
         { offset: 0, transform: 'scale(0.85)', opacity: 0 },
-        { offset: 0.5, opacity: 1 },
+        { offset: 0.25, opacity: 1 }, // 约 50ms 后就是实心卡片
         { offset: 1, transform: 'scale(1)', opacity: 1 },
       ] as Keyframe[],
       enter: DUR.short4,

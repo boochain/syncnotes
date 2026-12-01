@@ -69,7 +69,7 @@ test('partial overlays keep the content behind visible; cards never touch edges'
   await page.getByPlaceholder('快速发送消息…').fill('背景里的消息');
   await page.getByPlaceholder('快速发送消息…').press('Enter');
   // 新建菜单：从加号按钮缩放出来，不压暗
-  await page.getByRole('button', { name: '新建' }).click();
+  await page.getByRole('button', { name: '新建', exact: true }).click();
   const menu = page.locator('.popup-root.kind-menu .menu');
   await expect(menu).toBeVisible();
   for (const label of ['消息', '笔记', '文件', '文件夹', '任务']) await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
@@ -108,6 +108,8 @@ test('one z-index scale: toast > modal > dropdown > page > sticky', async ({ pag
   await page.getByPlaceholder('快速发送消息…').press('Enter');
   expect(await zOf(page, '.topbar')).toBe(100);
   expect(await zOf(page, '.composer')).toBe(100);
+  // 画布自成层叠上下文：便签自己的 z 再大也不会盖过页面 / 弹层
+  if (await page.locator('.canvas').count()) expect(await page.locator('.canvas').first().evaluate((el) => getComputedStyle(el).isolation)).toBe('isolate');
   // 右键菜单在收件箱上方，点中的是菜单本身
   await page.getByText('层级测试').first().click({ button: 'right' });
   const ctx = page.locator('.ctx');
@@ -167,7 +169,7 @@ test('phone width: drawer slides in with margins, pages are full-screen', async 
 
 test('tasks: create, edit weights and progress items, complete', async ({ page }) => {
   await register(page);
-  await page.getByRole('button', { name: '新建' }).click();
+  await page.getByRole('button', { name: '新建', exact: true }).click();
   await page.getByRole('menuitem', { name: '任务' }).click();
   const editor = page.getByTestId('taskEditor');
   await expect(editor).toBeVisible();
@@ -214,7 +216,7 @@ test('calendar: create, edit and delete an entry', async ({ page }) => {
 
 test('page editor: slash menu, markdown shortcuts, nested blocks use App types', async ({ page }) => {
   await register(page);
-  await page.getByRole('button', { name: '新建' }).click();
+  await page.getByRole('button', { name: '新建', exact: true }).click();
   await page.getByRole('menuitem', { name: '笔记' }).click();
   await page.getByLabel('页面标题').fill('会议记录');
   await page.getByLabel('页面标题').press('Enter');
@@ -244,4 +246,30 @@ test('page editor: slash menu, markdown shortcuts, nested blocks use App types',
   if (!child) throw new Error('child not stored');
   const parent = stored.find((b) => b.id === child.parent_id)!;
   expect(parent.payload.text).toBe('第一项');
+});
+
+test('sidebar matches the App: nav order, theme toggles, new page, Ctrl+K quick switcher', async ({ page }) => {
+  await register(page);
+  const nav = page.locator('.sidebar .side-nav .side-item span:not(.count)');
+  await expect(nav).toHaveText(['收件箱', '任务', '日历', '设置', '回收站', '传输']);
+  await page.getByRole('button', { name: '深色模式' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: '浅色模式' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: '新建页面' }).click();
+  await page.getByLabel('页面标题').fill('季度规划');
+  await page.getByRole('button', { name: '返回' }).first().click();
+  await expect(page.locator('.page-layer')).toHaveCount(0, { timeout: 5000 });
+  // 部分覆盖的对话框：后面的内容可见，卡片不贴边，有真实的进出场
+  await page.keyboard.press('Control+k');
+  const sw = page.getByRole('dialog', { name: '快速查找' });
+  await expect(sw).toBeVisible();
+  const r = await sw.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+  expect(r.top).toBeGreaterThanOrEqual(24);
+  expect(await page.locator('.inbox-pane').evaluate((el) => getComputedStyle(el).visibility)).toBe('visible');
+  await page.getByRole('textbox', { name: '搜索页面和内容' }).fill('季度');
+  await expect(sw.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.popup-root')).toHaveCount(0, { timeout: 5000 });
+  await expect(page.getByLabel('页面标题')).toHaveValue('季度规划');
 });

@@ -160,7 +160,7 @@ export function containerTransformFrames(
   return { container, content, scrim };
 }
 
-/** 浮层放大淡入（对话框 / 快速切换器）：从原点方向 0.8→1，前 40% 淡入。 */
+/** 浮层放大淡入（对话框 / 快速切换器）：从原点方向 0.8→1，前 20% 淡入。 */
 export function growFrames(origin: RectLike | null, el: RectLike): { frames: Keyframe[]; transformOrigin: string } {
   const from = origin ? 0.8 : 0.9;
   let tox = '50%';
@@ -175,7 +175,7 @@ export function growFrames(origin: RectLike | null, el: RectLike): { frames: Key
     transformOrigin: `${tox} ${toy}`,
     frames: [
       { offset: 0, transform: `scale(${from})`, opacity: 0 },
-      { offset: 0.4, opacity: 1 },
+      { offset: 0.2, opacity: 1 }, // 只在最初约 60ms 内变实心，之后整张卡片不透出下层文字
       { offset: 1, transform: 'scale(1)', opacity: 1 },
     ],
   };
