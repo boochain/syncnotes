@@ -44,6 +44,19 @@ android {
     val keystoreFile = if (keystorePath.isNullOrBlank()) file("syncnotes-release.p12") else file(keystorePath)
     val hasReleaseKey = keystoreFile.exists()
 
+    // Tag/release builds must use the official key. Never fall back to the
+    // debug keystore: a debug-signed APK cannot overwrite an official install.
+    val requireReleaseKey =
+        System.getenv("SYNCNOTES_REQUIRE_RELEASE_KEY")?.equals("1", ignoreCase = true) == true ||
+            (System.getenv("GITHUB_REF")?.startsWith("refs/tags/") == true)
+    if (requireReleaseKey && !hasReleaseKey) {
+        throw GradleException(
+            "Tag/release build is missing the official SyncNotes keystore " +
+                "(syncnotes-release.p12 or SYNCNOTES_KEYSTORE). " +
+                "Will not fall back to the debug key.",
+        )
+    }
+
     signingConfigs {
         getByName("debug") {
             enableV1Signing = true
@@ -67,7 +80,9 @@ android {
 
     buildTypes {
         release {
-            // CI 注入固定的正式密钥。没有密钥时才退回调试签名（本地 flutter run）。
+            // Official key when present. Debug fallback is for local flutter
+            // run only; tag/release builds already failed above if the official
+            // keystore is missing.
             signingConfig = if (hasReleaseKey) {
                 signingConfigs.getByName("release")
             } else {

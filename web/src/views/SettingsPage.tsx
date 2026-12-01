@@ -10,7 +10,7 @@ import type { TransferQueue } from '../store/transfers';
 import type { BgPreset, GlassQuality, Session, UiSettings } from '../store/session';
 import { PageHead } from './PageHead';
 
-export const WEB_VERSION = '0.8.3';
+export const WEB_VERSION = '0.8.5';
 
 function stamp(d = new Date()) {
   const p = (n: number) => String(n).padStart(2, '0');
