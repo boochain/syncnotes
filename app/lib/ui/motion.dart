@@ -31,12 +31,7 @@ EdgeInsets cardMarginFor(MediaQueryData mq) {
   final w = mq.size.width;
   final inset = OverlayTokens.inset(w);
   final side = w < 600 ? inset : ((w - 960) / 2).clamp(inset, double.infinity);
-  return EdgeInsets.fromLTRB(
-    side + mq.padding.left,
-    mq.padding.top + inset,
-    side + mq.padding.right,
-    mq.padding.bottom + inset,
-  );
+  return EdgeInsets.fromLTRB(side + mq.padding.left, mq.padding.top + inset, side + mq.padding.right, mq.padding.bottom + inset);
 }
 
 double cardRadiusFor(MediaQueryData mq) => OverlayTokens.radiusCard;
@@ -183,6 +178,10 @@ class ContainerTransform extends SingleChildRenderObjectWidget {
   final double toRadius;
   final Color scrimColor;
   final bool fadeContent;
+
+  /// 容器本身的不透明底色：从卡片长到整页的每一帧都是一块实心面，内容稍后再淡入，
+  /// 不会出现“文字飘在下层页面上”或一下子冒出一大块的情况。
+  final Color? surfaceColor;
   const ContainerTransform({
     super.key,
     required this.t,
@@ -191,19 +190,21 @@ class ContainerTransform extends SingleChildRenderObjectWidget {
     this.toRadius = 0,
     required this.scrimColor,
     this.fadeContent = true,
+    this.surfaceColor,
     super.child,
   });
 
   @override
   RenderContainerTransform createRenderObject(BuildContext context) => RenderContainerTransform(
-        t: t,
-        origin: origin,
-        fromRadius: fromRadius,
-        toRadius: toRadius,
-        scrimColor: scrimColor,
-        fadeContent: fadeContent,
-        textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-      );
+    t: t,
+    origin: origin,
+    fromRadius: fromRadius,
+    toRadius: toRadius,
+    scrimColor: scrimColor,
+    fadeContent: fadeContent,
+    surfaceColor: surfaceColor,
+    textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+  );
 
   @override
   void updateRenderObject(BuildContext context, RenderContainerTransform renderObject) {
@@ -214,6 +215,7 @@ class ContainerTransform extends SingleChildRenderObjectWidget {
       ..toRadius = toRadius
       ..scrimColor = scrimColor
       ..fadeContent = fadeContent
+      ..surfaceColor = surfaceColor
       ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
   }
 }
@@ -226,14 +228,16 @@ class RenderContainerTransform extends RenderProxyBox {
     required double toRadius,
     required Color scrimColor,
     required bool fadeContent,
+    Color? surfaceColor,
     required TextDirection textDirection,
-  })  : _t = t,
-        _origin = origin,
-        _fromRadius = fromRadius,
-        _toRadius = toRadius,
-        _scrimColor = scrimColor,
-        _fadeContent = fadeContent,
-        _textDirection = textDirection;
+  }) : _t = t,
+       _surfaceColor = surfaceColor,
+       _origin = origin,
+       _fromRadius = fromRadius,
+       _toRadius = toRadius,
+       _scrimColor = scrimColor,
+       _fadeContent = fadeContent,
+       _textDirection = textDirection;
 
   double _t;
   set t(double v) {
@@ -274,6 +278,13 @@ class RenderContainerTransform extends RenderProxyBox {
   set fadeContent(bool v) {
     if (v == _fadeContent) return;
     _fadeContent = v;
+    markNeedsPaint();
+  }
+
+  Color? _surfaceColor;
+  set surfaceColor(Color? v) {
+    if (v == _surfaceColor) return;
+    _surfaceColor = v;
     markNeedsPaint();
   }
 
@@ -321,7 +332,8 @@ class RenderContainerTransform extends RenderProxyBox {
   /// 内容淡入（只在容器变换时；滑入不淡）。
   double get _contentOpacity {
     if (!_fadeContent || !_hasOrigin) return 1;
-    return const Interval(0.15, 0.55, curve: Curves.easeOut).transform(_t.clamp(0.0, 1.0));
+    // 容器先长到约三成再开始显示内容（M3 container transform：内容在后半段淡入）
+    return const Interval(0.3, 0.75, curve: Curves.easeOut).transform(_t.clamp(0.0, 1.0));
   }
 
   Matrix4 _childMatrix() {
@@ -368,25 +380,30 @@ class RenderContainerTransform extends RenderProxyBox {
     final radius = _hasOrigin ? _lerp(_fromRadius, _toRadius, _t) : _toRadius;
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
     final opacity = _contentOpacity;
-    _clip.layer = context.pushClipRRect(
-      true,
-      offset,
-      rect,
-      rrect,
-      (ctx, off) {
-        _transform.layer = ctx.pushTransform(true, off, _childMatrix(), (ctx2, off2) {
-          if (opacity >= 1) {
-            _opacity.layer = null;
-            ctx2.paintChild(c, off2);
-          } else {
-            _opacity.layer = ctx2.pushOpacity(off2, (opacity * 255).round(), (ctx3, off3) {
-              ctx3.paintChild(c, off3);
-            }, oldLayer: _opacity.layer);
-          }
-        }, oldLayer: _transform.layer);
-      },
-      oldLayer: _clip.layer,
-    );
+    _clip.layer = context.pushClipRRect(true, offset, rect, rrect, (ctx, off) {
+      final surface = _surfaceColor;
+      if (surface != null && _hasOrigin) {
+        ctx.canvas.drawRRect(rrect.shift(off), Paint()..color = surface);
+        // 发丝描边让容器边界在浅色下也清楚（随容器一起变圆角）
+        ctx.canvas.drawRRect(
+          rrect.shift(off).deflate(0.25),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.5
+            ..color = const Color(0x1F000000).withValues(alpha: 0.12 * (1 - _t)),
+        );
+      }
+      _transform.layer = ctx.pushTransform(true, off, _childMatrix(), (ctx2, off2) {
+        if (opacity >= 1) {
+          _opacity.layer = null;
+          ctx2.paintChild(c, off2);
+        } else {
+          _opacity.layer = ctx2.pushOpacity(off2, (opacity * 255).round(), (ctx3, off3) {
+            ctx3.paintChild(c, off3);
+          }, oldLayer: _opacity.layer);
+        }
+      }, oldLayer: _transform.layer);
+    }, oldLayer: _clip.layer);
   }
 
   @override
@@ -400,12 +417,7 @@ class RenderContainerTransform extends RenderProxyBox {
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
-Widget _buildPageTransition(
-  BuildContext context,
-  PageRoute<dynamic> route,
-  Animation<double> animation,
-  Widget child,
-) {
+Widget _buildPageTransition(BuildContext context, PageRoute<dynamic> route, Animation<double> animation, Widget child) {
   if (route.isFirst) return child;
   final reduce = MediaQuery.disableAnimationsOf(context);
   if (reduce) return child;
@@ -424,12 +436,16 @@ Widget _buildPageTransition(
         t: animation.status == AnimationStatus.completed ? 1 : t,
         origin: origin,
         scrimColor: OverlayTokens.scrim(dark),
-        child: Stack(fit: StackFit.expand, children: [
-          // 动画过程中给页面垫上与窗口背景一致的不透明底（页面本身可能是透明 Scaffold）；
-          // 结束后下层路由已离屏，不再需要这一层。
-          if (t < 1) const BackdropCover(key: Key('pageBackdrop')) else const SizedBox.shrink(),
-          page!,
-        ]),
+        surfaceColor: Theme.of(context).colorScheme.surface,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 动画过程中给页面垫上与窗口背景一致的不透明底（页面本身可能是透明 Scaffold）；
+            // 结束后下层路由已离屏，不再需要这一层。
+            if (t < 1) const BackdropCover(key: Key('pageBackdrop')) else const SizedBox.shrink(),
+            page!,
+          ],
+        ),
       );
     },
   );
@@ -478,21 +494,25 @@ Future<T?> showCardSheet<T>({
           child: MediaQuery.removePadding(
             context: ctx,
             removeBottom: true,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (showDragHandle)
-                Center(
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 8),
-                    width: 36,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: dark ? const Color(0x66FFFFFF) : const Color(0x4D000000),
-                      borderRadius: BorderRadius.circular(3),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (showDragHandle)
+                  Center(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      width: 36,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: dark ? const Color(0x66FFFFFF) : const Color(0x4D000000),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ),
-                ),
-              Flexible(child: builder(ctx)),
-            ]),
+                Flexible(child: builder(ctx)),
+              ],
+            ),
           ),
         ),
       );
@@ -504,10 +524,7 @@ Future<T?> showCardSheet<T>({
 Alignment _alignmentFor(Rect? origin, Size screen) {
   if (origin == null || screen.isEmpty) return Alignment.center;
   final c = origin.center;
-  return Alignment(
-    ((c.dx / screen.width) * 2 - 1).clamp(-1.0, 1.0),
-    ((c.dy / screen.height) * 2 - 1).clamp(-1.0, 1.0),
-  );
+  return Alignment(((c.dx / screen.width) * 2 - 1).clamp(-1.0, 1.0), ((c.dy / screen.height) * 2 - 1).clamp(-1.0, 1.0));
 }
 
 /// 浮层（对话框 / 快速切换器 / 取色器）出现：从原点方向放大（0.8→1）并在前 40% 淡入；
@@ -517,13 +534,7 @@ class OverlayGrow extends StatelessWidget {
   final Rect? origin;
   final double fromScale;
   final Widget child;
-  const OverlayGrow({
-    super.key,
-    required this.animation,
-    required this.child,
-    this.origin,
-    this.fromScale = 0.8,
-  });
+  const OverlayGrow({super.key, required this.animation, required this.child, this.origin, this.fromScale = 0.8});
 
   @override
   Widget build(BuildContext context) {
@@ -536,9 +547,10 @@ class OverlayGrow extends StatelessWidget {
       // 不设 reverseCurve：关闭时沿同一曲线倒放，就是进入的精确倒放（时间上表现为加速离场）
       curve: MotionCurves.emphasizedDecelerate,
     );
+    // 卡片只在最初约 50ms 内从透明变实心，之后全程是实心卡片，不会透出下层文字
     final fade = CurvedAnimation(
       parent: animation,
-      curve: const Interval(0, 0.4, curve: Curves.easeOut),
+      curve: const Interval(0, 0.2, curve: Curves.easeOut),
     );
     return FadeTransition(
       key: const Key('overlayFade'),
@@ -546,12 +558,8 @@ class OverlayGrow extends StatelessWidget {
       child: AnimatedBuilder(
         animation: move,
         child: RepaintBoundary(child: child),
-        builder: (context, c) => Transform.scale(
-          key: const Key('overlayScale'),
-          scale: scaleFrom + (1 - scaleFrom) * move.value,
-          alignment: align,
-          child: c,
-        ),
+        builder: (context, c) =>
+            Transform.scale(key: const Key('overlayScale'), scale: scaleFrom + (1 - scaleFrom) * move.value, alignment: align, child: c),
       ),
     );
   }
@@ -564,8 +572,7 @@ class MotionFade extends StatelessWidget {
   final Rect? origin;
   const MotionFade({super.key, required this.animation, required this.child, this.origin});
   @override
-  Widget build(BuildContext context) =>
-      OverlayGrow(animation: animation, origin: origin, fromScale: 0.92, child: child);
+  Widget build(BuildContext context) => OverlayGrow(animation: animation, origin: origin, fromScale: 0.92, child: child);
 }
 
 /// 对话框：实心卡片，从触发按钮方向放大淡入，关闭倒放；后面内容可见（淡压暗，无模糊）。
@@ -594,12 +601,8 @@ Future<T?> showCardDialog<T>({
         ),
       );
     },
-    transitionBuilder: (ctx, animation, _, child) => OverlayGrow(
-      key: const Key('cardDialogGrow'),
-      animation: animation,
-      origin: origin,
-      child: child,
-    ),
+    transitionBuilder: (ctx, animation, _, child) =>
+        OverlayGrow(key: const Key('cardDialogGrow'), animation: animation, origin: origin, child: child),
   );
 }
 
@@ -609,14 +612,15 @@ Future<DateTime?> showCardDatePicker({
   required DateTime initialDate,
   required DateTime firstDate,
   required DateTime lastDate,
-}) =>
-    showCardDialog<DateTime>(
-      context: context,
-      builder: (_) => DatePickerDialog(initialDate: initialDate, firstDate: firstDate, lastDate: lastDate),
-    );
+}) => showCardDialog<DateTime>(
+  context: context,
+  builder: (_) => DatePickerDialog(initialDate: initialDate, firstDate: firstDate, lastDate: lastDate),
+);
 
-Future<TimeOfDay?> showCardTimePicker({required BuildContext context, required TimeOfDay initialTime}) =>
-    showCardDialog<TimeOfDay>(context: context, builder: (_) => TimePickerDialog(initialTime: initialTime));
+Future<TimeOfDay?> showCardTimePicker({required BuildContext context, required TimeOfDay initialTime}) => showCardDialog<TimeOfDay>(
+  context: context,
+  builder: (_) => TimePickerDialog(initialTime: initialTime),
+);
 
 // ------------------------------------------------------------------ in-place switch
 
@@ -627,11 +631,7 @@ Future<TimeOfDay?> showCardTimePicker({required BuildContext context, required T
 class MotionSwitch extends StatelessWidget {
   final Widget child;
   final Duration duration;
-  const MotionSwitch({
-    super.key,
-    required this.child,
-    this.duration = Motion.medium2,
-  });
+  const MotionSwitch({super.key, required this.child, this.duration = Motion.medium2});
 
   static const fadeOutPortion = 0.35;
 
@@ -663,12 +663,8 @@ class _FadeThrough extends StatelessWidget {
   final Widget child;
   const _FadeThrough({required this.animation, required this.child});
 
-  static final _in = CurveTween(
-    curve: const Interval(MotionSwitch.fadeOutPortion, 1.0, curve: MotionCurves.emphasizedDecelerate),
-  );
-  static final _out = CurveTween(
-    curve: const Interval(1.0 - MotionSwitch.fadeOutPortion, 1.0, curve: MotionCurves.emphasizedAccelerate),
-  );
+  static final _in = CurveTween(curve: const Interval(MotionSwitch.fadeOutPortion, 1.0, curve: MotionCurves.emphasizedDecelerate));
+  static final _out = CurveTween(curve: const Interval(1.0 - MotionSwitch.fadeOutPortion, 1.0, curve: MotionCurves.emphasizedAccelerate));
 
   @override
   Widget build(BuildContext context) {
@@ -720,12 +716,7 @@ class OpaqueFadeTransitionsBuilder extends PageTransitionsBuilder {
 
 /// 独立页面路由（笔记编辑器、页面、文件夹、设置等）：必须是 [MaterialPageRoute]，
 /// 走主题里的 [OpaqueFadeTransitionsBuilder]。
-PageRoute<T> fadeRoute<T>(
-  Widget page, {
-  Duration? duration,
-  Duration? reverse,
-}) => MaterialPageRoute<T>(builder: (_) => page);
-
+PageRoute<T> fadeRoute<T>(Widget page, {Duration? duration, Duration? reverse}) => MaterialPageRoute<T>(builder: (_) => page);
 
 /// 列表项退出动画：被删除 / 移走的一行先淡出并收起高度，再真正从列表里拿掉（与进入的
 /// 淡入 + 上移对称）。用法：每次 build 把当前行交给 [merge]，按返回顺序渲染；
@@ -741,18 +732,16 @@ class ExitTracker {
   static void skipNext(String id) => _skip.add(id);
 
   /// [context] 变化（换筛选、换视图）时不播退出动画，直接切换。
-  List<(String, Widget)> merge(
-    List<(String, Widget)> rows, {
-    required Object? context,
-    required VoidCallback onSettled,
-    int maxBatch = 6,
-  }) {
+  List<(String, Widget)> merge(List<(String, Widget)> rows, {required Object? context, required VoidCallback onSettled, int maxBatch = 6}) {
     final ids = [for (final r in rows) r.$1];
     final now = ids.toSet();
     if (!identical(context, _context) && context != _context) {
       _leaving.clear();
     } else {
-      final removed = [for (final id in _prev) if (!now.contains(id) && !_leaving.containsKey(id)) id];
+      final removed = [
+        for (final id in _prev)
+          if (!now.contains(id) && !_leaving.containsKey(id)) id,
+      ];
       if (removed.length <= maxBatch) {
         for (final id in removed) {
           if (_skip.remove(id)) continue;
@@ -807,11 +796,7 @@ class CollapseOut extends StatefulWidget {
 }
 
 class _CollapseOutState extends State<CollapseOut> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: Motion.medium1,
-    value: 1,
-  );
+  late final AnimationController _c = AnimationController(vsync: this, duration: Motion.medium1, value: 1);
   late final Animation<double> _fade = CurvedAnimation(
     parent: _c,
     curve: const Interval(0.4, 1.0, curve: MotionCurves.emphasizedAccelerate),
