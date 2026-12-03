@@ -1,25 +1,31 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../editor/page_tree.dart';
+import '../sync/controller.dart';
 import '../sync/models.dart';
 import '../pages/calendar_page.dart';
 import '../pages/inbox_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/tasks_page.dart';
 import '../tasks/actions.dart';
+import '../tasks/model.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
+import '../calendar/notifications.dart';
+import '../calendar/scheduler.dart';
+import '../sync/inbox.dart';
 import '../theme/tokens.dart';
 import 'back_scope.dart';
 import 'destination.dart';
 import 'sidebar.dart';
 
 /// Navigation host for inbox (notes / messages / files), tasks and calendar,
-/// plus settings, trash and transfers. The inbox is wired in M2; other feature pages remain placeholders.
+/// plus settings, trash and transfers.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -27,7 +33,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin {
+class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   ShellDestination _dest = ShellDestination.inbox;
   bool _collapsed = false;
   bool _wide = false;
@@ -36,7 +42,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   final BackExitController _exit = BackExitController();
   final GlobalKey<InboxPageState> _inbox = GlobalKey<InboxPageState>();
   final GlobalKey<TasksPageState> _tasks = GlobalKey<TasksPageState>();
+  final GlobalKey<CalendarPageState> _calendar = GlobalKey<CalendarPageState>();
   final Set<String> _expandedPages = {};
+  SyncController? _sync;
 
   ShellDestination get destination => _dest;
   bool get sidebarCollapsed => _collapsed;
@@ -44,6 +52,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _drawer = AnimationController(vsync: this, duration: Motion.dialogEnter)
       ..addStatusListener((status) {
         final moving = status == AnimationStatus.forward || status == AnimationStatus.reverse;
@@ -52,9 +61,51 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final sync = AppScope.maybeOf(context);
+    if (sync != _sync) {
+      _sync?.removeListener(_onSync);
+      _sync = sync;
+      _sync?.addListener(_onSync);
+      unawaited(_rescheduleReminders());
+    }
+  }
+
+  @override
   void dispose() {
+    _sync?.removeListener(_onSync);
+    WidgetsBinding.instance.removeObserver(this);
     _drawer.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_rescheduleReminders());
+  }
+
+  void _onSync() => unawaited(_rescheduleReminders());
+
+  Future<void> _rescheduleReminders() async {
+    if (_sync == null) return;
+    final platform = await createPlatformNotificationSink(
+      onTap: calendarReminders.openFromNotification,
+    );
+    if (platform != null) calendarReminders.attachSink(platform);
+    await calendarReminders.reschedule(_sync!.items.values);
+    final open = calendarReminders.takePendingOpen();
+    if (open != null && mounted) _openFromReminder(open);
+  }
+
+  void _openFromReminder(String id) {
+    final item = _sync?.items[id];
+    if (item == null) return;
+    if (isCalendarType(item.type)) {
+      _openCalendar(item);
+    } else if (TaskRecord.isTaskItem(item)) {
+      _openTaskFromInbox(item);
+    }
   }
 
   void select(ShellDestination dest) {
@@ -96,6 +147,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (_dest == ShellDestination.tasks && (_tasks.currentState?.handleBack() ?? false)) {
       return;
     }
+    if (_dest == ShellDestination.calendar && (_calendar.currentState?.handleBack() ?? false)) {
+      return;
+    }
     if (_dest != ShellDestination.inbox) {
       select(ShellDestination.inbox);
       return;
@@ -121,6 +175,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     select(ShellDestination.tasks);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _tasks.currentState?.openTask(item);
+    });
+  }
+
+  void _openCalendar(Item item) {
+    select(ShellDestination.calendar);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _calendar.currentState?.openItem(item);
     });
   }
 
@@ -270,9 +331,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
-        ShellDestination.inbox => InboxPage(key: _inbox, onOpenTask: _openTaskFromInbox),
+        ShellDestination.inbox => InboxPage(key: _inbox, onOpenTask: _openTaskFromInbox, onOpenCalendar: _openCalendar),
         ShellDestination.tasks => TasksPage(key: _tasks, onOpenSourcePage: _openSourcePage),
-        ShellDestination.calendar => const CalendarPage(),
+        ShellDestination.calendar => CalendarPage(key: _calendar),
         ShellDestination.settings => const SettingsPage(),
         ShellDestination.trash => const TrashPage(),
         ShellDestination.transfers => const TransfersPage(),

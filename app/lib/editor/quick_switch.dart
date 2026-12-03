@@ -10,7 +10,7 @@ import '../widgets/overlay_card.dart';
 import '../tasks/model.dart';
 import 'page_tree.dart';
 
-/// Ctrl+K quick switcher for pages and notes.
+/// Ctrl+K quick switcher for pages, notes, tasks and calendar items.
 Future<Item?> showQuickSwitchDialog({
   required BuildContext context,
   required Map<String, Item> items,
@@ -22,7 +22,12 @@ Future<Item?> showQuickSwitchDialog({
       if (item.lifecycle == Lifecycle.active && TaskRecord.isTaskItem(item)) item,
   ];
   tasks.sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
-  final entries = [...pages, ...tasks];
+  final calendar = [
+    for (final item in items.values)
+      if (item.lifecycle == Lifecycle.active && isCalendarType(item.type)) item,
+  ];
+  calendar.sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
+  final entries = [...pages, ...tasks, ...calendar];
   return showOverlayCard<Item>(
     context: context,
     builder: (context) => OverlayCard(

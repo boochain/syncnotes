@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import '../calendar/model.dart';
 import '../tasks/model.dart';
 import 'inbox.dart';
 import 'local_store.dart';
@@ -341,6 +342,22 @@ class SyncController extends ChangeNotifier {
       'text': title,
     };
     return enqueueRecord(type: 'task', parentId: parentId, payload: body);
+  }
+
+  Future<Item> createCalendar({
+    required String title,
+    required CalendarRole role,
+    Map<String, dynamic>? payload,
+  }) {
+    final entry = CalendarEntry(id: 'pending', title: title, role: role);
+    final body = {
+      ...entry.toPayload(),
+      ...?payload,
+      'title': title,
+      'text': title,
+      'role': calendarRoleWire(role),
+    };
+    return enqueueRecord(type: calendarItemType, payload: body);
   }
 
   Future<Item> createFolder({required String name, String? parentId}) {

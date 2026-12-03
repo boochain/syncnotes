@@ -18,9 +18,10 @@ import 'inbox_note_page.dart';
 /// Inbox host for messages, notes/pages and files/folders.
 /// Filters and search are in-page; they are not separate root destinations.
 class InboxPage extends StatefulWidget {
-  const InboxPage({super.key, this.onOpenTask});
+  const InboxPage({super.key, this.onOpenTask, this.onOpenCalendar});
 
   final void Function(Item task)? onOpenTask;
+  final void Function(Item item)? onOpenCalendar;
 
   @override
   State<InboxPage> createState() => InboxPageState();
@@ -82,6 +83,8 @@ class InboxPageState extends State<InboxPage> {
     if (picked == null || !mounted) return;
     if (TaskRecord.isTaskItem(picked)) {
       widget.onOpenTask?.call(picked);
+    } else if (isCalendarType(picked.type)) {
+      widget.onOpenCalendar?.call(picked);
     } else {
       openPage(picked);
     }
