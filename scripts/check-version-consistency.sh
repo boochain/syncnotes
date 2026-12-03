@@ -23,7 +23,7 @@ read_quoted() {
   printf '%s' "$value"
 }
 
-app_version="$(read_quoted app/lib/ui/settings_page.dart \
+app_version="$(read_quoted app/lib/version.dart \
   "s/^const[[:space:]]+appVersion[[:space:]]*=[[:space:]]*['\"]([^'\"]+)['\"];[[:space:]]*$/\\1/p" \
   "appVersion")"
 
