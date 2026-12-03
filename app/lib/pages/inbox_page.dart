@@ -1,32 +1,65 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../sync/controller.dart';
+import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../widgets/overlay_card.dart';
+import 'inbox_actions.dart';
+import 'inbox_canvas.dart';
+import 'inbox_note_page.dart';
 
 /// Inbox host for messages, notes/pages and files/folders.
-/// Filters are in-page; they are not separate root destinations.
+/// Filters and search are in-page; they are not separate root destinations.
 class InboxPage extends StatefulWidget {
   const InboxPage({super.key});
 
   @override
-  State<InboxPage> createState() => _InboxPageState();
+  State<InboxPage> createState() => InboxPageState();
 }
 
 enum InboxFilter { all, messages, notes, files }
 
-class _InboxPageState extends State<InboxPage> {
+enum InboxView { list, canvas }
+
+class InboxPageState extends State<InboxPage> {
   InboxFilter _filter = InboxFilter.all;
+  InboxView _view = InboxView.list;
   final _composer = TextEditingController();
+  final _search = TextEditingController();
+  String _query = '';
+  String? _folderId;
+  Item? _openItem;
   bool _sending = false;
+  final _noteKey = GlobalKey<InboxNotePageState>();
 
   @override
   void dispose() {
     _composer.dispose();
+    _search.dispose();
     super.dispose();
+  }
+
+  /// Returns true if this press was consumed (close editor or leave a folder).
+  bool handleBack() {
+    if (_openItem != null) {
+      final note = _noteKey.currentState;
+      if (note != null) {
+        note.close();
+      } else {
+        setState(() => _openItem = null);
+      }
+      return true;
+    }
+    if (_folderId != null) {
+      _leaveFolder();
+      return true;
+    }
+    return false;
   }
 
   InboxKind get _kind => switch (_filter) {
@@ -36,16 +69,117 @@ class _InboxPageState extends State<InboxPage> {
         InboxFilter.files => InboxKind.files,
       };
 
+  void _leaveFolder() {
+    final sync = AppScope.maybeOf(context);
+    final current = sync?.items[_folderId];
+    setState(() => _folderId = current?.parentId);
+  }
+
   Future<void> _send(SyncController sync) async {
     final text = _composer.text.trim();
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      await sync.enqueueRecord(text: text);
+      await sync.enqueueRecord(
+        text: text,
+        parentId: _folderId,
+        payload: {'unread': false, 'done': false, 'priority': 'default'},
+      );
       _composer.clear();
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _open(Item item) async {
+    if (item.isFolder) {
+      setState(() {
+        _folderId = item.id;
+        _query = '';
+        _search.clear();
+        _openItem = null;
+      });
+      return;
+    }
+    if (item.isMessage) {
+      Clipboard.setData(ClipboardData(text: item.bodyText));
+      if (item.markedUnread) {
+        AppScope.maybeOf(context)?.enqueueUpdate(item.id, payload: {'unread': false});
+      }
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(const SnackBar(content: Text('已复制到剪贴板')));
+      return;
+    }
+    if (item.isFile) {
+      await _showFileInfo(item);
+      return;
+    }
+    setState(() => _openItem = item);
+  }
+
+  Future<void> _showFileInfo(Item item) async {
+    final colors = AppColors.ofContext(context);
+    final size = formatFileSize(item.fileSize);
+    await showOverlayCard<void>(
+      context: context,
+      builder: (context) => OverlayCard(
+        child: Column(
+          key: const Key('fileInfoDialog'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text)),
+            const SizedBox(height: Space.s),
+            Text(
+              [
+                '类型：文件',
+                if (size.isNotEmpty) '大小：$size',
+                if (item.payload['mime'] != null) 'MIME：${item.payload['mime']}',
+                '文件字节的分片上传与断点下载将在后续里程碑接入。当前只同步元数据，并可在文件夹之间移动。',
+              ].join('\n'),
+              style: AppText.body.style.copyWith(color: colors.text2),
+            ),
+            const SizedBox(height: Space.m),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _createNote(SyncController sync) async {
+    final name = await promptText(
+      context: context,
+      title: '新建笔记',
+      label: '标题',
+      fieldKey: const Key('noteTitleField'),
+      submitKey: const Key('noteCreateSubmit'),
+    );
+    if (name == null || name.isEmpty || !mounted) return;
+    final item = await sync.createNote(title: name, parentId: _folderId);
+    if (mounted) setState(() => _openItem = item);
+  }
+
+  Future<void> _createFolder(SyncController sync) async {
+    final name = await promptText(
+      context: context,
+      title: '新建文件夹',
+      label: '名称',
+      fieldKey: const Key('folderNameField'),
+      submitKey: const Key('folderCreateSubmit'),
+    );
+    if (name == null || name.isEmpty) return;
+    await sync.createFolder(name: name, parentId: _folderId);
+  }
+
+  Future<void> _createFile(SyncController sync) async {
+    final meta = await promptFileMeta(context);
+    if (meta == null) return;
+    await sync.createFile(name: meta.name, size: meta.size, parentId: _folderId);
   }
 
   @override
@@ -53,6 +187,7 @@ class _InboxPageState extends State<InboxPage> {
     final colors = AppColors.ofContext(context);
     final insets = PageInsets.of(context, includeTop: true);
     final sync = AppScope.maybeOf(context);
+    final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     return Padding(
       padding: insets,
       child: Material(
@@ -62,68 +197,167 @@ class _InboxPageState extends State<InboxPage> {
         shadowColor: Colors.transparent,
         borderRadius: BorderRadius.circular(Radii.card),
         child: SizedBox.expand(
-        child: Padding(
-          padding: const EdgeInsets.all(Space.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('收件箱', style: AppText.headline.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.s),
-              if (sync != null)
-                _StatusLine(sync: sync)
-              else
-                Text(
-                  '消息、笔记与文件将在后续里程碑接入完整编辑器。此处先固定筛选结构。',
-                  style: AppText.body.style.copyWith(color: colors.text2),
-                ),
-              const SizedBox(height: Space.m),
-              Wrap(
-                spacing: Space.s,
-                runSpacing: Space.s,
-                children: [
-                  for (final filter in InboxFilter.values)
-                    ChoiceChip(
-                      key: Key('inboxFilter-${filter.name}'),
-                      label: Text(_label(filter)),
-                      selected: _filter == filter,
-                      onSelected: (_) => setState(() => _filter = filter),
-                    ),
-                ],
-              ),
-              const SizedBox(height: Space.m),
-              if (sync == null)
-                Text(_hint(_filter), style: AppText.caption.style.copyWith(color: colors.text3))
-              else
-                Expanded(child: _ItemList(items: sync.visible(kind: _kind), empty: _hint(_filter))),
-              if (sync != null && (_filter == InboxFilter.all || _filter == InboxFilter.messages)) ...[
-                const SizedBox(height: Space.m),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('inboxComposer'),
-                        controller: _composer,
-                        enabled: !_sending,
-                        decoration: const InputDecoration(
-                          hintText: '写一条消息并同步…',
-                        ),
-                        onSubmitted: (_) => _send(sync),
-                      ),
-                    ),
-                    const SizedBox(width: Space.s),
-                    FilledButton(
-                      key: const Key('inboxSend'),
-                      onPressed: _sending ? null : () => _send(sync),
-                      child: const Text('发送'),
-                    ),
-                  ],
-                ),
-              ],
-            ],
+          child: Padding(
+            padding: const EdgeInsets.all(Space.l),
+            child: _openItem != null && sync != null
+                ? InboxNotePage(
+                    key: _noteKey,
+                    sync: sync,
+                    item: sync.items[_openItem!.id] ?? _openItem!,
+                    onClose: () => setState(() => _openItem = null),
+                  )
+                : _inboxBody(context, colors, sync, wide),
           ),
         ),
-        ),
       ),
+    );
+  }
+
+  Widget _inboxBody(BuildContext context, AppColors colors, SyncController? sync, bool wide) {
+    final rows = sync == null
+        ? const <Item>[]
+        : sync.inboxItems(kind: _kind, folderId: _folderId, query: _query);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('收件箱', style: AppText.headline.style.copyWith(color: colors.text)),
+        const SizedBox(height: Space.s),
+        if (sync != null) _StatusLine(sync: sync) else
+          Text(
+            '消息、笔记与文件在同一收件箱里筛选，而不是拆成互不相通的根级页面。',
+            style: AppText.body.style.copyWith(color: colors.text2),
+          ),
+        if (sync != null) ...[
+          const SizedBox(height: Space.s),
+          _Breadcrumb(
+            sync: sync,
+            folderId: _folderId,
+            onRoot: () => setState(() => _folderId = null),
+            onOpen: (id) => setState(() => _folderId = id),
+          ),
+        ],
+        const SizedBox(height: Space.m),
+        Wrap(
+          spacing: Space.s,
+          runSpacing: Space.s,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final filter in InboxFilter.values)
+              ChoiceChip(
+                key: Key('inboxFilter-${filter.name}'),
+                label: Text(_label(filter)),
+                selected: _filter == filter,
+                onSelected: (_) => setState(() => _filter = filter),
+              ),
+            const SizedBox(width: Space.s),
+            ChoiceChip(
+              key: const Key('inboxViewList'),
+              label: const Text('列表'),
+              selected: _view == InboxView.list,
+              onSelected: (_) => setState(() => _view = InboxView.list),
+            ),
+            ChoiceChip(
+              key: const Key('inboxViewCanvas'),
+              label: const Text('画布'),
+              selected: _view == InboxView.canvas,
+              onSelected: (_) => setState(() => _view = InboxView.canvas),
+            ),
+            if (sync != null)
+              PopupMenuButton<String>(
+                key: const Key('inboxCreate'),
+                tooltip: '新建',
+                onSelected: (value) {
+                  switch (value) {
+                    case 'note':
+                      _createNote(sync);
+                    case 'folder':
+                      _createFolder(sync);
+                    case 'file':
+                      _createFile(sync);
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(key: Key('inboxCreateNote'), value: 'note', child: Text('新建笔记')),
+                  PopupMenuItem(key: Key('inboxCreateFolder'), value: 'folder', child: Text('新建文件夹')),
+                  PopupMenuItem(key: Key('inboxCreateFile'), value: 'file', child: Text('添加文件')),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add, size: 18, color: colors.accent),
+                      const SizedBox(width: Space.xs),
+                      Text('新建', style: AppText.bodyStrong.style.copyWith(color: colors.accent)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: Space.m),
+        TextField(
+          key: const Key('inboxSearch'),
+          controller: _search,
+          decoration: const InputDecoration(
+            hintText: '搜索标题、正文或文件名…',
+            prefixIcon: Icon(Icons.search),
+            isDense: true,
+          ),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+        const SizedBox(height: Space.m),
+        Expanded(
+          child: rows.isEmpty
+              ? Text(_hint(_filter), style: AppText.caption.style.copyWith(color: colors.text3))
+              : (_view == InboxView.canvas
+                  ? InboxCanvas(
+                      items: rows,
+                      sync: sync,
+                      wide: wide,
+                      onOpen: _open,
+                      onMore: (item) {
+                        if (sync == null) return;
+                        showItemActions(context: context, sync: sync, item: item, onOpen: _open);
+                      },
+                    )
+                  : _ItemList(
+                      items: rows,
+                      sync: sync,
+                      all: sync?.items ?? const {},
+                      searching: _query.trim().isNotEmpty,
+                      onOpen: _open,
+                      onMore: (item) {
+                        if (sync == null) return;
+                        showItemActions(context: context, sync: sync, item: item, onOpen: _open);
+                      },
+                    )),
+        ),
+        if (sync != null && (_filter == InboxFilter.all || _filter == InboxFilter.messages)) ...[
+          const SizedBox(height: Space.m),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('inboxComposer'),
+                  controller: _composer,
+                  enabled: !_sending,
+                  decoration: const InputDecoration(
+                    hintText: '写一条消息并同步…',
+                  ),
+                  onSubmitted: (_) => _send(sync),
+                ),
+              ),
+              const SizedBox(width: Space.s),
+              FilledButton(
+                key: const Key('inboxSend'),
+                onPressed: _sending ? null : () => _send(sync),
+                child: const Text('发送'),
+              ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
@@ -140,6 +374,40 @@ class _InboxPageState extends State<InboxPage> {
         InboxFilter.notes => 'Markdown 笔记与 Notion 式页面将显示在这里。',
         InboxFilter.files => '文件与文件夹将显示在这里。',
       };
+}
+
+class _Breadcrumb extends StatelessWidget {
+  const _Breadcrumb({required this.sync, required this.folderId, required this.onRoot, required this.onOpen});
+  final SyncController sync;
+  final String? folderId;
+  final VoidCallback onRoot;
+  final void Function(String id) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final crumbs = folderAncestors(folderId, sync.items);
+    return Wrap(
+      key: const Key('inboxBreadcrumb'),
+      spacing: Space.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton(
+          key: const Key('inboxCrumbRoot'),
+          onPressed: folderId == null ? null : onRoot,
+          child: const Text('全部'),
+        ),
+        for (final folder in crumbs) ...[
+          Text('/', style: AppText.caption.style.copyWith(color: colors.text3)),
+          TextButton(
+            key: Key('inboxCrumb-${folder.id}'),
+            onPressed: folder.id == folderId ? null : () => onOpen(folder.id),
+            child: Text(folder.displayTitle),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _StatusLine extends StatelessWidget {
@@ -167,36 +435,89 @@ class _StatusLine extends StatelessWidget {
 }
 
 class _ItemList extends StatelessWidget {
-  const _ItemList({required this.items, required this.empty});
+  const _ItemList({
+    required this.items,
+    required this.sync,
+    required this.all,
+    required this.searching,
+    required this.onOpen,
+    required this.onMore,
+  });
+
   final List<Item> items;
-  final String empty;
+  final SyncController? sync;
+  final Map<String, Item> all;
+  final bool searching;
+  final void Function(Item item) onOpen;
+  final void Function(Item item) onMore;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    if (items.isEmpty) {
-      return Text(empty, style: AppText.caption.style.copyWith(color: colors.text3));
-    }
     return ListView.separated(
+      key: const Key('inboxList'),
       itemCount: items.length,
       separatorBuilder: (context, index) => Divider(height: 1, color: colors.separator),
       itemBuilder: (context, i) {
         final item = items[i];
-        final suffix = [
+        final path = searching && item.parentId != null
+            ? folderAncestors(item.parentId, all).map((f) => f.displayTitle).join(' / ')
+            : null;
+        final bits = <String>[
+          typeLabel(item.type),
+          if (item.priority != ItemPriority.standard) priorityLabel(item.priority),
+          if (item.isFile && item.fileSize != null) formatFileSize(item.fileSize),
           if (item.pending) '待同步',
           if (item.conflict) '冲突副本',
-        ].join(' · ');
+          if (item.markedUnread) '未读',
+          if (path != null && path.isNotEmpty) path,
+        ];
+        final tint = priorityColor(item.priority, colors);
         return ListTile(
           key: Key('inboxItem-${item.id}'),
-          contentPadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.symmetric(horizontal: Space.xs),
+          minLeadingWidth: 72,
+          leading: SizedBox(
+            width: 72,
+            child: Row(
+            children: [
+              Container(width: 4, height: 32, color: tint),
+              const SizedBox(width: Space.s),
+              if (sync != null)
+                Checkbox(
+                  key: Key('inboxDone-${item.id}'),
+                  value: item.done,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (v) => sync!.enqueueUpdate(item.id, payload: {'done': v == true}),
+                )
+              else
+                Icon(typeIcon(item.type), color: colors.text2),
+            ],
+            ),
+          ),
           title: Text(
-            item.title.isEmpty ? '（无正文）' : item.title,
-            style: AppText.body.style.copyWith(color: colors.text),
+            item.displayTitle,
+            style: AppText.body.style.copyWith(
+              color: colors.text,
+              decoration: item.done ? TextDecoration.lineThrough : null,
+              fontWeight: item.markedUnread ? FontWeight.w600 : FontWeight.w400,
+            ),
           ),
-          subtitle: Text(
-            '${item.type}${suffix.isEmpty ? '' : ' · $suffix'}',
-            style: AppText.caption.style.copyWith(color: colors.text3),
+          subtitle: Text(bits.join(' · '), style: AppText.caption.style.copyWith(color: colors.text3)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (item.isFolder) Icon(Icons.chevron_right, color: colors.text3),
+              IconButton(
+                key: Key('inboxMore-${item.id}'),
+                tooltip: '更多',
+                icon: const Icon(Icons.more_vert),
+                onPressed: () => onMore(item),
+              ),
+            ],
           ),
+          onTap: () => onOpen(item),
+          onLongPress: () => onMore(item),
         );
       },
     );

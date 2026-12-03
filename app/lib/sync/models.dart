@@ -40,11 +40,13 @@ class Item {
   final bool conflict;
 
   String get title {
-    final t = payload['text'] ?? payload['title'] ?? '';
+    final t = payload['title'] ?? payload['name'] ?? payload['filename'] ?? payload['text'] ?? '';
     return t.toString();
   }
 
   Item copyWith({
+    String? parentId,
+    bool clearParent = false,
     int? revision,
     Lifecycle? lifecycle,
     Map<String, dynamic>? payload,
@@ -56,7 +58,7 @@ class Item {
       Item(
         id: id,
         type: type,
-        parentId: parentId,
+        parentId: clearParent ? null : (parentId ?? this.parentId),
         revision: revision ?? this.revision,
         lifecycle: lifecycle ?? this.lifecycle,
         payload: payload ?? this.payload,
@@ -132,7 +134,7 @@ class Change {
   Map<String, dynamic> toJson() => {
         'id': id,
         'type': type,
-        if (parentId != null) 'parent_id': parentId,
+        'parent_id': parentId,
         'base_revision': baseRevision,
         'client_mutation_id': clientMutationId,
         if (clientTime != null) 'client_time': clientTime,

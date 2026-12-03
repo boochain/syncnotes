@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'inbox.dart';
 import 'local_store.dart';
 import 'models.dart';
 import 'session.dart';
@@ -53,6 +54,7 @@ class SyncController extends ChangeNotifier {
   StreamSubscription? _wsSub;
   Timer? _poll;
   bool _flushing = false;
+  bool _flushAgain = false;
   bool _closed = false;
 
   bool get signedIn => session != null && session!.refreshToken.isNotEmpty;
@@ -213,13 +215,17 @@ class SyncController extends ChangeNotifier {
     await _tearDown(clearLocal: false);
   }
 
-  /// Enqueue a minimal record (default type: message) and try to flush.
+  /// Enqueue a new record and try to flush.
   Future<Item> enqueueRecord({
-    required String text,
+    String? text,
     String type = 'message',
     String? parentId,
+    Map<String, dynamic>? payload,
+    bool flush = true,
   }) async {
     if (session == null) throw StateError('未登录');
+    final body = <String, dynamic>{...?payload};
+    if (text != null) body['text'] = text;
     final change = Change(
       id: _uuid.v4(),
       type: type,
@@ -227,7 +233,7 @@ class SyncController extends ChangeNotifier {
       baseRevision: 0,
       clientMutationId: _uuid.v4(),
       clientTime: DateTime.now().millisecondsSinceEpoch,
-      payload: {'text': text},
+      payload: body,
     );
     final item = Item(
       id: change.id,
@@ -244,26 +250,44 @@ class SyncController extends ChangeNotifier {
     outbox.add(change);
     await _persist();
     notifyListeners();
-    unawaited(syncNow());
+    if (flush) unawaited(syncNow());
     return item;
   }
 
   /// Update an existing item; [baseRevision] is the local revision.
-  Future<Item> enqueueUpdate(String id, {required Map<String, dynamic> payload}) async {
+  Future<Item> enqueueUpdate(
+    String id, {
+    Map<String, dynamic>? payload,
+    bool mergePayload = true,
+    String? parentId,
+    bool clearParent = false,
+    Lifecycle? lifecycle,
+    bool flush = true,
+  }) async {
     final existing = items[id];
     if (existing == null) throw StateError('找不到记录 $id');
+    final nextPayload = payload == null
+        ? existing.payload
+        : mergePayload
+            ? <String, dynamic>{...existing.payload, ...payload}
+            : payload;
+    final nextParent = clearParent ? null : (parentId ?? existing.parentId);
+    final nextLife = lifecycle ?? existing.lifecycle;
     final change = Change(
       id: id,
       type: existing.type,
-      parentId: existing.parentId,
+      parentId: nextParent,
       baseRevision: existing.revision,
       clientMutationId: _uuid.v4(),
       clientTime: DateTime.now().millisecondsSinceEpoch,
-      lifecycle: existing.lifecycle,
-      payload: payload,
+      lifecycle: nextLife,
+      payload: nextPayload,
     );
     items[id] = existing.copyWith(
-      payload: payload,
+      parentId: nextParent,
+      clearParent: clearParent,
+      lifecycle: nextLife,
+      payload: nextPayload,
       pending: true,
       lastMutationId: change.clientMutationId,
       updatedAt: change.clientTime,
@@ -271,12 +295,111 @@ class SyncController extends ChangeNotifier {
     outbox.add(change);
     await _persist();
     notifyListeners();
-    unawaited(syncNow());
+    if (flush) unawaited(syncNow());
     return items[id]!;
   }
 
+  Future<Item> createNote({
+    String title = '',
+    String body = '',
+    String type = 'note',
+    String? parentId,
+    ItemPriority priority = ItemPriority.standard,
+  }) {
+    return enqueueRecord(
+      type: type,
+      parentId: parentId,
+      payload: {
+        'title': title,
+        'body': body,
+        'text': title.isNotEmpty ? title : body,
+        'priority': priorityWire(priority),
+        'done': false,
+        'unread': false,
+      },
+    );
+  }
+
+  Future<Item> createFolder({required String name, String? parentId}) {
+    return enqueueRecord(
+      type: 'folder',
+      parentId: parentId,
+      payload: {
+        'title': name,
+        'name': name,
+        'priority': 'default',
+        'done': false,
+      },
+    );
+  }
+
+  Future<Item> createFile({
+    required String name,
+    int? size,
+    String? mime,
+    String? parentId,
+  }) {
+    return enqueueRecord(
+      type: 'file',
+      parentId: parentId,
+      payload: {
+        'title': name,
+        'filename': name,
+        'name': name,
+        'size': ?size,
+        'mime': ?mime,
+        'priority': 'default',
+        'done': false,
+        'local_only_bytes': true,
+      },
+    );
+  }
+
+  Future<void> moveTo(String id, String? folderId) async {
+    if (wouldCycle(id: id, newParent: folderId, all: items)) {
+      throw StateError('不能把文件夹移进自己的子文件夹');
+    }
+    await enqueueUpdate(
+      id,
+      parentId: folderId,
+      clearParent: folderId == null || folderId.isEmpty,
+    );
+  }
+
+  Future<void> trashItem(String id) async {
+    final ids = [id, ...descendantIds(id, items)];
+    for (var i = 0; i < ids.length; i++) {
+      await enqueueUpdate(ids[i], lifecycle: Lifecycle.trashed, flush: i == ids.length - 1);
+    }
+  }
+
+  List<Item> inboxItems({
+    InboxKind kind = InboxKind.all,
+    String? folderId,
+    String query = '',
+  }) {
+    return selectInboxItems(
+      items: items,
+      kindMatches: kind.matches,
+      folderId: folderId,
+      query: query,
+    );
+  }
+
+  List<Item> folders({String? excludeId}) {
+    return items.values
+        .where((i) => i.isFolder && i.lifecycle == Lifecycle.active && i.id != excludeId)
+        .where((i) => excludeId == null || !wouldCycle(id: excludeId, newParent: i.id, all: items))
+        .toList()
+      ..sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
+  }
+
   Future<void> syncNow() async {
-    if (session == null || api == null || _flushing) return;
+    if (session == null || api == null) return;
+    if (_flushing) {
+      _flushAgain = true;
+      return;
+    }
     _flushing = true;
     status = SyncStatus.syncing;
     notifyListeners();
@@ -308,6 +431,10 @@ class SyncController extends ChangeNotifier {
     } finally {
       _flushing = false;
       notifyListeners();
+      if (_flushAgain && !_closed) {
+        _flushAgain = false;
+        unawaited(syncNow());
+      }
     }
   }
 
@@ -629,9 +756,9 @@ enum InboxKind { all, messages, notes, files }
 
 extension InboxKindMatch on InboxKind {
   bool matches(String type) => switch (this) {
-        InboxKind.all => true,
+        InboxKind.all => !isCalendarType(type),
         InboxKind.messages => type == 'message',
-        InboxKind.notes => type == 'note' || type == 'page' || type == 'block',
-        InboxKind.files => type == 'file' || type == 'folder',
+        InboxKind.notes => isNoteType(type),
+        InboxKind.files => isFileType(type),
       };
 }

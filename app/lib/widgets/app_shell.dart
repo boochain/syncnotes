@@ -15,7 +15,7 @@ import 'destination.dart';
 import 'sidebar.dart';
 
 /// Navigation host for inbox (notes / messages / files), tasks and calendar,
-/// plus settings, trash and transfers. Feature pages are placeholders in M0.
+/// plus settings, trash and transfers. The inbox is wired in M2; other feature pages remain placeholders.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -30,6 +30,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   bool _sidebarMoving = false;
   late final AnimationController _drawer;
   final BackExitController _exit = BackExitController();
+  final GlobalKey<InboxPageState> _inbox = GlobalKey<InboxPageState>();
 
   ShellDestination get destination => _dest;
   bool get sidebarCollapsed => _collapsed;
@@ -81,6 +82,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (didPop) return;
     if (!_wide && _drawer.value > 0) {
       _drawer.reverse();
+      return;
+    }
+    if (_dest == ShellDestination.inbox && (_inbox.currentState?.handleBack() ?? false)) {
       return;
     }
     if (_dest != ShellDestination.inbox) {
@@ -217,7 +221,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
-        ShellDestination.inbox => const InboxPage(),
+        ShellDestination.inbox => InboxPage(key: _inbox),
         ShellDestination.tasks => const TasksPage(),
         ShellDestination.calendar => const CalendarPage(),
         ShellDestination.settings => const SettingsPage(),
