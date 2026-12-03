@@ -282,6 +282,47 @@ void main() {
     expect(c2.items[page.id]!.type, 'page');
   }, timeout: const Timeout(Duration(seconds: 90)));
 
+
+  test('tasks, subtasks and linked to-do blocks sync through the queue', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final user = uniqueUser();
+    final c = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'TestA');
+    addTearDown(c.dispose);
+    await c.register(server: baseUrl, username: user, password: 'password1');
+
+    final task = await c.createTask(title: '发布 0.9');
+    final child = await c.createTask(title: '写文档', parentId: task.id);
+    await _waitSynced(c);
+    expect(c.items[task.id]!.type, 'task');
+    expect(c.items[child.id]!.parentId, task.id);
+    expect(c.inboxItems().any((i) => i.id == task.id), isTrue);
+
+    await c.enqueueUpdate(child.id, payload: {
+      ...c.items[child.id]!.payload,
+      'status': 'done',
+      'done': true,
+      'completed': true,
+      'completed_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    await _waitSynced(c);
+
+    const blockId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    await c.enqueueRecord(
+      id: blockId,
+      type: 'block',
+      payload: {'block_type': 'todo', 'text': '发布 0.9', 'checked': false, 'task_id': task.id, 'order': 1000},
+    );
+    await _waitSynced(c);
+
+    final c2 = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'TestB');
+    addTearDown(c2.dispose);
+    await c2.login(server: baseUrl, username: user, password: 'password1');
+    await _waitSynced(c2);
+    expect(c2.items[task.id]!.payload['title'], '发布 0.9');
+    expect(c2.items[child.id]!.payload['status'], 'done');
+    expect(c2.items[blockId]!.payload['task_id'], task.id);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   testWidgets('login shell can register and sync a message end-to-end', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
