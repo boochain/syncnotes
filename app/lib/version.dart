@@ -1,2 +1,2 @@
 /// Product version name. Must match the versionName in pubspec.yaml (before `+`).
-const appVersion = '0.8.5';
+const appVersion = '0.9.0';

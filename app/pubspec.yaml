@@ -1,9 +1,10 @@
 name: syncnotes
 description: "SyncNotes - 多设备实时同步笔记/消息"
 publish_to: "none"
-# Keep 0.8.5+32 on this foundation branch so version-consistency CI stays green.
-# Bump to 0.9.x together with the server (and any remaining web fields) at release.
-version: 0.8.5+32
+# Product version on this rewrite branch. Build number 33 follows 0.8.5+32 so
+# Android upgrades over the official cert remain possible. Do not tag or publish
+# until the formal 0.9 release.
+version: 0.9.0+33
 
 environment:
   sdk: ^3.12.2
