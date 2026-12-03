@@ -47,7 +47,7 @@ Color priorityColor(ItemPriority p, AppColors colors) => switch (p) {
 
 bool isCalendarType(String type) => type == 'calendar' || type == 'event';
 
-bool isNoteType(String type) => type == 'note' || type == 'page' || type == 'block';
+bool isNoteType(String type) => type == 'note' || type == 'page';
 
 bool isFileType(String type) => type == 'file' || type == 'folder';
 
@@ -194,6 +194,7 @@ List<Item> selectInboxItems({
   final searching = query.trim().isNotEmpty;
   final list = items.values.where((item) {
     if (item.lifecycle != Lifecycle.active) return false;
+    if (item.type == 'block') return false;
     if (isCalendarType(item.type)) return false;
     if (!kindMatches(item.type)) return false;
     if (searching) return matchesQuery(item, query);

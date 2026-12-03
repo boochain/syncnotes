@@ -220,6 +220,7 @@ class SyncController extends ChangeNotifier {
     String? text,
     String type = 'message',
     String? parentId,
+    String? id,
     Map<String, dynamic>? payload,
     bool flush = true,
   }) async {
@@ -227,7 +228,7 @@ class SyncController extends ChangeNotifier {
     final body = <String, dynamic>{...?payload};
     if (text != null) body['text'] = text;
     final change = Change(
-      id: _uuid.v4(),
+      id: id ?? _uuid.v4(),
       type: type,
       parentId: parentId,
       baseRevision: 0,
@@ -302,7 +303,7 @@ class SyncController extends ChangeNotifier {
   Future<Item> createNote({
     String title = '',
     String body = '',
-    String type = 'note',
+    String type = 'page',
     String? parentId,
     ItemPriority priority = ItemPriority.standard,
   }) {
