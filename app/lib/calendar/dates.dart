@@ -1,0 +1,129 @@
+/// Date helpers for the independent SyncNotes calendar.
+///
+/// All-day dates are Gregorian YYYY-MM-DD strings and must not be converted
+/// through a timezone-aware timestamp. Weeks start on Monday (ISO-8601).
+library;
+
+DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+DateTime today([DateTime Function()? now]) => dateOnly((now ?? DateTime.now)());
+
+String formatIsoDate(DateTime d) {
+  final y = d.year.toString().padLeft(4, '0');
+  final m = d.month.toString().padLeft(2, '0');
+  final day = d.day.toString().padLeft(2, '0');
+  return '$y-$m-$day';
+}
+
+/// Parses a Gregorian YYYY-MM-DD date. Returns null if the value is missing or invalid.
+DateTime? parseIsoDate(String? raw) {
+  if (raw == null) return null;
+  final s = raw.trim();
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(s);
+  if (m == null) return null;
+  final year = int.parse(m.group(1)!);
+  final month = int.parse(m.group(2)!);
+  final day = int.parse(m.group(3)!);
+  if (month < 1 || month > 12) return null;
+  final last = DateTime(year, month + 1, 0).day;
+  if (day < 1 || day > last) return null;
+  return DateTime(year, month, day);
+}
+
+/// Parses a 24-hour HH:MM time. Returns (hour, minute) or null.
+(int, int)? parseHm(String? raw) {
+  if (raw == null) return null;
+  final s = raw.trim();
+  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(s);
+  if (m == null) return null;
+  final h = int.parse(m.group(1)!);
+  final min = int.parse(m.group(2)!);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return (h, min);
+}
+
+String formatHm(int hour, int minute) {
+  return '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+}
+
+/// Monday of the week that contains [d].
+DateTime startOfWeek(DateTime d) {
+  final day = dateOnly(d);
+  return day.subtract(Duration(days: (day.weekday + 6) % 7));
+}
+
+DateTime endOfWeek(DateTime d) => startOfWeek(d).add(const Duration(days: 6));
+
+DateTime startOfMonth(DateTime d) => DateTime(d.year, d.month, 1);
+
+DateTime endOfMonth(DateTime d) => DateTime(d.year, d.month + 1, 0);
+
+/// Six Monday-aligned weeks that fill a month grid (42 days).
+List<DateTime> monthGrid(DateTime month) {
+  final start = startOfWeek(startOfMonth(month));
+  return List.generate(42, (i) => start.add(Duration(days: i)));
+}
+
+int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
+
+/// Adds calendar months, clamping to the last day of the destination month.
+/// January 31 plus one month is February 28 or 29.
+DateTime addCalendarMonths(DateTime d, int months) {
+  final rawMonth = d.month + months;
+  var year = d.year + ((rawMonth - 1) / 12).floor();
+  var month = ((rawMonth - 1) % 12) + 1;
+  if (month <= 0) {
+    month += 12;
+    year -= 1;
+  }
+  final last = daysInMonth(year, month);
+  final day = d.day < last ? d.day : last;
+  return DateTime(year, month, day);
+}
+
+DateTime addCalendarYears(DateTime d, int years) => addCalendarMonths(d, years * 12);
+
+DateTime addInterval(DateTime d, int interval, IntervalUnit unit) {
+  final n = interval <= 0 ? 1 : interval;
+  return switch (unit) {
+    IntervalUnit.day => d.add(Duration(days: n)),
+    IntervalUnit.week => d.add(Duration(days: 7 * n)),
+    IntervalUnit.month => addCalendarMonths(d, n),
+    IntervalUnit.year => addCalendarYears(d, n),
+  };
+}
+
+enum IntervalUnit { day, week, month, year }
+
+IntervalUnit? parseIntervalUnit(String? raw) {
+  return switch (raw?.trim().toLowerCase()) {
+    'day' || 'days' || 'd' => IntervalUnit.day,
+    'week' || 'weeks' || 'w' => IntervalUnit.week,
+    'month' || 'months' || 'm' => IntervalUnit.month,
+    'year' || 'years' || 'y' => IntervalUnit.year,
+    _ => null,
+  };
+}
+
+String intervalUnitWire(IntervalUnit unit) => switch (unit) {
+      IntervalUnit.day => 'day',
+      IntervalUnit.week => 'week',
+      IntervalUnit.month => 'month',
+      IntervalUnit.year => 'year',
+    };
+
+int daysBetween(DateTime a, DateTime b) => dateOnly(b).difference(dateOnly(a)).inDays;
+
+bool sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+bool dateInRange(DateTime day, DateTime start, DateTime end) {
+  final d = dateOnly(day);
+  return !d.isBefore(dateOnly(start)) && !d.isAfter(dateOnly(end));
+}
+
+const weekDayLabels = ['一', '二', '三', '四', '五', '六', '日'];
+
+String monthTitle(DateTime d) => '${d.year}年${d.month}月';
+
+String yearTitle(DateTime d) => '${d.year}年';
