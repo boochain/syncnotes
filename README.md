@@ -2,7 +2,7 @@
 
 一个可自部署的多设备实时同步笔记、便签、消息与文件工具：在任意一台设备上发消息、写笔记、整理便签或传文件，其他设备**立即**同步。
 
-> **v0.9 正在从零重写**（分支 `rewrite/v0.9-foundation`，尚未合并到 `main`）：客户端与服务端都会重做，不兼容 v0.8 的协议与数据。方案见 [`docs/v0.9-rebuild.md`](docs/v0.9-rebuild.md)、[`docs/v0.9-design-system.md`](docs/v0.9-design-system.md)、[`docs/v0.9-protocol.md`](docs/v0.9-protocol.md)。本分支产品版本字符串已对齐为 **0.9.0+33**，但**尚未**打 `v0.9.0` 标签，也尚未发布 GitHub Release。上一份已发布版本仍是 v0.8.5（标签 `v0.8.5`，`origin/main` 在 `b338a53`）。
+> **v0.9 正在从零重写**（分支 `rewrite/v0.9-foundation`，尚未合并到 `main`）：客户端与服务端都会重做，不兼容 v0.8 的协议与数据。方案见 [`docs/v0.9-rebuild.md`](docs/v0.9-rebuild.md)、[`docs/v0.9-design-system.md`](docs/v0.9-design-system.md)、[`docs/v0.9-protocol.md`](docs/v0.9-protocol.md)。**其他助手接手请先读 [`docs/v0.9-agent-handoff.md`](docs/v0.9-agent-handoff.md)**（已落地功能、未做完的原计划、发行约束都在里面）。本分支产品版本字符串已对齐为 **0.9.0+33**，但**尚未**打 `v0.9.0` 标签，也尚未发布 GitHub Release。上一份已发布版本仍是 v0.8.5（标签 `v0.8.5`，`origin/main` 在 `b338a53`）。
 
 > **已发布版本**：[v0.8.5](https://github.com/boochain/syncnotes/releases/latest) · [更新日志](docs/release-notes/v0.8.5.md) · 本分支网页版部署见 [`docs/v0.9-flutter-web.md`](docs/v0.9-flutter-web.md) · 四端审计见 [`docs/qa/v0.9-four-client-audit.md`](docs/qa/v0.9-four-client-audit.md) · [服务端管理脚本](docs/server-script.md) · [密码找回与数据救援](docs/password-recovery.md)
 
