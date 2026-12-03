@@ -90,3 +90,33 @@ class _PluginSink implements NotificationSink {
     );
   }
 }
+
+
+/// Immediate local notification for new inbox content (foreground service / live sync).
+Future<void> showIncomingNotification({
+  required String title,
+  required String body,
+  String? payload,
+}) async {
+  var plugin = _plugin;
+  if (plugin == null) {
+    await createPlatformNotificationSink();
+    plugin = _plugin;
+  }
+  if (plugin == null) return;
+  const details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'syncnotes.incoming',
+      '新内容',
+      channelDescription: '同步到本机的新消息、笔记或文件',
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      playSound: false,
+    ),
+    iOS: DarwinNotificationDetails(),
+    macOS: DarwinNotificationDetails(),
+    linux: LinuxNotificationDetails(),
+  );
+  final id = DateTime.now().millisecondsSinceEpoch.remainder(0x7fffffff);
+  await plugin.show(id: id, title: title, body: body, notificationDetails: details, payload: payload);
+}

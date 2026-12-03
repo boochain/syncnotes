@@ -39,6 +39,46 @@ class AppSettings {
 
   Future<void> setGlobalRead(bool value) => prefs.setBool(globalReadKey, value);
 
+
+  static const closeToTrayKey = 'close_to_tray';
+  static const startMinimizedKey = 'start_minimized';
+  static const autoStartKey = 'auto_start';
+  static const windowExpandedKey = 'window_expanded';
+
+  /// 桌面：点关闭按钮时隐藏到托盘（默认开）还是直接退出。
+  bool get closeToTray => prefs.getBool(closeToTrayKey) ?? true;
+
+  Future<void> setCloseToTray(bool value) => prefs.setBool(closeToTrayKey, value);
+
+  /// 桌面：登录后启动只留托盘图标。没有托盘时启动必须显示窗口。
+  bool get startMinimized => prefs.getBool(startMinimizedKey) ?? false;
+
+  Future<void> setStartMinimized(bool value) => prefs.setBool(startMinimizedKey, value);
+
+  /// 桌面：开机 / 登录自启。自启命令不加 --hidden，由 [startMinimized] 决定是否藏进托盘。
+  bool get autoStart => prefs.getBool(autoStartKey) ?? false;
+
+  Future<void> setAutoStart(bool value) => prefs.setBool(autoStartKey, value);
+
+  /// 桌面窗口用侧边栏布局。默认开；收起为小窗后记住。
+  bool get windowExpanded => prefs.getBool(windowExpandedKey) ?? true;
+
+  Future<void> setWindowExpanded(bool value) => prefs.setBool(windowExpandedKey, value);
+
+  /// 桌面：记住窗口位置和大小（[mode] = compact / expanded），单位是逻辑像素。
+  Rect? windowBounds(String mode) {
+    final v = prefs.getStringList('window_$mode');
+    if (v == null || v.length != 4) return null;
+    final n = v.map(double.tryParse).toList();
+    if (n.any((e) => e == null)) return null;
+    return Rect.fromLTWH(n[0]!, n[1]!, n[2]!, n[3]!);
+  }
+
+  Future<void> setWindowBounds(String mode, Rect r) => prefs.setStringList(
+        'window_$mode',
+        [r.left, r.top, r.width, r.height].map((e) => e.toStringAsFixed(0)).toList(),
+      );
+
   String _readKey(String userId) => 'settings.device_read.$userId';
   String _unreadKey(String userId) => 'settings.device_unread.$userId';
 

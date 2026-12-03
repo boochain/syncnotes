@@ -23,6 +23,12 @@ dependencies:
   timezone: ^0.11.2
   archive: ^4.7.1
   file_selector: ^1.1.0
+  window_manager: ^0.5.2
+  tray_manager: ^0.5.3
+  desktop_drop: ^0.8.0
+  share_plus: ^13.3.1
+  flutter_foreground_task: ^11.0.3
+  cross_file: ^0.3.5+5
 
 dev_dependencies:
   flutter_test:
@@ -40,3 +46,6 @@ flutter:
           weight: 500
         - asset: assets/fonts/NotoSansSC-SemiBold.ttf
           weight: 600
+  assets:
+    - assets/tray_icon.png
+    - assets/tray_icon.ico

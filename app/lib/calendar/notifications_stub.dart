@@ -6,3 +6,11 @@ Future<NotificationSink?> createPlatformNotificationSink({
   void Function(String itemId)? onTap,
 }) async =>
     null;
+
+
+/// No-op on web.
+Future<void> showIncomingNotification({
+  required String title,
+  required String body,
+  String? payload,
+}) async {}
