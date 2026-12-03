@@ -242,6 +242,46 @@ void main() {
     expect(c.inboxItems().map((i) => i.type).toSet(), {'future_widget'});
   }, timeout: const Timeout(Duration(seconds: 90)));
 
+
+  test('page and block items sync through the queue and stay out of the inbox list', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final user = uniqueUser();
+    final c = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'TestA');
+    addTearDown(c.dispose);
+    await c.register(server: baseUrl, username: user, password: 'password1');
+
+    final page = await c.createNote(title: '实验页');
+    expect(page.type, 'page');
+    const blockId = '11111111-2222-3333-4444-555555555555';
+    await c.enqueueRecord(
+      id: blockId,
+      type: 'block',
+      parentId: page.id,
+      payload: {
+        'block_type': 'paragraph',
+        'text': '你好块',
+        'order': 1000,
+        'spans': [
+          {'start': 0, 'end': 2, 'marks': ['bold']},
+        ],
+      },
+    );
+    await _waitSynced(c);
+    expect(c.items[blockId]!.parentId, page.id);
+    expect(c.items[blockId]!.payload['text'], '你好块');
+    expect(c.inboxItems().any((i) => i.type == 'block'), isFalse);
+
+    final c2 = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'TestB');
+    addTearDown(c2.dispose);
+    await c2.login(server: baseUrl, username: user, password: 'password1');
+    await _waitSynced(c2);
+    final pulled = c2.items[blockId];
+    expect(pulled, isNotNull);
+    expect(pulled!.payload['text'], '你好块');
+    expect(pulled.payload['spans'], isNotEmpty);
+    expect(c2.items[page.id]!.type, 'page');
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   testWidgets('login shell can register and sync a message end-to-end', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

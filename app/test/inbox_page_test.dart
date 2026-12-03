@@ -37,7 +37,7 @@ void main() {
     expect(find.byKey(const Key('inboxViewCanvas')), findsOneWidget);
   });
 
-  testWidgets('signed-in inbox can filter, search, and open a simple note', (tester) async {
+  testWidgets('signed-in inbox can filter, search, and open a note in the block editor', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -97,29 +97,41 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('旅行计划'), findsOneWidget);
-    expect(find.text('你好世界'), findsOneWidget);
-    expect(find.text('资料库'), findsOneWidget);
+    final inbox = find.byKey(const Key('pageInbox'));
+    Finder inInbox(String text) => find.descendant(of: inbox, matching: find.text(text));
+    expect(inInbox('旅行计划'), findsOneWidget);
+    expect(inInbox('你好世界'), findsOneWidget);
+    expect(inInbox('资料库'), findsOneWidget);
     // File lives inside the folder, not at the root.
-    expect(find.text('门票.pdf'), findsNothing);
+    expect(inInbox('门票.pdf'), findsNothing);
+    // The same page also appears in the sidebar tree.
+    expect(find.byKey(const Key('pageTree-n1')), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('inboxSearch')), '门票');
     await tester.pumpAndSettle();
-    expect(find.text('门票.pdf'), findsOneWidget);
-    expect(find.text('旅行计划'), findsNothing);
+    expect(inInbox('门票.pdf'), findsOneWidget);
+    expect(inInbox('旅行计划'), findsNothing);
 
     await tester.enterText(find.byKey(const Key('inboxSearch')), '');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('inboxFilter-notes')));
     await tester.pumpAndSettle();
-    expect(find.text('旅行计划'), findsOneWidget);
-    expect(find.text('你好世界'), findsNothing);
+    expect(inInbox('旅行计划'), findsOneWidget);
+    expect(inInbox('你好世界'), findsNothing);
 
-    await tester.tap(find.text('旅行计划'));
+    await tester.tap(inInbox('旅行计划'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pageNoteEditor')), findsOneWidget);
     expect(find.byKey(const Key('noteBody')), findsOneWidget);
-    expect(find.textContaining('完整块编辑器将在后续里程碑提供'), findsOneWidget);
+    expect(find.textContaining('先订车票'), findsOneWidget);
+    expect(find.textContaining('完整块编辑器将在后续里程碑提供'), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('noteBody')), '/h1');
+    await tester.pump();
+    expect(find.byKey(const Key('slashMenu')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('slashItem-heading1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slashMenu')), findsNothing);
 
     await tester.tap(find.byKey(const Key('noteBack')));
     await tester.pumpAndSettle();
