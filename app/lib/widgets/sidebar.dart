@@ -25,6 +25,7 @@ class AppSidebar extends StatelessWidget {
     this.onOpenPage,
     this.onTogglePageExpand,
     this.onQuickSwitch,
+    this.overdueCount = 0,
   });
 
   final ShellDestination selected;
@@ -39,6 +40,7 @@ class AppSidebar extends StatelessWidget {
   final ValueChanged<Item>? onOpenPage;
   final ValueChanged<String>? onTogglePageExpand;
   final VoidCallback? onQuickSwitch;
+  final int overdueCount;
 
   static const _primary = [
     ShellDestination.inbox,
@@ -187,12 +189,29 @@ class AppSidebar extends StatelessWidget {
                           .copyWith(color: colors.text),
                     ),
                   ),
-                ],
+                  if (dest == ShellDestination.tasks && overdueCount > 0)
+                    _badge(colors, overdueCount),
+                ] else if (dest == ShellDestination.tasks && overdueCount > 0)
+                  _badge(colors, overdueCount),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _badge(AppColors colors, int count) {
+    final label = count > 99 ? '99+' : '$count';
+    return Container(
+      key: const Key('tasksOverdueBadge'),
+      margin: const EdgeInsets.only(right: Space.s),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.danger,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(label, style: AppText.caption.style.copyWith(color: Colors.white, fontSize: 10)),
     );
   }
 

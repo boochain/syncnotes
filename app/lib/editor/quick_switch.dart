@@ -7,6 +7,7 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
+import '../tasks/model.dart';
 import 'page_tree.dart';
 
 /// Ctrl+K quick switcher for pages and notes.
@@ -16,13 +17,19 @@ Future<Item?> showQuickSwitchDialog({
   String? currentId,
 }) {
   final pages = searchablePages(items);
+  final tasks = [
+    for (final item in items.values)
+      if (item.lifecycle == Lifecycle.active && TaskRecord.isTaskItem(item)) item,
+  ];
+  tasks.sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
+  final entries = [...pages, ...tasks];
   return showOverlayCard<Item>(
     context: context,
     builder: (context) => OverlayCard(
       width: 480,
       maxWidth: 520,
       padding: EdgeInsets.zero,
-      child: _QuickSwitchBody(pages: pages, currentId: currentId),
+      child: _QuickSwitchBody(pages: entries, currentId: currentId),
     ),
   );
 }
@@ -91,7 +98,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                 autofocus: true,
                 style: AppText.body.style.copyWith(color: colors.text),
                 decoration: InputDecoration(
-                  hintText: '跳转到页面…',
+                  hintText: '跳转到页面或任务…',
                   hintStyle: AppText.body.style.copyWith(color: colors.text3),
                   border: InputBorder.none,
                   isDense: true,
@@ -126,7 +133,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                                 child: Row(
                                   children: [
                                     Text(
-                                      (item.payload['icon'] as String?) ?? '📄',
+                                      (item.payload['icon'] as String?) ?? (item.type == 'task' ? '✅' : '📄'),
                                       style: AppText.body.style,
                                     ),
                                     const SizedBox(width: Space.s),

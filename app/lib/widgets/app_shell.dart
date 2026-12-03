@@ -8,6 +8,7 @@ import '../pages/calendar_page.dart';
 import '../pages/inbox_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/tasks_page.dart';
+import '../tasks/actions.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
 import '../theme/colors.dart';
@@ -34,6 +35,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   late final AnimationController _drawer;
   final BackExitController _exit = BackExitController();
   final GlobalKey<InboxPageState> _inbox = GlobalKey<InboxPageState>();
+  final GlobalKey<TasksPageState> _tasks = GlobalKey<TasksPageState>();
   final Set<String> _expandedPages = {};
 
   ShellDestination get destination => _dest;
@@ -91,6 +93,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (_dest == ShellDestination.inbox && (_inbox.currentState?.handleBack() ?? false)) {
       return;
     }
+    if (_dest == ShellDestination.tasks && (_tasks.currentState?.handleBack() ?? false)) {
+      return;
+    }
     if (_dest != ShellDestination.inbox) {
       select(ShellDestination.inbox);
       return;
@@ -109,6 +114,20 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (_dest != ShellDestination.inbox) select(ShellDestination.inbox);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _inbox.currentState?.showQuickSwitch();
+    });
+  }
+
+  void _openTaskFromInbox(Item item) {
+    select(ShellDestination.tasks);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _tasks.currentState?.openTask(item);
+    });
+  }
+
+  void _openSourcePage(Item page) {
+    select(ShellDestination.inbox);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _inbox.currentState?.openPage(page);
     });
   }
 
@@ -146,6 +165,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         if (!_expandedPages.add(id)) _expandedPages.remove(id);
       }),
       onQuickSwitch: _quickSwitch,
+      overdueCount: sync == null ? 0 : overdueCount(sync.items),
     );
 
     final content = ColoredBox(
@@ -250,8 +270,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
-        ShellDestination.inbox => InboxPage(key: _inbox),
-        ShellDestination.tasks => const TasksPage(),
+        ShellDestination.inbox => InboxPage(key: _inbox, onOpenTask: _openTaskFromInbox),
+        ShellDestination.tasks => TasksPage(key: _tasks, onOpenSourcePage: _openSourcePage),
         ShellDestination.calendar => const CalendarPage(),
         ShellDestination.settings => const SettingsPage(),
         ShellDestination.trash => const TrashPage(),

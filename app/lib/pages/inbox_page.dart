@@ -12,12 +12,15 @@ import '../editor/quick_switch.dart';
 import '../widgets/overlay_card.dart';
 import 'inbox_actions.dart';
 import 'inbox_canvas.dart';
+import '../tasks/model.dart';
 import 'inbox_note_page.dart';
 
 /// Inbox host for messages, notes/pages and files/folders.
 /// Filters and search are in-page; they are not separate root destinations.
 class InboxPage extends StatefulWidget {
-  const InboxPage({super.key});
+  const InboxPage({super.key, this.onOpenTask});
+
+  final void Function(Item task)? onOpenTask;
 
   @override
   State<InboxPage> createState() => InboxPageState();
@@ -76,7 +79,12 @@ class InboxPageState extends State<InboxPage> {
       items: sync.items,
       currentId: _openItem?.id,
     );
-    if (picked != null && mounted) openPage(picked);
+    if (picked == null || !mounted) return;
+    if (TaskRecord.isTaskItem(picked)) {
+      widget.onOpenTask?.call(picked);
+    } else {
+      openPage(picked);
+    }
   }
 
   /// Returns true if this press was consumed (pop a nested page, close editor, or leave a folder).
@@ -163,6 +171,10 @@ class InboxPageState extends State<InboxPage> {
     }
     if (item.isFile) {
       await _showFileInfo(item);
+      return;
+    }
+    if (TaskRecord.isTaskItem(item)) {
+      widget.onOpenTask?.call(item);
       return;
     }
     openPage(item);

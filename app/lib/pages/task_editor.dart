@@ -1,0 +1,553 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../sync/controller.dart';
+import '../sync/models.dart';
+import '../tasks/actions.dart';
+import '../tasks/model.dart';
+import '../tasks/progress.dart';
+import '../theme/colors.dart';
+import '../theme/tokens.dart';
+import '../theme/typography.dart';
+import '../widgets/progress_ring.dart';
+
+class TaskEditor extends StatefulWidget {
+  const TaskEditor({
+    super.key,
+    required this.sync,
+    required this.item,
+    required this.onClose,
+    this.onOpenTask,
+    this.onOpenSource,
+  });
+
+  final SyncController sync;
+  final Item item;
+  final VoidCallback onClose;
+  final void Function(Item task)? onOpenTask;
+  final void Function(Item page)? onOpenSource;
+
+  @override
+  State<TaskEditor> createState() => TaskEditorState();
+}
+
+class TaskEditorState extends State<TaskEditor> {
+  late TaskRecord _task;
+  late final TextEditingController _title;
+  late final TextEditingController _notes;
+  Timer? _debounce;
+  final _uuid = const Uuid();
+
+  @override
+  void initState() {
+    super.initState();
+    _task = TaskRecord.fromItem(widget.sync.items[widget.item.id] ?? widget.item);
+    _title = TextEditingController(text: _task.title);
+    _notes = TextEditingController(text: _task.notes);
+    _title.addListener(() {
+      if (_task.title == _title.text) return;
+      _task.title = _title.text;
+      _schedule();
+    });
+    _notes.addListener(() {
+      if (_task.notes == _notes.text) return;
+      _task.notes = _notes.text;
+      _schedule();
+    });
+  }
+
+  @override
+  void didUpdateWidget(TaskEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id) {
+      unawaited(flush());
+      _task = TaskRecord.fromItem(widget.sync.items[widget.item.id] ?? widget.item);
+      _title.text = _task.title;
+      _notes.text = _task.notes;
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _title.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Map<String, TaskRecord> get _byId => taskIndex(widget.sync.items);
+
+  void _schedule() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      unawaited(flush());
+    });
+    setState(() {});
+  }
+
+  Future<void> flush() async {
+    _debounce?.cancel();
+    final latest = widget.sync.items[_task.id];
+    if (latest == null) return;
+    _task.revision = latest.revision;
+    await saveTask(widget.sync, _task);
+  }
+
+  Future<void> close() async {
+    await flush();
+    if (mounted) widget.onClose();
+  }
+
+  Future<void> _setStatus(TaskStatus status) async {
+    await flush();
+    await applyTaskStatus(widget.sync, _task.id, status);
+    if (!mounted) return;
+    setState(() => _task = TaskRecord.fromItem(widget.sync.items[_task.id]!));
+  }
+
+  Future<void> _pickInstant({required bool start, required bool due, required bool completed}) async {
+    final current = start
+        ? _task.startAt
+        : due
+            ? _task.dueAt
+            : _task.completedAt;
+    final initial = current == null ? DateTime.now() : DateTime.fromMillisecondsSinceEpoch(current);
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (date == null || !mounted) return;
+    var next = DateTime(date.year, date.month, date.day, initial.hour, initial.minute);
+    if (!_task.allDay) {
+      final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
+      if (time != null) {
+        next = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      }
+    }
+    final ms = next.millisecondsSinceEpoch;
+    if (start) _task.startAt = ms;
+    if (due) _task.dueAt = ms;
+    if (completed) _task.completedAt = ms;
+    _schedule();
+  }
+
+  String _fmt(int? ms) {
+    if (ms == null) return '未设置';
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    final d = '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+    if (_task.allDay) return d;
+    return '$d ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  Color _importanceColor(AppColors colors, TaskImportance p) => switch (p) {
+        TaskImportance.urgent => colors.danger,
+        TaskImportance.high => colors.warning,
+        TaskImportance.medium => colors.accent,
+        TaskImportance.low || TaskImportance.none => colors.text3,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final byId = _byId;
+    final live = widget.sync.items[_task.id];
+    if (live != null) {
+      _task.revision = live.revision;
+      _task.parentId = live.parentId;
+    }
+    final progress = taskProgress(_task.id, byId);
+    final health = taskHealth(_task.id, byId);
+    final warnings = dateWarnings(_task, byId);
+    final kids = childrenOf(_task.id, byId);
+    final source = _task.sourceBlockId == null ? null : widget.sync.items[_task.sourceBlockId!];
+    return Column(
+      key: const Key('taskEditor'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            IconButton(
+              key: const Key('taskBack'),
+              tooltip: '返回',
+              onPressed: () => unawaited(close()),
+              icon: const Icon(Icons.arrow_back),
+            ),
+            ProgressRing(value: progress, size: 28, showPercent: true),
+            const SizedBox(width: Space.s),
+            Expanded(
+              child: Text('任务', style: AppText.title.style.copyWith(color: colors.text)),
+            ),
+            Text(healthLabel(health), style: AppText.caption.style.copyWith(color: colors.text2)),
+            const SizedBox(width: Space.s),
+          ],
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.xxxl),
+            children: [
+              TextField(
+                key: const Key('taskTitle'),
+                controller: _title,
+                style: AppText.headline.style.copyWith(color: colors.text),
+                decoration: InputDecoration(
+                  hintText: '任务标题',
+                  hintStyle: AppText.headline.style.copyWith(color: colors.text3),
+                  border: InputBorder.none,
+                ),
+              ),
+              TextField(
+                key: const Key('taskNotes'),
+                controller: _notes,
+                maxLines: null,
+                style: AppText.body.style.copyWith(color: colors.text),
+                decoration: InputDecoration(
+                  hintText: '备注',
+                  hintStyle: AppText.body.style.copyWith(color: colors.text3),
+                  border: InputBorder.none,
+                ),
+              ),
+              const SizedBox(height: Space.s),
+              Wrap(
+                spacing: Space.s,
+                runSpacing: Space.s,
+                children: [
+                  for (final s in TaskStatus.values)
+                    ChoiceChip(
+                      key: Key('taskStatus-${s.name}'),
+                      label: Text(statusLabel(s)),
+                      selected: _task.status == s,
+                      onSelected: (_) => unawaited(_setStatus(s)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: Space.s),
+              Wrap(
+                spacing: Space.s,
+                runSpacing: Space.s,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final p in TaskImportance.values)
+                    ChoiceChip(
+                      key: Key('taskImportance-${p.name}'),
+                      label: Text(importanceLabel(p)),
+                      selected: _task.importance == p,
+                      avatar: CircleAvatar(backgroundColor: _importanceColor(colors, p), radius: 6),
+                      onSelected: (_) {
+                        _task.importance = p;
+                        _schedule();
+                      },
+                    ),
+                  FilterChip(
+                    key: const Key('taskFlagged'),
+                    label: const Text('旗标'),
+                    selected: _task.flagged,
+                    onSelected: (v) {
+                      _task.flagged = v;
+                      _schedule();
+                    },
+                  ),
+                  FilterChip(
+                    key: const Key('taskMilestone'),
+                    label: const Text('里程碑'),
+                    selected: _task.milestone,
+                    onSelected: (v) {
+                      _task.milestone = v;
+                      _schedule();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.m),
+              SwitchListTile(
+                key: const Key('taskAllDay'),
+                contentPadding: EdgeInsets.zero,
+                title: Text('全天', style: AppText.body.style.copyWith(color: colors.text)),
+                value: _task.allDay,
+                onChanged: (v) {
+                  _task.allDay = v;
+                  _schedule();
+                },
+              ),
+              _dateTile(colors, '开始', _fmt(_task.startAt), () => _pickInstant(start: true, due: false, completed: false), onClear: () {
+                _task.startAt = null;
+                _schedule();
+              }),
+              _dateTile(colors, '截止', _fmt(_task.dueAt), () => _pickInstant(start: false, due: true, completed: false), onClear: () {
+                _task.dueAt = null;
+                _schedule();
+              }),
+              _dateTile(
+                colors,
+                '完成',
+                _fmt(_task.completedAt),
+                _task.status == TaskStatus.done ? () => _pickInstant(start: false, due: false, completed: true) : null,
+              ),
+              if (warnings.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: Space.s),
+                  child: Text(
+                    key: const Key('taskDateWarning'),
+                    '日期提示：${warnings.join('；')}（仍可保存）',
+                    style: AppText.caption.style.copyWith(color: colors.warning),
+                  ),
+                ),
+              const SizedBox(height: Space.l),
+              Text('进度', style: AppText.title.style.copyWith(color: colors.text)),
+              const SizedBox(height: Space.s),
+              Row(
+                children: [
+                  Expanded(
+                    child: LinearProgressIndicator(
+                      key: const Key('taskProgressBar'),
+                      value: progress,
+                      minHeight: 8,
+                      borderRadius: BorderRadius.circular(Radii.extraSmall),
+                    ),
+                  ),
+                  const SizedBox(width: Space.s),
+                  Text('${(progress * 100).round()}%', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+                ],
+              ),
+              const SizedBox(height: Space.s),
+              Wrap(
+                spacing: Space.s,
+                children: [
+                  for (final m in ProgressMode.values)
+                    ChoiceChip(
+                      key: Key('taskProgressMode-${m.name}'),
+                      label: Text(progressModeLabel(m)),
+                      selected: _task.progressMode == m,
+                      onSelected: (_) {
+                        _task.progressMode = m;
+                        _schedule();
+                      },
+                    ),
+                ],
+              ),
+              if (_task.progressMode == ProgressMode.manual)
+                Slider(
+                  key: const Key('taskManualProgress'),
+                  value: _task.manualRatio,
+                  onChanged: (v) {
+                    _task.manualProgress = v;
+                    setState(() {});
+                  },
+                  onChangeEnd: (_) => _schedule(),
+                ),
+              const SizedBox(height: Space.m),
+              Text('进度组成', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+              for (final item in _task.items) _itemRow(colors, item),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('taskAddProgressItem'),
+                  onPressed: () {
+                    _task.items.add(ProgressItem(id: _uuid.v4(), title: '新进度项', weight: 1));
+                    _schedule();
+                  },
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('添加进度项'),
+                ),
+              ),
+              const SizedBox(height: Space.m),
+              Text('子任务', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+              if (kids.isEmpty)
+                Text('还没有子任务。子任务最多 5 层，进度会滚入父任务；已取消的不计入分母。', style: AppText.caption.style.copyWith(color: colors.text3)),
+              for (final child in kids)
+                ListTile(
+                  key: Key('taskChild-${child.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: ProgressRing(value: taskProgress(child.id, byId), size: 22),
+                  title: Text(child.title.isEmpty ? '（无标题）' : child.title),
+                  subtitle: Text(
+                    '${statusLabel(child.status)} · ${(taskProgress(child.id, byId) * 100).round()}%',
+                    style: AppText.caption.style.copyWith(color: colors.text3),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final item = widget.sync.items[child.id];
+                    if (item != null) widget.onOpenTask?.call(item);
+                  },
+                ),
+              if (taskDepth(_task.id, byId) < 5)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const Key('taskAddSubtask'),
+                    onPressed: () => unawaited(_addSubtask()),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('添加子任务'),
+                  ),
+                )
+              else
+                Text('已到 5 层上限，不能再嵌套子任务。', style: AppText.caption.style.copyWith(color: colors.text3)),
+              const SizedBox(height: Space.m),
+              SwitchListTile(
+                key: const Key('taskAutoCompleteParent'),
+                contentPadding: EdgeInsets.zero,
+                title: Text('子项全部完成后自动完成此任务', style: AppText.body.style.copyWith(color: colors.text)),
+                value: _task.autoCompleteParent,
+                onChanged: (v) {
+                  _task.autoCompleteParent = v;
+                  _schedule();
+                },
+              ),
+              SwitchListTile(
+                key: const Key('taskAutoCompleteChildren'),
+                contentPadding: EdgeInsets.zero,
+                title: Text('完成此任务时勾选全部子任务', style: AppText.body.style.copyWith(color: colors.text)),
+                subtitle: Text('默认关闭，以免误伤未做完的子项', style: AppText.caption.style.copyWith(color: colors.text3)),
+                value: _task.autoCompleteChildren,
+                onChanged: (v) {
+                  _task.autoCompleteChildren = v;
+                  _schedule();
+                },
+              ),
+              if (source != null)
+                ListTile(
+                  key: const Key('taskOpenSource'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.notes_outlined),
+                  title: const Text('打开所在页面的待办块'),
+                  onTap: () {
+                    final page = _pageOfBlock(source);
+                    if (page != null) widget.onOpenSource?.call(page);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _dateTile(AppColors colors, String label, String value, VoidCallback? onTap, {VoidCallback? onClear}) {
+    return ListTile(
+      key: Key('taskDate-$label'),
+      contentPadding: EdgeInsets.zero,
+      title: Text(label, style: AppText.body.style.copyWith(color: colors.text)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value, style: AppText.body.style.copyWith(color: colors.text2)),
+          if (onClear != null && value != '未设置')
+            IconButton(tooltip: '清除', onPressed: onClear, icon: const Icon(Icons.close, size: 16)),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+
+  Widget _itemRow(AppColors colors, ProgressItem item) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.xs),
+      child: Row(
+        children: [
+          if (item.kind == ProgressItemKind.check)
+            Checkbox(
+              key: Key('progressCheck-${item.id}'),
+              value: item.done,
+              onChanged: (v) {
+                item.done = v == true;
+                item.completedAt = item.done ? DateTime.now().millisecondsSinceEpoch : null;
+                _schedule();
+              },
+            )
+          else
+            const SizedBox(width: 12),
+          Expanded(
+            child: TextFormField(
+              initialValue: item.title,
+              style: AppText.body.style.copyWith(color: colors.text),
+              decoration: const InputDecoration(border: InputBorder.none, isDense: true, hintText: '组成项标题'),
+              onChanged: (v) {
+                item.title = v;
+                _schedule();
+              },
+            ),
+          ),
+          DropdownButton<ProgressItemKind>(
+            value: item.kind,
+            underline: const SizedBox.shrink(),
+            items: const [
+              DropdownMenuItem(value: ProgressItemKind.check, child: Text('勾选')),
+              DropdownMenuItem(value: ProgressItemKind.percent, child: Text('百分比')),
+              DropdownMenuItem(value: ProgressItemKind.subtask, child: Text('子任务')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              item.kind = v;
+              _schedule();
+            },
+          ),
+          if (item.kind != ProgressItemKind.subtask && _task.progressMode == ProgressMode.weighted)
+            SizedBox(
+              width: 56,
+              child: TextFormField(
+                initialValue: item.weight.round() == item.weight ? '${item.weight.round()}' : '${item.weight}',
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(isDense: true, labelText: '权重'),
+                onChanged: (v) {
+                  item.weight = double.tryParse(v) ?? item.weight;
+                  _schedule();
+                },
+              ),
+            ),
+          if (item.kind == ProgressItemKind.percent)
+            SizedBox(
+              width: 72,
+              child: Slider(
+                value: item.ratio,
+                onChanged: (v) {
+                  item.percent = v;
+                  setState(() {});
+                },
+                onChangeEnd: (_) => _schedule(),
+              ),
+            ),
+          IconButton(
+            tooltip: '删除',
+            onPressed: () {
+              _task.items.removeWhere((i) => i.id == item.id);
+              _schedule();
+            },
+            icon: const Icon(Icons.delete_outline, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _addSubtask() async {
+    await flush();
+    final child = await widget.sync.createTask(title: '未命名子任务', parentId: _task.id);
+    // Link as a subtask progress item so weight can be adjusted later; unlisted
+    // children already count with weight 1, so this is optional.
+    _task.items.add(ProgressItem(
+      id: _uuid.v4(),
+      title: child.payload['title'] as String? ?? '未命名子任务',
+      kind: ProgressItemKind.subtask,
+      subtaskId: child.id,
+      weight: 1,
+    ));
+    await flush();
+    if (mounted) setState(() {});
+  }
+
+  Item? _pageOfBlock(Item block) {
+    var cur = block.parentId;
+    final seen = <String>{};
+    while (cur != null && seen.add(cur)) {
+      final item = widget.sync.items[cur];
+      if (item == null) return null;
+      if (item.type == 'page' || item.type == 'note') return item;
+      cur = item.parentId;
+    }
+    return null;
+  }
+}
