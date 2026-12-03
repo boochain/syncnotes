@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../platform/desktop.dart';
+import '../platform/support.dart';
 import '../sync/backup.dart';
 import '../sync/controller.dart';
 import '../theme/colors.dart';
@@ -156,9 +158,82 @@ class SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
               ],
+              if (isDesktop) ...[
+                const SizedBox(height: Space.l),
+                Text('窗口与托盘', style: AppText.title.style.copyWith(color: colors.text)),
+                SwitchListTile(
+                  key: const Key('settingsCloseToTray'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('关闭窗口时最小化到托盘', style: AppText.body.style.copyWith(color: colors.text)),
+                  subtitle: Text(
+                    (sync?.appSettings.closeToTray ?? true)
+                        ? '点关闭只是把窗口藏进托盘，程序还在。要退出：右键托盘图标选「退出」，或本页的「退出程序」。没有托盘图标时，关闭仍会退出。'
+                        : '点关闭会退出 SyncNotes。',
+                    style: AppText.caption.style.copyWith(color: colors.text3),
+                  ),
+                  value: sync?.appSettings.closeToTray ?? true,
+                  onChanged: sync == null
+                      ? null
+                      : (v) async {
+                          await sync.appSettings.setCloseToTray(v);
+                          if (v) await DesktopShell.instance.ensureTray();
+                          await DesktopShell.instance.applyClosePolicy();
+                          setState(() {});
+                        },
+                ),
+                SwitchListTile(
+                  key: const Key('settingsStartMinimized'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('启动时最小化到托盘', style: AppText.body.style.copyWith(color: colors.text)),
+                  subtitle: Text(
+                    '登录后启动只留托盘图标。开机自启也遵守这个开关。没有托盘时启动仍会显示窗口。',
+                    style: AppText.caption.style.copyWith(color: colors.text3),
+                  ),
+                  value: sync?.appSettings.startMinimized ?? false,
+                  onChanged: sync == null
+                      ? null
+                      : (v) async {
+                          await sync.appSettings.setStartMinimized(v);
+                          setState(() {});
+                        },
+                ),
+                SwitchListTile(
+                  key: const Key('settingsAutoStart'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('开机自启', style: AppText.body.style.copyWith(color: colors.text)),
+                  subtitle: Text(
+                    '登录系统时启动 SyncNotes。不会附加 --hidden，是否藏进托盘由「启动时最小化」决定。',
+                    style: AppText.caption.style.copyWith(color: colors.text3),
+                  ),
+                  value: sync?.appSettings.autoStart ?? false,
+                  onChanged: sync == null
+                      ? null
+                      : (v) async {
+                          final ok = await DesktopShell.setAutoStart(v);
+                          if (!ok) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('开机自启没有写成功')));
+                            }
+                            return;
+                          }
+                          await sync.appSettings.setAutoStart(v);
+                          setState(() {});
+                        },
+                ),
+                const SizedBox(height: Space.s),
+                OutlinedButton(
+                  key: const Key('settingsQuitApp'),
+                  onPressed: () => DesktopShell.instance.quit(),
+                  child: const Text('退出程序'),
+                ),
+                Text(
+                  '结束 SyncNotes。打开「关闭窗口时最小化到托盘」后，点窗口的关闭按钮不会退出。',
+                  style: AppText.caption.style.copyWith(color: colors.text3),
+                ),
+              ],
               const SizedBox(height: Space.xl),
               Text(
-                '版本 $appVersion · v0.9 重写（M6 回收站、备份与设置）',
+                '版本 $appVersion · v0.9 重写（M7 平台打磨）',
                 style: AppText.caption.style.copyWith(color: colors.text3),
               ),
             ],

@@ -26,6 +26,8 @@ class AppSidebar extends StatelessWidget {
     this.onTogglePageExpand,
     this.onQuickSwitch,
     this.overdueCount = 0,
+    this.windowExpanded,
+    this.onToggleWindow,
   });
 
   final ShellDestination selected;
@@ -41,6 +43,8 @@ class AppSidebar extends StatelessWidget {
   final ValueChanged<String>? onTogglePageExpand;
   final VoidCallback? onQuickSwitch;
   final int overdueCount;
+  final bool? windowExpanded;
+  final VoidCallback? onToggleWindow;
 
   static const _primary = [
     ShellDestination.inbox,
@@ -82,6 +86,16 @@ class AppSidebar extends StatelessWidget {
                     ),
                   ] else
                     const Spacer(),
+                  if (onToggleWindow != null)
+                    IconButton(
+                      key: const Key('windowSizeToggle'),
+                      tooltip: (windowExpanded ?? true) ? '收起为小窗' : '展开窗口',
+                      icon: Icon(
+                        (windowExpanded ?? true) ? CupertinoIcons.rectangle_compress_vertical : CupertinoIcons.rectangle_expand_vertical,
+                        size: 16,
+                      ),
+                      onPressed: onToggleWindow,
+                    ),
                   if (wide)
                     IconButton(
                       key: const Key('sidebarToggle'),

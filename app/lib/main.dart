@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'platform/bootstrap.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -11,5 +12,6 @@ Future<void> main() async {
     statusBarColor: Colors.transparent,
   ));
   final prefs = await SharedPreferences.getInstance();
+  await preparePlatform(prefs);
   runApp(SyncNotesApp(prefs: prefs));
 }

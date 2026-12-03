@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../app.dart';
+import '../platform/desktop.dart';
+import '../platform/share_receive.dart';
+import '../platform/support.dart';
 import '../editor/page_tree.dart';
 import '../sync/controller.dart';
 import '../sync/models.dart';
@@ -21,8 +23,10 @@ import '../calendar/scheduler.dart';
 import '../sync/inbox.dart';
 import '../theme/tokens.dart';
 import 'back_scope.dart';
+import 'file_drop.dart';
 import 'destination.dart';
 import 'sidebar.dart';
+import 'shell_shortcuts.dart';
 
 /// Navigation host for inbox (notes / messages / files), tasks and calendar,
 /// plus settings, trash and transfers.
@@ -55,6 +59,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ShareReceiver.incoming.addListener(_onShare);
+    DesktopShell.instance.expanded.addListener(_onWindowMode);
     _drawer = AnimationController(vsync: this, duration: Motion.dialogEnter)
       ..addStatusListener((status) {
         final moving = status == AnimationStatus.forward || status == AnimationStatus.reverse;
@@ -77,6 +83,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   @override
   void dispose() {
     _sync?.removeListener(_onSync);
+    ShareReceiver.incoming.removeListener(_onShare);
+    DesktopShell.instance.expanded.removeListener(_onWindowMode);
     WidgetsBinding.instance.removeObserver(this);
     _drawer.dispose();
     super.dispose();
@@ -87,7 +95,48 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     if (state == AppLifecycleState.resumed) unawaited(_rescheduleReminders());
   }
 
-  void _onSync() => unawaited(_rescheduleReminders());
+  void _onSync() {
+    unawaited(_rescheduleReminders());
+    _updateTrayUnread();
+  }
+
+  void _onWindowMode() {
+    if (mounted) setState(() {});
+  }
+
+  void _updateTrayUnread() {
+    if (!isDesktop || inFlutterTest) return;
+    final sync = _sync;
+    if (sync == null) {
+      unawaited(DesktopShell.instance.updateUnread(0));
+      return;
+    }
+    final unread = sync.items.values
+        .where((item) => item.lifecycle == Lifecycle.active && sync.itemAppearsUnread(item))
+        .length;
+    unawaited(DesktopShell.instance.updateUnread(unread));
+  }
+
+  void _onShare() {
+    final payload = ShareReceiver.incoming.value;
+    if (payload == null) return;
+    final sync = _sync ?? AppScope.maybeOf(context);
+    if (sync == null) return;
+    consumeShared(ShareReceiver.incoming);
+    unawaited(_importShare(sync, payload));
+  }
+
+  Future<void> _importShare(SyncController sync, SharedPayload payload) async {
+    final count = await saveShared(sync, payload);
+    if (!mounted || count == 0) return;
+    select(ShellDestination.inbox);
+    final files = payload.files.isNotEmpty;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(files ? '已保存分享的内容。文件只记下名称与大小，字节通道尚未接入。' : '已保存分享的内容'),
+      ),
+    );
+  }
 
   Future<void> _rescheduleReminders() async {
     if (_sync == null) return;
@@ -142,31 +191,45 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     });
   }
 
-  Future<void> _onBack(bool didPop, Object? result) async {
-    if (didPop) return;
+  /// Steps up one level (drawer, editor, or section). Returns false at the inbox root.
+  /// Used by hierarchical / predictive back and by Ctrl+W (which never exits the process).
+  bool stepUp() {
     if (!_wide && _drawer.value > 0) {
       _drawer.reverse();
-      return;
+      return true;
     }
     if (_dest == ShellDestination.inbox && (_inbox.currentState?.handleBack() ?? false)) {
-      return;
+      return true;
     }
     if (_dest == ShellDestination.tasks && (_tasks.currentState?.handleBack() ?? false)) {
-      return;
+      return true;
     }
     if (_dest == ShellDestination.calendar && (_calendar.currentState?.handleBack() ?? false)) {
-      return;
+      return true;
     }
     if (_dest == ShellDestination.trash && (_trash.currentState?.handleBack() ?? false)) {
-      return;
+      return true;
     }
     if (_dest == ShellDestination.settings && (_settings.currentState?.handleBack() ?? false)) {
-      return;
+      return true;
     }
     if (_dest != ShellDestination.inbox) {
       select(ShellDestination.inbox);
-      return;
+      return true;
     }
+    return false;
+  }
+
+  /// Ctrl+W closes the current page. At the inbox root it does nothing (does not hide or quit).
+  void closeCurrentPage() {
+    stepUp();
+  }
+
+  Future<void> _onBack(bool didPop, Object? result) async {
+    if (didPop) return;
+    if (stepUp()) return;
+    // Root of the inbox: keep canPop false so a single predictive-back swipe cannot
+    // leave the process. Only a confirmed double-back (or equivalent) exits the activity.
     if (_exit.shouldExit()) {
       await leaveApp();
       return;
@@ -224,6 +287,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     }
     final colors = AppColors.ofContext(context);
     final sync = AppScope.maybeOf(context);
+    final windowExpanded = DesktopShell.instance.expanded.value;
     final sidebar = AppSidebar(
       selected: _dest,
       onSelect: select,
@@ -240,6 +304,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       }),
       onQuickSwitch: _quickSwitch,
       overdueCount: sync == null ? 0 : overdueCount(sync.items),
+      windowExpanded: isDesktop ? windowExpanded : null,
+      onToggleWindow: isDesktop ? () => unawaited(DesktopShell.instance.toggleExpanded()) : null,
     );
 
     final content = ColoredBox(
@@ -315,29 +381,31 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
           );
 
     return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.backslash, control: true): toggleSidebar,
-        const SingleActivator(LogicalKeyboardKey.backslash, meta: true): toggleSidebar,
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _quickSwitch,
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _quickSwitch,
-      },
+      bindings: shellShortcutBindings(
+        toggleSidebar: toggleSidebar,
+        quickSwitch: _quickSwitch,
+        closeCurrentPage: closeCurrentPage,
+      ),
       child: PopScope(
         canPop: false,
         onPopInvokedWithResult: _onBack,
-        child: Scaffold(
-          backgroundColor: colors.background,
-          appBar: wide
-              ? null
-              : AppBar(
-                  leading: IconButton(
-                    key: const Key('openDrawer'),
-                    tooltip: '打开菜单',
-                    icon: const Icon(Icons.menu),
-                    onPressed: toggleSidebar,
+        child: FileDropZone(
+          sync: sync,
+          child: Scaffold(
+            backgroundColor: colors.background,
+            appBar: wide
+                ? null
+                : AppBar(
+                    leading: IconButton(
+                      key: const Key('openDrawer'),
+                      tooltip: '打开菜单',
+                      icon: const Icon(Icons.menu),
+                      onPressed: toggleSidebar,
+                    ),
+                    title: Text(_dest.label),
                   ),
-                  title: Text(_dest.label),
-                ),
-          body: body,
+            body: body,
+          ),
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../platform/share_out.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -38,6 +39,11 @@ Future<void> showItemActions({
               _action(context, key: 'actionCopy', label: '复制正文', onTap: () async {
                 await Clipboard.setData(ClipboardData(text: item.bodyText));
                 if (context.mounted) Navigator.pop(context);
+              }),
+            if (item.isMessage || item.bodyText.trim().isNotEmpty)
+              _action(context, key: 'actionShare', label: '分享', onTap: () async {
+                Navigator.pop(context);
+                if (context.mounted) await ShareOut.text(context, item.bodyText.isNotEmpty ? item.bodyText : item.displayTitle);
               }),
             _action(context, key: 'actionPriority', label: '改优先级（当前：${priorityLabel(item.priority)}）', onTap: () async {
               Navigator.pop(context);

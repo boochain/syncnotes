@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'pages/login_page.dart';
+import 'platform/android_service.dart';
+import 'platform/desktop.dart';
+import 'platform/support.dart';
 import 'sync/controller.dart';
 import 'sync/settings_prefs.dart';
 import 'theme/theme.dart';
@@ -56,6 +61,8 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   late ThemeMode _mode = widget.themeMode ?? ThemeMode.system;
   SyncController? controller;
   bool _booting = false;
+  bool _fgsUp = false;
+  bool? _signedIn;
 
   ThemeMode get themeMode => _mode;
 
@@ -97,6 +104,35 @@ class SyncNotesAppState extends State<SyncNotesApp> {
       _booting = false;
       _loadTheme(prefs);
     });
+    _onSessionChanged();
+  }
+
+  void _onSessionChanged() {
+    final signedIn = controller?.signedIn ?? false;
+    if (_signedIn == signedIn) return;
+    _signedIn = signedIn;
+    _bindDesktop(signedIn ? controller : null);
+    unawaited(_syncAndroidService(signedIn));
+  }
+
+  void _bindDesktop(SyncController? c) {
+    if (!isDesktop || inFlutterTest) return;
+    DesktopShell.instance.onRestore = c == null
+        ? null
+        : () {
+            unawaited(c.syncNow());
+          };
+  }
+
+  Future<void> _syncAndroidService(bool signedIn) async {
+    if (!AndroidSyncService.supported) return;
+    if (signedIn && !_fgsUp) {
+      AndroidSyncService.init(autoRunOnBoot: true);
+      _fgsUp = await AndroidSyncService.start();
+    } else if (!signedIn && _fgsUp) {
+      await AndroidSyncService.stop();
+      _fgsUp = false;
+    }
   }
 
   @override
@@ -124,6 +160,12 @@ class SyncNotesAppState extends State<SyncNotesApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, child) {
+        if (isDesktop && !inFlutterTest) {
+          unawaited(DesktopShell.instance.syncWindowTheme(Theme.of(context).brightness));
+        }
+        return child ?? const SizedBox.shrink();
+      },
       home: wrapped,
     );
   }
@@ -139,6 +181,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     return ListenableBuilder(
       listenable: controller!,
       builder: (context, _) {
+        _onSessionChanged();
         if (!controller!.signedIn) {
           return LoginPage(controller: controller!);
         }
