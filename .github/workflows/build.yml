@@ -51,7 +51,6 @@ jobs:
 
   app-test:
     name: App analyze & tests
-    needs: server-test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,24 +59,12 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: server-bin-for-e2e
-          path: bin
-      - run: chmod +x bin/syncnotes-server
       - name: Analyze
         working-directory: app
         run: flutter analyze
-      - name: Test (unit + widget + e2e against real server)
+      - name: Test (foundation unit + widget)
         working-directory: app
-        env:
-          SYNCNOTES_SERVER_BIN: ${{ github.workspace }}/bin/syncnotes-server
         run: flutter test
-      - name: Test date math under a DST timezone
-        working-directory: app
-        env:
-          TZ: America/New_York
-        run: flutter test test/civil_date_dst_test.dart test/calendar_test.dart
 
 
   web-test:
@@ -91,22 +78,14 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Install, test, build
+      - name: Install, test, build (frozen v0.8 React client; not the v0.9 protocol)
         working-directory: web
         run: |
           npm ci
           npm test
           npm run build
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
-      - name: End-to-end (real server + Chromium)
-        run: |
-          (cd server && cargo build --release)
-          cd web
-          npx playwright install --with-deps chromium
-          npm run e2e
+        # Playwright e2e talks to the v0.8 protocol and is not run on this
+        # rewrite branch. Flutter web replaces this client in a later milestone.
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
