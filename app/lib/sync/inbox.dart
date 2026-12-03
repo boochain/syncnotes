@@ -7,13 +7,22 @@ import 'models.dart';
 enum ItemPriority { urgent, important, todo, idea, memo, standard }
 
 ItemPriority priorityFrom(Object? raw) {
+  if (raw is num) {
+    return switch (raw.toInt()) {
+      4 => ItemPriority.urgent,
+      3 => ItemPriority.important,
+      2 => ItemPriority.todo,
+      1 => ItemPriority.memo,
+      _ => ItemPriority.standard,
+    };
+  }
   final s = (raw ?? '').toString();
   return switch (s) {
-    'urgent' => ItemPriority.urgent,
-    'important' => ItemPriority.important,
-    'todo' => ItemPriority.todo,
+    'urgent' || '4' => ItemPriority.urgent,
+    'important' || 'high' || '3' => ItemPriority.important,
+    'todo' || '2' => ItemPriority.todo,
     'idea' => ItemPriority.idea,
-    'memo' => ItemPriority.memo,
+    'memo' || 'low' || '1' => ItemPriority.memo,
     _ => ItemPriority.standard,
   };
 }

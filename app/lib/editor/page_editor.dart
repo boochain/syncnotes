@@ -10,6 +10,7 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../pages/inbox_actions.dart';
+import '../tasks/actions.dart';
 import '../widgets/overlay_card.dart';
 import 'block.dart';
 import 'block_tile.dart';
@@ -375,6 +376,13 @@ class PageEditorState extends State<PageEditor> {
                 title: Text('转为${cmd.label}'),
                 onTap: () => Navigator.pop(context, 'type:${cmd.type.name}'),
               ),
+            if (_session.doc.byId(id)?.type == BlockType.todo)
+              ListTile(
+                key: const Key('blockTrackTask'),
+                dense: true,
+                title: const Text('在任务仪表盘中跟踪'),
+                onTap: () => Navigator.pop(context, 'track'),
+              ),
             ListTile(
               dense: true,
               title: const Text('在下方插入'),
@@ -405,6 +413,21 @@ class PageEditorState extends State<PageEditor> {
       _focusId = created.id;
       _focusOffset = 0;
       _structure();
+      return;
+    }
+    if (action == 'track') {
+      final block = _session.doc.byId(id);
+      await _session.flush();
+      final task = await trackBlockAsTask(
+        widget.sync,
+        blockId: id,
+        title: (block?.text ?? '').trim(),
+        checked: block?.checked ?? false,
+      );
+      block?.extra['task_id'] = task.id;
+      _session.markBlockDirty(id);
+      await _session.flush();
+      if (mounted) setState(() {});
       return;
     }
     if (action == 'delete') {
@@ -509,6 +532,7 @@ class PageEditorState extends State<PageEditor> {
                         onChecked: (v) {
                           _session.doc.setChecked(block.id, v);
                           _structure();
+                          unawaited(applyTodoBlockChecked(widget.sync, block.id, v));
                         },
                         onCollapsed: (v) {
                           _session.doc.setCollapsed(block.id, v);

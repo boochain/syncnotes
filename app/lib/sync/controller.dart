@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import '../tasks/model.dart';
 import 'inbox.dart';
 import 'local_store.dart';
 import 'models.dart';
@@ -319,6 +320,27 @@ class SyncController extends ChangeNotifier {
         'unread': false,
       },
     );
+  }
+
+  Future<Item> createTask({
+    String title = '',
+    String? parentId,
+    String? sourceBlockId,
+    Map<String, dynamic>? payload,
+  }) {
+    final record = TaskRecord(
+      id: 'pending',
+      parentId: parentId,
+      title: title,
+      sourceBlockId: sourceBlockId,
+    );
+    final body = {
+      ...record.toPayload(),
+      ...?payload,
+      'title': title,
+      'text': title,
+    };
+    return enqueueRecord(type: 'task', parentId: parentId, payload: body);
   }
 
   Future<Item> createFolder({required String name, String? parentId}) {
