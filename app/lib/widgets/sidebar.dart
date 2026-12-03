@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../editor/page_tree.dart';
+import '../sync/inbox.dart';
+import '../sync/models.dart';
 import 'destination.dart';
 import 'frost.dart';
 
@@ -16,6 +19,12 @@ class AppSidebar extends StatelessWidget {
     required this.onToggleCollapsed,
     this.enableBlur = true,
     this.wide = true,
+    this.pages = const [],
+    this.activePageId,
+    this.expandedPageIds = const {},
+    this.onOpenPage,
+    this.onTogglePageExpand,
+    this.onQuickSwitch,
   });
 
   final ShellDestination selected;
@@ -24,6 +33,12 @@ class AppSidebar extends StatelessWidget {
   final VoidCallback onToggleCollapsed;
   final bool enableBlur;
   final bool wide;
+  final List<PageTreeEntry> pages;
+  final String? activePageId;
+  final Set<String> expandedPageIds;
+  final ValueChanged<Item>? onOpenPage;
+  final ValueChanged<String>? onTogglePageExpand;
+  final VoidCallback? onQuickSwitch;
 
   static const _primary = [
     ShellDestination.inbox,
@@ -88,14 +103,39 @@ class AppSidebar extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(Space.s, Space.m, Space.s, Space.xs),
                       child: Text('页面', style: AppText.caption.style.copyWith(color: colors.text2)),
                     ),
-                  if (!collapsed)
+                  if (!collapsed && onQuickSwitch != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.xs),
+                      child: InkWell(
+                        key: const Key('sidebarQuickSwitch'),
+                        onTap: onQuickSwitch,
+                        borderRadius: BorderRadius.circular(Radii.small),
+                        child: SizedBox(
+                          height: Sizes.compact,
+                          child: Row(
+                            children: [
+                              const SizedBox(width: Space.s),
+                              Icon(CupertinoIcons.search, size: 14, color: colors.text3),
+                              const SizedBox(width: Space.s),
+                              Text('快速切换', style: AppText.caption.style.copyWith(color: colors.text3)),
+                              const Spacer(),
+                              Text('Ctrl+K', style: AppText.caption.style.copyWith(color: colors.text3)),
+                              const SizedBox(width: Space.s),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (!collapsed && pages.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
                       child: Text(
-                        '页面树将在编辑器里程碑接入',
+                        '还没有页面',
                         style: AppText.caption.style.copyWith(color: colors.text3),
                       ),
                     ),
+                  if (!collapsed)
+                    for (final entry in pages) _pageRow(context, entry),
                 ],
               ),
             ),
@@ -148,6 +188,56 @@ class AppSidebar extends StatelessWidget {
                     ),
                   ),
                 ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pageRow(BuildContext context, PageTreeEntry entry) {
+    final colors = AppColors.ofContext(context);
+    final selected = entry.item.id == activePageId;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Material(
+        color: selected ? colors.selected : Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.small),
+        child: InkWell(
+          key: Key('pageTree-${entry.item.id}'),
+          borderRadius: BorderRadius.circular(Radii.small),
+          hoverColor: colors.hover,
+          onTap: onOpenPage == null ? null : () => onOpenPage!(entry.item),
+          child: SizedBox(
+            height: Sizes.compact,
+            child: Row(
+              children: [
+                SizedBox(width: Space.s + entry.depth * Space.m),
+                if (entry.hasChildren)
+                  GestureDetector(
+                    onTap: onTogglePageExpand == null ? null : () => onTogglePageExpand!(entry.item.id),
+                    child: Icon(
+                      expandedPageIds.contains(entry.item.id)
+                          ? CupertinoIcons.chevron_down
+                          : CupertinoIcons.chevron_right,
+                      size: 12,
+                      color: colors.text3,
+                    ),
+                  )
+                else
+                  const SizedBox(width: 12),
+                const SizedBox(width: Space.xs),
+                Text(entry.item.payload['icon'] as String? ?? '📄', style: const TextStyle(fontSize: 12)),
+                const SizedBox(width: Space.xs),
+                Expanded(
+                  child: Text(
+                    entry.item.displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.style.copyWith(color: colors.text),
+                  ),
+                ),
               ],
             ),
           ),

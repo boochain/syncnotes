@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app.dart';
+import '../editor/page_tree.dart';
+import '../sync/models.dart';
 import '../pages/calendar_page.dart';
 import '../pages/inbox_page.dart';
 import '../pages/settings_page.dart';
@@ -31,6 +34,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   late final AnimationController _drawer;
   final BackExitController _exit = BackExitController();
   final GlobalKey<InboxPageState> _inbox = GlobalKey<InboxPageState>();
+  final Set<String> _expandedPages = {};
 
   ShellDestination get destination => _dest;
   bool get sidebarCollapsed => _collapsed;
@@ -101,6 +105,20 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     messenger.showSnackBar(const SnackBar(content: Text('再按一次退出')));
   }
 
+  void _quickSwitch() {
+    if (_dest != ShellDestination.inbox) select(ShellDestination.inbox);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _inbox.currentState?.showQuickSwitch();
+    });
+  }
+
+  void _openPageFromTree(Item item) {
+    if (_dest != ShellDestination.inbox) select(ShellDestination.inbox);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _inbox.currentState?.openPage(item);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
@@ -112,6 +130,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       }
     }
     final colors = AppColors.ofContext(context);
+    final sync = AppScope.maybeOf(context);
     final sidebar = AppSidebar(
       selected: _dest,
       onSelect: select,
@@ -119,6 +138,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       onToggleCollapsed: toggleSidebar,
       enableBlur: !_sidebarMoving,
       wide: wide,
+      pages: sync == null ? const [] : buildPageTree(sync.items, expanded: _expandedPages),
+      activePageId: _inbox.currentState?.openItemId,
+      expandedPageIds: _expandedPages,
+      onOpenPage: _openPageFromTree,
+      onTogglePageExpand: (id) => setState(() {
+        if (!_expandedPages.add(id)) _expandedPages.remove(id);
+      }),
+      onQuickSwitch: _quickSwitch,
     );
 
     final content = ColoredBox(
@@ -197,6 +224,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       bindings: {
         const SingleActivator(LogicalKeyboardKey.backslash, control: true): toggleSidebar,
         const SingleActivator(LogicalKeyboardKey.backslash, meta: true): toggleSidebar,
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _quickSwitch,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _quickSwitch,
       },
       child: PopScope(
         canPop: false,

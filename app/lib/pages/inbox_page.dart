@@ -8,6 +8,7 @@ import '../sync/models.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../editor/quick_switch.dart';
 import '../widgets/overlay_card.dart';
 import 'inbox_actions.dart';
 import 'inbox_canvas.dart';
@@ -34,6 +35,9 @@ class InboxPageState extends State<InboxPage> {
   String _query = '';
   String? _folderId;
   Item? _openItem;
+  final List<String> _pageStack = [];
+
+  String? get openItemId => _openItem?.id;
   bool _sending = false;
   final _noteKey = GlobalKey<InboxNotePageState>();
 
@@ -44,14 +48,60 @@ class InboxPageState extends State<InboxPage> {
     super.dispose();
   }
 
-  /// Returns true if this press was consumed (close editor or leave a folder).
+  /// Open a page or note in the block editor. [push] nests it on the back stack.
+  void openPage(Item item, {bool push = false}) {
+    if (!item.isNoteLike) return;
+    setState(() {
+      if (push) {
+        if (_pageStack.isEmpty && _openItem != null) {
+          _pageStack.add(_openItem!.id);
+        }
+        if (_pageStack.isEmpty || _pageStack.last != item.id) {
+          _pageStack.add(item.id);
+        }
+      } else {
+        _pageStack
+          ..clear()
+          ..add(item.id);
+      }
+      _openItem = item;
+    });
+  }
+
+  Future<void> showQuickSwitch() async {
+    final sync = AppScope.maybeOf(context);
+    if (sync == null) return;
+    final picked = await showQuickSwitchDialog(
+      context: context,
+      items: sync.items,
+      currentId: _openItem?.id,
+    );
+    if (picked != null && mounted) openPage(picked);
+  }
+
+  /// Returns true if this press was consumed (pop a nested page, close editor, or leave a folder).
   bool handleBack() {
     if (_openItem != null) {
+      if (_pageStack.length > 1) {
+        final note = _noteKey.currentState;
+        if (note != null) {
+          note.flush();
+        }
+        setState(() {
+          _pageStack.removeLast();
+          final id = _pageStack.last;
+          _openItem = AppScope.maybeOf(context)?.items[id];
+        });
+        return true;
+      }
       final note = _noteKey.currentState;
       if (note != null) {
         note.close();
       } else {
-        setState(() => _openItem = null);
+        setState(() {
+          _openItem = null;
+          _pageStack.clear();
+        });
       }
       return true;
     }
@@ -115,7 +165,7 @@ class InboxPageState extends State<InboxPage> {
       await _showFileInfo(item);
       return;
     }
-    setState(() => _openItem = item);
+    openPage(item);
   }
 
   Future<void> _showFileInfo(Item item) async {
@@ -154,14 +204,14 @@ class InboxPageState extends State<InboxPage> {
   Future<void> _createNote(SyncController sync) async {
     final name = await promptText(
       context: context,
-      title: '新建笔记',
+      title: '新建页面',
       label: '标题',
       fieldKey: const Key('noteTitleField'),
       submitKey: const Key('noteCreateSubmit'),
     );
     if (name == null || name.isEmpty || !mounted) return;
     final item = await sync.createNote(title: name, parentId: _folderId);
-    if (mounted) setState(() => _openItem = item);
+    if (mounted) openPage(item);
   }
 
   Future<void> _createFolder(SyncController sync) async {
@@ -204,7 +254,12 @@ class InboxPageState extends State<InboxPage> {
                     key: _noteKey,
                     sync: sync,
                     item: sync.items[_openItem!.id] ?? _openItem!,
-                    onClose: () => setState(() => _openItem = null),
+                    onClose: () => setState(() {
+                      _openItem = null;
+                      _pageStack.clear();
+                    }),
+                    onOpenPage: (page) => openPage(page, push: true),
+                    onQuickSwitch: () => showQuickSwitch(),
                   )
                 : _inboxBody(context, colors, sync, wide),
           ),
@@ -277,7 +332,7 @@ class InboxPageState extends State<InboxPage> {
                   }
                 },
                 itemBuilder: (context) => const [
-                  PopupMenuItem(key: Key('inboxCreateNote'), value: 'note', child: Text('新建笔记')),
+                  PopupMenuItem(key: Key('inboxCreateNote'), value: 'note', child: Text('新建页面')),
                   PopupMenuItem(key: Key('inboxCreateFolder'), value: 'folder', child: Text('新建文件夹')),
                   PopupMenuItem(key: Key('inboxCreateFile'), value: 'file', child: Text('添加文件')),
                 ],
