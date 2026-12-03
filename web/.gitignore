@@ -1,6 +1,5 @@
+# Leftovers from the retired React client. Do not add them back.
 node_modules/
 dist/
-.vite/
-*.log
 test-results/
 playwright-report/
