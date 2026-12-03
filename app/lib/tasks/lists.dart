@@ -168,4 +168,8 @@ int _rank(TaskRecord t) {
   return 2;
 }
 
-int _dueRank(TaskRecord t) => t.dueAt ?? 0x7fffffffffffffff;
+/// Tasks without a due date sort after dated ones. The sentinel must fit in
+/// JavaScript's 53-bit safe integer so `flutter build web --wasm` can compile.
+const int _noDueDateRank = 0x1fffffffffffff;
+
+int _dueRank(TaskRecord t) => t.dueAt ?? _noDueDateRank;
