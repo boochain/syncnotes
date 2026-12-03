@@ -47,7 +47,16 @@ Future<void> pumpUntil(
   }
 }
 
+Future<void> _waitSynced(SyncController c) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 15));
+  while (DateTime.now().isBefore(deadline) &&
+      (c.outbox.isNotEmpty || c.items.values.any((i) => i.pending))) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
+
   final bin = resolveServerBin();
   final missing = bin == null || !File(bin).existsSync();
   final required = (Platform.environment['SYNCNOTES_SERVER_BIN'] ?? '').isNotEmpty;
@@ -198,6 +207,39 @@ void main() {
     );
     expect(c2.signedIn, isTrue);
     expect(c2.session!.username, user);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
+  test('inbox notes, folders and files sync, move, search and trash with children', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final c = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'Test');
+    addTearDown(c.dispose);
+    await c.register(server: baseUrl, username: uniqueUser(), password: 'password1');
+
+    final folder = await c.createFolder(name: '资料');
+    final note = await c.createNote(title: '周报', body: '本周进度');
+    final file = await c.createFile(name: '门票.pdf', size: 4096, parentId: folder.id);
+    await _waitSynced(c);
+
+    expect(c.inboxItems(query: '周报').map((i) => i.id), contains(note.id));
+    expect(c.inboxItems(kind: InboxKind.files).any((i) => i.id == folder.id), isTrue);
+    expect(c.inboxItems(kind: InboxKind.files).any((i) => i.id == file.id), isFalse);
+    expect(c.inboxItems(kind: InboxKind.files, folderId: folder.id).single.id, file.id);
+
+    await c.moveTo(note.id, folder.id);
+    await _waitSynced(c);
+    expect(c.items[note.id]!.parentId, folder.id);
+
+    await c.enqueueRecord(type: 'future_widget', payload: {'title': '未来', 'extra': 7});
+    await _waitSynced(c);
+    final weird = c.items.values.singleWhere((i) => i.type == 'future_widget');
+    expect(weird.payload['extra'], 7);
+
+    await c.trashItem(folder.id);
+    await _waitSynced(c);
+    expect(c.items[folder.id]?.lifecycle, Lifecycle.trashed);
+    expect(c.items[file.id]?.lifecycle, Lifecycle.trashed);
+    expect(c.items[note.id]?.lifecycle, Lifecycle.trashed);
+    expect(c.inboxItems().map((i) => i.type).toSet(), {'future_widget'});
   }, timeout: const Timeout(Duration(seconds: 90)));
 
   testWidgets('login shell can register and sync a message end-to-end', (tester) async {
