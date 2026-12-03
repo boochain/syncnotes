@@ -8,6 +8,9 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'backup.dart';
+import 'backup_io.dart';
+import 'settings_prefs.dart';
 import '../calendar/model.dart';
 import '../tasks/model.dart';
 import 'inbox.dart';
@@ -19,6 +22,13 @@ import 'url.dart';
 
 enum SyncStatus { signedOut, connecting, online, offline, syncing }
 
+class SyncNowResult {
+  const SyncNowResult({required this.ok, required this.uploaded, required this.message});
+  final bool ok;
+  final int uploaded;
+  final String message;
+}
+
 /// Session, transport, offline queue and first-class conflict copies.
 class SyncController extends ChangeNotifier {
   SyncController({
@@ -26,12 +36,17 @@ class SyncController extends ChangeNotifier {
     http.Client? httpClient,
     this.deviceName = 'Flutter',
     this.pollInterval = const Duration(seconds: 20),
+    BackupIo? backupIo,
   })  : _http = httpClient ?? http.Client(),
         _ownsHttp = httpClient == null,
-        store = SessionStore(prefs);
+        store = SessionStore(prefs),
+        backupIo = backupIo ?? const FileBackupIo();
 
   final SharedPreferences prefs;
   final SessionStore store;
+  final BackupIo backupIo;
+  late final AppSettings appSettings = AppSettings(prefs);
+  int trashRetentionDays = 30;
   final http.Client _http;
   final bool _ownsHttp;
   final String deviceName;
@@ -434,15 +449,18 @@ class SyncController extends ChangeNotifier {
       ..sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
   }
 
-  Future<void> syncNow() async {
-    if (session == null || api == null) return;
+  Future<SyncNowResult> syncNow() async {
+    if (session == null || api == null) {
+      return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+    }
     if (_flushing) {
       _flushAgain = true;
-      return;
+      return const SyncNowResult(ok: true, uploaded: 0, message: '正在同步');
     }
     _flushing = true;
     status = SyncStatus.syncing;
     notifyListeners();
+    final pending = outbox.length;
     try {
       await _ensureAccess();
       if (outbox.isNotEmpty) {
@@ -459,15 +477,23 @@ class SyncController extends ChangeNotifier {
       if (pulled.cursor.isNotEmpty) {
         session!.cursor = pulled.cursor;
       }
+      final health = transport?.lastHealth;
+      if (health != null) {
+        trashRetentionDays = health.trashRetentionDays;
+      }
       await store.save(session!);
       await _persist();
       status = SyncStatus.online;
-      statusDetail = '已同步';
       lastError = null;
+      final uploaded = pending;
+      final message = uploaded == 0 ? '没有尚未同步的修改' : '已上传 $uploaded 条尚未同步的修改';
+      statusDetail = message;
+      return SyncNowResult(ok: true, uploaded: uploaded, message: message);
     } catch (e) {
       lastError = e.toString();
       status = SyncStatus.offline;
       statusDetail = '离线：已保留本地队列（${outbox.length}）';
+      return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
     } finally {
       _flushing = false;
       notifyListeners();
@@ -476,6 +502,136 @@ class SyncController extends ChangeNotifier {
         unawaited(syncNow());
       }
     }
+  }
+
+  List<Item> trashItems({String query = ''}) =>
+      selectTrashItems(items: items.values, query: query);
+
+  bool itemAppearsUnread(Item item) =>
+      appSettings.appearsUnread(item, userId: session?.userId);
+
+  Future<void> markItemRead(Item item, {required bool unread}) async {
+    if (appSettings.globalRead) {
+      await enqueueUpdate(item.id, payload: {'unread': unread});
+      return;
+    }
+    final userId = session?.userId;
+    if (userId == null) return;
+    if (unread) {
+      await appSettings.markUnreadLocal(userId, item.id);
+    } else {
+      await appSettings.markReadLocal(userId, item.id);
+    }
+    notifyListeners();
+  }
+
+  Future<void> restoreItems(Iterable<String> ids) async {
+    final all = <String>{};
+    for (final id in ids) {
+      all.add(id);
+      for (final child in descendantIds(id, items)) {
+        if (items[child]?.lifecycle == Lifecycle.trashed) all.add(child);
+      }
+    }
+    final list = all.toList();
+    for (var i = 0; i < list.length; i++) {
+      final item = items[list[i]];
+      if (item == null || item.lifecycle != Lifecycle.trashed) continue;
+      await enqueueUpdate(list[i], lifecycle: Lifecycle.active, flush: i == list.length - 1);
+    }
+  }
+
+  Future<void> purgeItems(Iterable<String> ids) async {
+    final all = <String>{};
+    for (final id in ids) {
+      all.add(id);
+      all.addAll(descendantIds(id, items));
+    }
+    final list = all.where((id) {
+      final item = items[id];
+      return item != null && item.lifecycle != Lifecycle.purged;
+    }).toList();
+    for (var i = 0; i < list.length; i++) {
+      await enqueueUpdate(list[i], lifecycle: Lifecycle.purged, flush: i == list.length - 1);
+    }
+  }
+
+  Future<void> emptyTrash() async {
+    await purgeItems(items.values.where((i) => i.lifecycle == Lifecycle.trashed).map((i) => i.id));
+  }
+
+  Future<void> clearServerPin() async {
+    final base = session?.serverUrl;
+    if (base != null) {
+      await prefs.remove('syncnotes9.pin.$base');
+    }
+    if (session != null) {
+      session!.transportPin = null;
+      await store.save(session!);
+    }
+    transport?.pinnedPin = null;
+    pinChallenge = null;
+    notifyListeners();
+    await restore(acceptNewPin: true);
+  }
+
+  Future<void> clearCacheAndResync({bool keepOutbox = true}) async {
+    items.clear();
+    if (!keepOutbox) outbox.clear();
+    if (session != null) {
+      session!.cursor = 'r:0';
+    }
+    await _persist();
+    notifyListeners();
+    await syncNow();
+  }
+
+  Future<({List<int> bytes, String filename})> createBackup({bool syncFirst = true}) async {
+    if (syncFirst && session != null && api != null) {
+      await syncNow();
+    }
+    BackupPack pack;
+    try {
+      if (api == null || session == null) {
+        throw StateError('offline');
+      }
+      final downloaded = await _authed((access) => api!.downloadBackup(access: access));
+      final server = decodeBackupZip(downloaded.bytes);
+      pack = overlayLocal(server: server, localItems: items.values.toList(), outbox: List.of(outbox));
+    } catch (_) {
+      pack = BackupPack.build(
+        items: items.values.toList(),
+        outbox: List.of(outbox),
+        userId: session?.userId,
+        username: session?.username,
+        source: 'client',
+      );
+    }
+    return (bytes: encodeBackupZip(pack), filename: suggestedBackupName(session?.username));
+  }
+
+  Future<({List<int> bytes, String filename})> createExport() async {
+    final pack = BackupPack.build(
+      items: items.values.toList(),
+      outbox: List.of(outbox),
+      userId: session?.userId,
+      username: session?.username,
+      source: 'export',
+    );
+    return (bytes: encodeBackupZip(pack), filename: suggestedBackupName(session?.username));
+  }
+
+  Future<String?> savePack(List<int> bytes, String filename) {
+    return backupIo.saveZip(suggestedName: filename, bytes: bytes);
+  }
+
+  Future<void> restoreFromBytes(List<int> bytes) async {
+    decodeBackupZip(bytes);
+    if (api == null || session == null) {
+      throw StateError('恢复需要已登录，并且能连接当前账号的服务器');
+    }
+    await _authed((access) => api!.restoreBackup(access: access, bytes: bytes));
+    await clearCacheAndResync(keepOutbox: false);
   }
 
   /// Test helper: apply a conflict as the server would report it.
@@ -535,6 +691,8 @@ class SyncController extends ChangeNotifier {
     status = SyncStatus.connecting;
     notifyListeners();
     await transport!.open(acceptNewPin: acceptNewPin);
+    final health = transport!.lastHealth;
+    if (health != null) trashRetentionDays = health.trashRetentionDays;
     if (transport!.pinnedPin != null) {
       await prefs.setString('syncnotes9.pin.$base', transport!.pinnedPin!);
     }
@@ -569,6 +727,8 @@ class SyncController extends ChangeNotifier {
     );
     api = SyncApi(transport!);
     await transport!.open(acceptNewPin: acceptNewPin);
+    final health = transport!.lastHealth;
+    if (health != null) trashRetentionDays = health.trashRetentionDays;
     s.transportPin = transport!.pinnedPin;
     await store.save(s);
     if (s.transportPin != null) {
@@ -785,6 +945,8 @@ class SyncController extends ChangeNotifier {
             session!.cursor = cursor;
             await _persist();
           }
+        case 'resync':
+          unawaited(clearCacheAndResync(keepOutbox: true));
       }
     } catch (_) {
       // Ignore a single bad frame; the next poll will catch up.

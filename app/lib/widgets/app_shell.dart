@@ -43,6 +43,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   final GlobalKey<InboxPageState> _inbox = GlobalKey<InboxPageState>();
   final GlobalKey<TasksPageState> _tasks = GlobalKey<TasksPageState>();
   final GlobalKey<CalendarPageState> _calendar = GlobalKey<CalendarPageState>();
+  final GlobalKey<TrashPageState> _trash = GlobalKey<TrashPageState>();
+  final GlobalKey<SettingsPageState> _settings = GlobalKey<SettingsPageState>();
   final Set<String> _expandedPages = {};
   SyncController? _sync;
 
@@ -93,7 +95,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       onTap: calendarReminders.openFromNotification,
     );
     if (platform != null) calendarReminders.attachSink(platform);
-    await calendarReminders.reschedule(_sync!.items.values);
+    if (!(_sync!.appSettings.notificationsEnabled)) {
+      await calendarReminders.sink.cancelAll();
+      calendarReminders.plan = const [];
+    } else {
+      await calendarReminders.reschedule(_sync!.items.values);
+    }
     final open = calendarReminders.takePendingOpen();
     if (open != null && mounted) _openFromReminder(open);
   }
@@ -148,6 +155,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       return;
     }
     if (_dest == ShellDestination.calendar && (_calendar.currentState?.handleBack() ?? false)) {
+      return;
+    }
+    if (_dest == ShellDestination.trash && (_trash.currentState?.handleBack() ?? false)) {
+      return;
+    }
+    if (_dest == ShellDestination.settings && (_settings.currentState?.handleBack() ?? false)) {
       return;
     }
     if (_dest != ShellDestination.inbox) {
@@ -334,8 +347,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
         ShellDestination.inbox => InboxPage(key: _inbox, onOpenTask: _openTaskFromInbox, onOpenCalendar: _openCalendar),
         ShellDestination.tasks => TasksPage(key: _tasks, onOpenSourcePage: _openSourcePage),
         ShellDestination.calendar => CalendarPage(key: _calendar),
-        ShellDestination.settings => const SettingsPage(),
-        ShellDestination.trash => const TrashPage(),
+        ShellDestination.settings => SettingsPage(key: _settings),
+        ShellDestination.trash => TrashPage(key: _trash),
         ShellDestination.transfers => const TransfersPage(),
       };
 }

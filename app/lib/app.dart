@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'pages/login_page.dart';
 import 'sync/controller.dart';
+import 'sync/settings_prefs.dart';
 import 'theme/theme.dart';
 import 'widgets/app_shell.dart';
 
@@ -58,13 +59,25 @@ class SyncNotesAppState extends State<SyncNotesApp> {
 
   ThemeMode get themeMode => _mode;
 
-  void setThemeMode(ThemeMode mode) => setState(() => _mode = mode);
+  void setThemeMode(ThemeMode mode) {
+    setState(() => _mode = mode);
+    final prefs = widget.prefs ?? controller?.prefs;
+    if (prefs != null) {
+      AppSettings(prefs).setThemeMode(mode);
+    }
+  }
+
+  void _loadTheme(SharedPreferences prefs) {
+    if (widget.themeMode != null) return;
+    _mode = AppSettings(prefs).themeMode();
+  }
 
   @override
   void initState() {
     super.initState();
     if (widget.controller != null) {
       controller = widget.controller;
+      _loadTheme(controller!.prefs);
     } else if (widget.requireAuth) {
       _booting = true;
       _boot();
@@ -82,6 +95,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     setState(() {
       controller = c;
       _booting = false;
+      _loadTheme(prefs);
     });
   }
 

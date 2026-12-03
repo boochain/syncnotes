@@ -8,6 +8,7 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
+import 'trash_page.dart';
 
 Future<void> showItemActions({
   required BuildContext context,
@@ -54,10 +55,10 @@ Future<void> showItemActions({
             _action(
               context,
               key: 'actionRead',
-              label: item.markedUnread ? '标为已读' : '标为未读',
+              label: sync.itemAppearsUnread(item) ? '标为已读' : '标为未读',
               onTap: () async {
                 Navigator.pop(context);
-                await sync.enqueueUpdate(item.id, payload: {'unread': !item.markedUnread});
+                await sync.markItemRead(item, unread: !sync.itemAppearsUnread(item));
               },
             ),
             _action(context, key: 'actionMove', label: '移动到文件夹', onTap: () async {
@@ -67,6 +68,7 @@ Future<void> showItemActions({
             _action(context, key: 'actionTrash', label: '移入回收站', danger: true, onTap: () async {
               Navigator.pop(context);
               await sync.trashItem(item.id);
+              if (context.mounted) showTrashUndoBar(context, sync, [item.id]);
             }),
             Align(
               alignment: Alignment.centerRight,

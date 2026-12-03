@@ -29,12 +29,14 @@ class HealthInfo {
     required this.version,
     required this.pubB64,
     required this.pin,
+    this.trashRetentionDays = 30,
   });
   final bool ok;
   final String protocol;
   final String version;
   final String pubB64;
   final String pin;
+  final int trashRetentionDays;
 }
 
 /// Application-layer transport: X25519 + HKDF-SHA256 + ChaCha20-Poly1305.
@@ -70,11 +72,12 @@ class Transport {
     final j = jsonDecode(res.body) as Map<String, dynamic>;
     final t = (j['transport'] as Map?)?.cast<String, dynamic>() ?? {};
     final info = HealthInfo(
-      ok: j['ok'] == true,
+      ok: j['ok'] == true || j['status'] == 'ok',
       protocol: (j['protocol'] ?? '') as String,
       version: (j['version'] ?? '') as String,
       pubB64: (t['pub'] ?? '') as String,
       pin: (t['pin'] ?? '') as String,
+      trashRetentionDays: (j['trash_retention_days'] as num?)?.toInt() ?? 30,
     );
     lastHealth = info;
     _serverPub = base64Decode(info.pubB64);

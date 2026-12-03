@@ -162,11 +162,13 @@ class InboxPageState extends State<InboxPage> {
       });
       return;
     }
+    final syncRead = AppScope.maybeOf(context);
+    if (syncRead != null && syncRead.itemAppearsUnread(item)) {
+      await syncRead.markItemRead(item, unread: false);
+    }
+    if (!mounted) return;
     if (item.isMessage) {
       Clipboard.setData(ClipboardData(text: item.bodyText));
-      if (item.markedUnread) {
-        AppScope.maybeOf(context)?.enqueueUpdate(item.id, payload: {'unread': false});
-      }
       final messenger = ScaffoldMessenger.maybeOf(context);
       messenger?.hideCurrentSnackBar();
       messenger?.showSnackBar(const SnackBar(content: Text('已复制到剪贴板')));
@@ -539,7 +541,7 @@ class _ItemList extends StatelessWidget {
           if (item.isFile && item.fileSize != null) formatFileSize(item.fileSize),
           if (item.pending) '待同步',
           if (item.conflict) '冲突副本',
-          if (item.markedUnread) '未读',
+          if (sync?.itemAppearsUnread(item) ?? item.markedUnread) '未读',
           if (path != null && path.isNotEmpty) path,
         ];
         final tint = priorityColor(item.priority, colors);
@@ -570,7 +572,7 @@ class _ItemList extends StatelessWidget {
             style: AppText.body.style.copyWith(
               color: colors.text,
               decoration: item.done ? TextDecoration.lineThrough : null,
-              fontWeight: item.markedUnread ? FontWeight.w600 : FontWeight.w400,
+              fontWeight: (sync?.itemAppearsUnread(item) ?? item.markedUnread) ? FontWeight.w600 : FontWeight.w400,
             ),
           ),
           subtitle: Text(bits.join(' · '), style: AppText.caption.style.copyWith(color: colors.text3)),

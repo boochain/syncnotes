@@ -9,6 +9,7 @@ import '../calendar/countdown.dart';
 import '../calendar/dates.dart';
 import '../calendar/model.dart';
 import 'inbox_actions.dart';
+import 'trash_page.dart';
 import '../sync/controller.dart';
 import '../sync/models.dart';
 import '../theme/colors.dart';
@@ -188,6 +189,7 @@ class CalendarEditorState extends State<CalendarEditor> {
     );
     if (ok != true || !mounted) return;
     await widget.sync.trashItem(_entry.id);
+    if (mounted) showTrashUndoBar(context, widget.sync, [_entry.id]);
     if (mounted) widget.onClose();
   }
 

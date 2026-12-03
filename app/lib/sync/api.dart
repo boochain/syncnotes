@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'models.dart';
 import 'transport.dart';
 
@@ -147,6 +148,32 @@ class SyncApi {
       'changes': changes.map((c) => c.toJson()).toList(),
     });
     return syncMessageList(body);
+  }
+
+  Future<({String filename, List<int> bytes, int itemCount})> downloadBackup({required String access}) async {
+    final body = await _post('/v1/backup', access: access, body: {});
+    final archive = body['archive'] as String? ?? '';
+    if (archive.isEmpty) {
+      throw ApiError(500, 'backup', '服务器没有返回备份内容');
+    }
+    return (
+      filename: (body['filename'] as String?) ?? 'syncnotes-backup-9.zip',
+      bytes: base64Decode(archive),
+      itemCount: (body['item_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<({String cursor, int itemCount})> restoreBackup({
+    required String access,
+    required List<int> bytes,
+  }) async {
+    final body = await _post('/v1/backup/restore', access: access, body: {
+      'archive': base64Encode(bytes),
+    });
+    return (
+      cursor: (body['cursor'] as String?) ?? 'r:0',
+      itemCount: (body['item_count'] as num?)?.toInt() ?? 0,
+    );
   }
 }
 
