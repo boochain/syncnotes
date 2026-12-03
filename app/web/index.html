@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,7 +18,7 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="SyncNotes — 多设备实时同步笔记、消息与文件">>
+  <meta name="description" content="SyncNotes — 多设备实时同步笔记、消息与文件">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -29,6 +29,10 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <!-- COOP/COEP cannot be set reliably via <meta>; the static host must send
+       Cross-Origin-Opener-Policy: same-origin and
+       Cross-Origin-Embedder-Policy: credentialless (see docs/v0.9-flutter-web.md).
+       Fonts are bundled Noto Sans SC; the document is UTF-8. -->
   <title>SyncNotes</title>
   <link rel="manifest" href="manifest.json">
 </head>
