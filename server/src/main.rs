@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
-use syncnotes_server::{build_router, config::ServerConfig};
+use syncnotes_server::{build_router, config::ServerConfig, state::AppState};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -18,11 +18,11 @@ struct Args {
     #[arg(long, env = "SYNCNOTES_BIND", default_value = "0.0.0.0:7700")]
     bind: String,
 
-    /// Data directory. Not used in the M0 scaffold besides being recorded.
+    /// Data directory for the v0.9 database and transport key (not a v0.8 data dir).
     #[arg(long, env = "SYNCNOTES_DATA")]
     data_dir: Option<std::path::PathBuf>,
 
-    /// Allow /v1/auth/register (set false in production after creating accounts)
+    /// Allow registration (set false in production after creating accounts)
     #[arg(long, env = "SYNCNOTES_ALLOW_REGISTER", default_value_t = true, action = clap::ArgAction::Set)]
     allow_register: bool,
 
@@ -50,12 +50,19 @@ async fn main() {
         .parse()
         .unwrap_or_else(|_| panic!("invalid --bind address: {}", args.bind));
 
-    let app = build_router(config);
+    let state = AppState::open(config).unwrap_or_else(|e| panic!("{e}"));
+    let data_dir = state.inner.data_dir.clone();
+    let pin = state.identity().pin();
+    let app = build_router(state);
     tracing::info!("SyncNotes v0.9 (syncnotes-9) listening on {addr}");
     tracing::info!("Health: http://{addr}/health");
+    tracing::info!("Data directory: {}", data_dir.display());
+    tracing::info!("Transport pin: {pin}");
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .unwrap_or_else(|e| panic!("bind {addr}: {e}"));
-    axum::serve(listener, app).await.expect("serve");
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+        .await
+        .expect("serve");
 }

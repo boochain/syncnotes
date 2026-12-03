@@ -1,2 +1,487 @@
 //! SQLite persistence for the v0.9 data model.
 //! A new schema; the v0.8 database is not opened or migrated here.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::error::ApiError;
+use crate::protocol::{cursor_from_revision, Change, Item, Lifecycle};
+use crate::transport::{hash_token, now_ms};
+
+pub struct Storage {
+    conn: Mutex<Connection>,
+}
+
+#[derive(Debug, Clone)]
+pub struct User {
+    pub id: String,
+    pub username: String,
+    pub password_hash: String,
+    pub recovery_hash: Option<String>,
+    pub must_change_password: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct AccessRow {
+    pub user_id: String,
+    pub device_id: String,
+    pub username: String,
+    pub must_change_password: bool,
+}
+
+impl Storage {
+    pub fn open(path: &Path) -> Result<Self, rusqlite::Error> {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                password_hash TEXT NOT NULL,
+                recovery_hash TEXT,
+                must_change_password INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS refresh_tokens (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                device_name TEXT,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at INTEGER NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS access_tokens (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at INTEGER NOT NULL,
+                refresh_id TEXT,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS items (
+                user_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                type TEXT NOT NULL,
+                parent_id TEXT,
+                revision INTEGER NOT NULL,
+                lifecycle TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                last_mutation_id TEXT,
+                updated_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, id)
+            );
+            CREATE TABLE IF NOT EXISTS mutations (
+                user_id TEXT NOT NULL,
+                mutation_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                PRIMARY KEY (user_id, mutation_id)
+            );
+            CREATE TABLE IF NOT EXISTS revisions (
+                user_id TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                item_id TEXT NOT NULL,
+                PRIMARY KEY (user_id, revision)
+            );
+            CREATE TABLE IF NOT EXISTS user_seq (
+                user_id TEXT PRIMARY KEY,
+                latest_revision INTEGER NOT NULL DEFAULT 0
+            );
+            "#,
+        )?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn create_user(
+        &self,
+        id: &str,
+        username: &str,
+        password_hash: &str,
+        recovery_hash: &str,
+    ) -> Result<(), ApiError> {
+        let now = now_ms();
+        let conn = self.conn.lock().expect("db");
+        match conn.execute(
+            "INSERT INTO users (id, username, password_hash, recovery_hash, must_change_password, created_at)
+             VALUES (?, ?, ?, ?, 0, ?)",
+            params![id, username, password_hash, recovery_hash, now],
+        ) {
+            Ok(_) => Ok(()),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                Err(ApiError::conflict("用户名已被使用"))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn user_by_username(&self, username: &str) -> Result<Option<User>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        Ok(conn
+            .query_row(
+                "SELECT id, username, password_hash, recovery_hash, must_change_password
+                 FROM users WHERE username = ? COLLATE NOCASE",
+                params![username],
+                |r| {
+                    Ok(User {
+                        id: r.get(0)?,
+                        username: r.get(1)?,
+                        password_hash: r.get(2)?,
+                        recovery_hash: r.get(3)?,
+                        must_change_password: r.get::<_, i64>(4)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn user_by_id(&self, id: &str) -> Result<Option<User>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        Ok(conn
+            .query_row(
+                "SELECT id, username, password_hash, recovery_hash, must_change_password
+                 FROM users WHERE id = ?",
+                params![id],
+                |r| {
+                    Ok(User {
+                        id: r.get(0)?,
+                        username: r.get(1)?,
+                        password_hash: r.get(2)?,
+                        recovery_hash: r.get(3)?,
+                        must_change_password: r.get::<_, i64>(4)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn set_password_and_recovery(
+        &self,
+        user_id: &str,
+        password_hash: &str,
+        recovery_hash: Option<&str>,
+        must_change: bool,
+    ) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        if let Some(rh) = recovery_hash {
+            conn.execute(
+                "UPDATE users SET password_hash = ?, recovery_hash = ?, must_change_password = ? WHERE id = ?",
+                params![password_hash, rh, must_change as i64, user_id],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?",
+                params![password_hash, must_change as i64, user_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn set_recovery_hash(&self, user_id: &str, recovery_hash: &str) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "UPDATE users SET recovery_hash = ? WHERE id = ?",
+            params![recovery_hash, user_id],
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_tokens(
+        &self,
+        user_id: &str,
+        device_id: &str,
+        device_name: Option<&str>,
+        access_token: &str,
+        refresh_token: &str,
+        access_ttl_secs: u64,
+        refresh_ttl_secs: u64,
+    ) -> Result<(), ApiError> {
+        let now = now_ms();
+        let access_exp = now + (access_ttl_secs as i64) * 1000;
+        let refresh_exp = now + (refresh_ttl_secs as i64) * 1000;
+        let refresh_id = uuid::Uuid::new_v4().to_string();
+        let access_id = uuid::Uuid::new_v4().to_string();
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "INSERT INTO refresh_tokens (id, user_id, device_id, device_name, token_hash, expires_at, revoked, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+            params![
+                refresh_id,
+                user_id,
+                device_id,
+                device_name,
+                hash_token(refresh_token),
+                refresh_exp,
+                now
+            ],
+        )?;
+        conn.execute(
+            "INSERT INTO access_tokens (id, user_id, device_id, token_hash, expires_at, refresh_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![
+                access_id,
+                user_id,
+                device_id,
+                hash_token(access_token),
+                access_exp,
+                refresh_id,
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn lookup_access(&self, token: &str) -> Result<Option<AccessRow>, ApiError> {
+        let now = now_ms();
+        let conn = self.conn.lock().expect("db");
+        Ok(conn
+            .query_row(
+                "SELECT a.user_id, a.device_id, u.username, u.must_change_password
+                 FROM access_tokens a JOIN users u ON u.id = a.user_id
+                 WHERE a.token_hash = ? AND a.expires_at > ?",
+                params![hash_token(token), now],
+                |r| {
+                    Ok(AccessRow {
+                        user_id: r.get(0)?,
+                        device_id: r.get(1)?,
+                        username: r.get(2)?,
+                        must_change_password: r.get::<_, i64>(3)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn lookup_refresh(
+        &self,
+        token: &str,
+    ) -> Result<Option<(String, String, String, bool)>, ApiError> {
+        // user_id, device_id, username, must_change
+        let now = now_ms();
+        let conn = self.conn.lock().expect("db");
+        Ok(conn
+            .query_row(
+                "SELECT r.user_id, r.device_id, u.username, u.must_change_password
+                 FROM refresh_tokens r JOIN users u ON u.id = r.user_id
+                 WHERE r.token_hash = ? AND r.revoked = 0 AND r.expires_at > ?",
+                params![hash_token(token), now],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get::<_, i64>(3)? != 0,
+                    ))
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn revoke_refresh(&self, token: &str) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?",
+            params![hash_token(token)],
+        )?;
+        Ok(())
+    }
+
+    pub fn revoke_all_refresh(&self, user_id: &str) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?",
+            params![user_id],
+        )?;
+        conn.execute(
+            "DELETE FROM access_tokens WHERE user_id = ?",
+            params![user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn item(&self, user_id: &str, id: &str) -> Result<Option<Item>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        Ok(conn
+            .query_row(
+                "SELECT id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at
+                 FROM items WHERE user_id = ? AND id = ?",
+                params![user_id, id],
+                row_to_item,
+            )
+            .optional()?)
+    }
+
+    pub fn mutation_item(&self, user_id: &str, mutation_id: &str) -> Result<Option<Item>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let row: Option<(String, u64)> = conn
+            .query_row(
+                "SELECT item_id, revision FROM mutations WHERE user_id = ? AND mutation_id = ?",
+                params![user_id, mutation_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((item_id, _)) = row else {
+            return Ok(None);
+        };
+        drop(conn);
+        self.item(user_id, &item_id)
+    }
+
+    /// Apply a new change when the base revision matches. Returns the committed item.
+    pub fn commit_change(&self, user_id: &str, change: &Change) -> Result<Item, ApiError> {
+        let now = now_ms();
+        let payload = serde_json::to_string(&change.payload).unwrap_or_else(|_| "{}".into());
+        let conn = self.conn.lock().expect("db");
+        let tx = conn.unchecked_transaction()?;
+        let current: Option<(u64, i64)> = tx
+            .query_row(
+                "SELECT revision, created_at FROM items WHERE user_id = ? AND id = ?",
+                params![user_id, change.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let created_at = current.map(|c| c.1).unwrap_or(now);
+        let latest: u64 = tx
+            .query_row(
+                "SELECT COALESCE(latest_revision, 0) FROM user_seq WHERE user_id = ?",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        let revision = latest + 1;
+        tx.execute(
+            "INSERT INTO user_seq (user_id, latest_revision) VALUES (?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET latest_revision = excluded.latest_revision",
+            params![user_id, revision],
+        )?;
+        tx.execute(
+            "INSERT INTO items (user_id, id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, id) DO UPDATE SET
+                type = excluded.type,
+                parent_id = excluded.parent_id,
+                revision = excluded.revision,
+                lifecycle = excluded.lifecycle,
+                payload = excluded.payload,
+                last_mutation_id = excluded.last_mutation_id,
+                updated_at = excluded.updated_at",
+            params![
+                user_id,
+                change.id,
+                change.item_type,
+                change.parent_id,
+                revision,
+                change.lifecycle.as_str(),
+                payload,
+                change.client_mutation_id,
+                now,
+                created_at
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO mutations (user_id, mutation_id, item_id, revision) VALUES (?, ?, ?, ?)",
+            params![user_id, change.client_mutation_id, change.id, revision],
+        )?;
+        tx.execute(
+            "INSERT INTO revisions (user_id, revision, item_id) VALUES (?, ?, ?)",
+            params![user_id, revision, change.id],
+        )?;
+        tx.commit()?;
+        Ok(Item {
+            id: change.id.clone(),
+            item_type: change.item_type.clone(),
+            parent_id: change.parent_id.clone(),
+            revision,
+            lifecycle: change.lifecycle,
+            payload: change.payload.clone(),
+            last_mutation_id: Some(change.client_mutation_id.clone()),
+            updated_at: now,
+            created_at,
+        })
+    }
+
+    pub fn latest_revision(&self, user_id: &str) -> Result<u64, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        Ok(conn
+            .query_row(
+                "SELECT COALESCE(latest_revision, 0) FROM user_seq WHERE user_id = ?",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0))
+    }
+
+    pub fn items_after(&self, user_id: &str, after: u64) -> Result<Vec<Item>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare(
+            "SELECT item_id FROM revisions WHERE user_id = ? AND revision > ? ORDER BY revision ASC",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map(params![user_id, after], |r| r.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut seen = std::collections::HashSet::new();
+        let mut items = Vec::new();
+        // Walk in order; if an id appears twice, later snapshot replaces earlier.
+        // We want to emit each id once at its latest state, in first-seen (first revision after cursor) order? 
+        // Protocol: send apply for changes since cursor. Sending the latest snapshot of each
+        // touched id is enough for catch-up.
+        let mut order: Vec<String> = Vec::new();
+        for id in ids {
+            if seen.insert(id.clone()) {
+                order.push(id);
+            }
+        }
+        for id in order {
+            if let Some(item) = conn
+                .query_row(
+                    "SELECT id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at
+                     FROM items WHERE user_id = ? AND id = ?",
+                    params![user_id, id],
+                    row_to_item,
+                )
+                .optional()?
+            {
+                items.push(item);
+            }
+        }
+        Ok(items)
+    }
+
+    pub fn cursor_now(&self, user_id: &str) -> Result<String, ApiError> {
+        Ok(cursor_from_revision(self.latest_revision(user_id)?))
+    }
+}
+
+fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
+    let payload: String = r.get(5)?;
+    let payload = serde_json::from_str(&payload).unwrap_or(serde_json::json!({}));
+    let lifecycle: String = r.get(4)?;
+    Ok(Item {
+        id: r.get(0)?,
+        item_type: r.get(1)?,
+        parent_id: r.get(2)?,
+        revision: r.get(3)?,
+        lifecycle: Lifecycle::parse(&lifecycle),
+        payload,
+        last_mutation_id: r.get(6)?,
+        updated_at: r.get(7)?,
+        created_at: r.get(8)?,
+    })
+}
