@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 
 use crate::auth;
+use crate::backup;
 use crate::error::ApiError;
 use crate::protocol::Change;
 use crate::state::AppState;
@@ -88,6 +89,8 @@ fn dispatch(state: &AppState, req: &InnerRequest, ip: &str) -> (StatusCode, Valu
         }),
         ("POST", "/v1/sync/pull") => authenticated_pull(state, req),
         ("POST", "/v1/sync/push") => authenticated_push(state, req),
+        ("GET", "/v1/backup") | ("POST", "/v1/backup") => backup::download(state, req.authorization.as_deref()),
+        ("POST", "/v1/backup/restore") => backup::restore_http(state, req.authorization.as_deref(), req.body.clone()),
         _ => Err(ApiError::bad(format!("未知的接口 {method} {path}"))),
     };
     match result {

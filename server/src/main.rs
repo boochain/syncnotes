@@ -2,9 +2,11 @@
 
 use std::net::SocketAddr;
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 
+use syncnotes_server::admin::{self, AdminArgs};
+use syncnotes_server::backup;
 use syncnotes_server::{build_router, config::ServerConfig, state::AppState};
 
 #[derive(Parser, Debug)]
@@ -13,7 +15,10 @@ use syncnotes_server::{build_router, config::ServerConfig, state::AppState};
     version,
     about = "SyncNotes v0.9 实时同步服务器（syncnotes-9 协议，不兼容 v0.8）"
 )]
-struct Args {
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+
     /// Listen address
     #[arg(long, env = "SYNCNOTES_BIND", default_value = "0.0.0.0:7700")]
     bind: String,
@@ -31,28 +36,43 @@ struct Args {
     trash_retention_days: u32,
 }
 
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// 管理与救援（可在服务运行时使用；使用 --data-dir，不要传入 v0.8 的 --db）
+    Admin(AdminArgs),
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse().unwrap()))
         .init();
 
-    let args = Args::parse();
+    let cli = Cli::parse();
+    if let Some(Command::Admin(args)) = cli.command {
+        if let Err(e) = admin::run(args) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let config = ServerConfig {
-        bind: args.bind.clone(),
-        data_dir: args.data_dir,
-        allow_register: args.allow_register,
-        trash_retention_days: args.trash_retention_days,
+        bind: cli.bind.clone(),
+        data_dir: cli.data_dir,
+        allow_register: cli.allow_register,
+        trash_retention_days: cli.trash_retention_days,
     };
 
-    let addr: SocketAddr = args
+    let addr: SocketAddr = cli
         .bind
         .parse()
-        .unwrap_or_else(|_| panic!("invalid --bind address: {}", args.bind));
+        .unwrap_or_else(|_| panic!("invalid --bind address: {}", cli.bind));
 
     let state = AppState::open(config).unwrap_or_else(|e| panic!("{e}"));
     let data_dir = state.inner.data_dir.clone();
     let pin = state.identity().pin();
+    backup::spawn_maintenance(state.clone());
     let app = build_router(state);
     tracing::info!("SyncNotes v0.9 (syncnotes-9) listening on {addr}");
     tracing::info!("Health: http://{addr}/health");

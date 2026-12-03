@@ -1,0 +1,153 @@
+//! Offline / side-by-side admin and rescue commands.
+//!
+//! These open the same v0.9 data directory as the running server (WAL) and
+//! can be used while the server is running. They never talk to a v0.8
+//! database. After a restore, a `resync` signal is queued so a running
+//! server can notify connected devices.
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+
+use crate::auth::hash_secret;
+use crate::backup::{
+    pack_user, read_zip_file, restore_user, suggested_filename, write_zip_file,
+};
+use crate::config::ServerConfig;
+use crate::state::{default_data_dir, AppState};
+
+#[derive(Parser, Debug)]
+pub struct AdminArgs {
+    /// Data directory (the v0.9 `syncnotes-9` dir, not a v0.8 `--db` path).
+    #[arg(long, env = "SYNCNOTES_DATA", global = true)]
+    pub data_dir: Option<PathBuf>,
+
+    #[command(subcommand)]
+    pub command: AdminCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AdminCommand {
+    /// List usernames and ids
+    ListUsers,
+    /// Reset a user's password and require a change on next login
+    ResetPassword {
+        #[arg(long)]
+        username: String,
+        #[arg(long)]
+        password: String,
+        /// Force a password change after the next login (default true)
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        must_change: bool,
+    },
+    /// Write a `syncnotes-backup-9` zip of one account
+    Backup {
+        #[arg(long)]
+        username: String,
+        #[arg(long, short = 'o')]
+        output: PathBuf,
+    },
+    /// Same format as `backup`
+    Export {
+        #[arg(long)]
+        username: String,
+        #[arg(long, short = 'o')]
+        output: PathBuf,
+    },
+    /// Restore a `syncnotes-backup-9` zip into an existing account
+    Restore {
+        #[arg(long)]
+        username: String,
+        #[arg(long, short = 'i')]
+        input: PathBuf,
+    },
+}
+
+fn open_state(data_dir: Option<PathBuf>) -> Result<AppState, String> {
+    let data_dir = data_dir.unwrap_or_else(default_data_dir);
+    let config = ServerConfig {
+        data_dir: Some(data_dir),
+        ..ServerConfig::default()
+    };
+    AppState::open(config)
+}
+
+fn require_user(state: &AppState, username: &str) -> Result<crate::storage::User, String> {
+    state
+        .db()
+        .user_by_username(username)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("找不到用户 {username}"))
+}
+
+pub fn run(args: AdminArgs) -> Result<(), String> {
+    let state = open_state(args.data_dir)?;
+    match args.command {
+        AdminCommand::ListUsers => {
+            let users = state.db().list_users().map_err(|e| e.to_string())?;
+            if users.is_empty() {
+                println!("（没有用户）");
+                return Ok(());
+            }
+            println!("username\tid\tmust_change_password");
+            for user in users {
+                println!(
+                    "{}\t{}\t{}",
+                    user.username, user.id, user.must_change_password
+                );
+            }
+            Ok(())
+        }
+        AdminCommand::ResetPassword {
+            username,
+            password,
+            must_change,
+        } => {
+            if password.len() < 8 {
+                return Err("密码至少 8 个字符".into());
+            }
+            let user = require_user(&state, &username)?;
+            let hash = hash_secret(&password).map_err(|e| e.to_string())?;
+            state
+                .db()
+                .set_password_and_recovery(&user.id, &hash, None, must_change)
+                .map_err(|e| e.to_string())?;
+            state
+                .db()
+                .revoke_user_sessions(&user.id)
+                .map_err(|e| e.to_string())?;
+            println!(
+                "已重置 {username} 的密码{}",
+                if must_change {
+                    "，下次登录需要修改密码"
+                } else {
+                    ""
+                }
+            );
+            Ok(())
+        }
+        AdminCommand::Backup { username, output } | AdminCommand::Export { username, output } => {
+            let user = require_user(&state, &username)?;
+            let pack = pack_user(state.db(), &user, "admin").map_err(|e| e.to_string())?;
+            let path = if output.is_dir() {
+                output.join(suggested_filename(&user.username))
+            } else {
+                output
+            };
+            write_zip_file(&path, &pack).map_err(|e| e.to_string())?;
+            println!("已写出 {}（{} 条）", path.display(), pack.items.len());
+            Ok(())
+        }
+        AdminCommand::Restore { username, input } => {
+            let user = require_user(&state, &username)?;
+            let pack = read_zip_file(&input).map_err(|e| e.to_string())?;
+            let latest =
+                restore_user(state.db(), &state.inner.data_dir, &user, &pack).map_err(|e| e.to_string())?;
+            println!(
+                "已恢复到 {username}（{} 条，游标 r:{latest}）。用户名和密码未改动。正在运行的服务器会向已连接设备广播 resync。",
+                pack.items.len()
+            );
+            Ok(())
+        }
+    }
+}

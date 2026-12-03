@@ -98,6 +98,12 @@ impl Storage {
                 user_id TEXT PRIMARY KEY,
                 latest_revision INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS pending_signals (
+                user_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, kind)
+            );
             "#,
         )?;
         Ok(Self {
@@ -467,7 +473,268 @@ impl Storage {
     pub fn cursor_now(&self, user_id: &str) -> Result<String, ApiError> {
         Ok(cursor_from_revision(self.latest_revision(user_id)?))
     }
+
+    pub fn list_users(&self) -> Result<Vec<User>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare(
+            "SELECT id, username, password_hash, recovery_hash, must_change_password
+             FROM users ORDER BY username COLLATE NOCASE",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(User {
+                    id: r.get(0)?,
+                    username: r.get(1)?,
+                    password_hash: r.get(2)?,
+                    recovery_hash: r.get(3)?,
+                    must_change_password: r.get::<_, i64>(4)? != 0,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn all_items(&self, user_id: &str) -> Result<Vec<Item>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare(
+            "SELECT id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at
+             FROM items WHERE user_id = ? ORDER BY revision ASC",
+        )?;
+        let items = stmt
+            .query_map(params![user_id], row_to_item)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(items)
+    }
+
+    pub fn revoke_user_sessions(&self, user_id: &str) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?",
+            params![user_id],
+        )?;
+        conn.execute(
+            "DELETE FROM access_tokens WHERE user_id = ?",
+            params![user_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn enqueue_signal(&self, user_id: &str, kind: &str) -> Result<(), ApiError> {
+        let now = now_ms();
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "INSERT INTO pending_signals (user_id, kind, created_at) VALUES (?, ?, ?)
+             ON CONFLICT(user_id, kind) DO UPDATE SET created_at = excluded.created_at",
+            params![user_id, kind, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn take_signals(&self, kind: &str) -> Result<Vec<String>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare("SELECT user_id FROM pending_signals WHERE kind = ?")?;
+        let ids: Vec<String> = stmt
+            .query_map(params![kind], |r| r.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        conn.execute("DELETE FROM pending_signals WHERE kind = ?", params![kind])?;
+        Ok(ids)
+    }
+
+    /// Replace the account's items with [items]. Missing ids become `purged`
+    /// tombstones. Every written row receives a new revision so connected
+    /// devices can catch up from their existing cursor.
+    pub fn replace_user_items(&self, user_id: &str, items: &[Item]) -> Result<u64, ApiError> {
+        let now = now_ms();
+        let conn = self.conn.lock().expect("db");
+        let tx = conn.unchecked_transaction()?;
+        let existing: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM items WHERE user_id = ?")?;
+            let ids = stmt
+                .query_map(params![user_id], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            ids
+        };
+        let mut incoming = std::collections::HashSet::new();
+        for item in items {
+            incoming.insert(item.id.clone());
+        }
+        let mut latest: u64 = tx
+            .query_row(
+                "SELECT COALESCE(latest_revision, 0) FROM user_seq WHERE user_id = ?",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+
+        let mut write = |id: &str,
+                         item_type: &str,
+                         parent_id: Option<&str>,
+                         lifecycle: Lifecycle,
+                         payload: &serde_json::Value,
+                         created_at: i64|
+         -> Result<(), ApiError> {
+            latest += 1;
+            let mutation_id = format!("restore:{}", uuid::Uuid::new_v4());
+            let payload_s = serde_json::to_string(payload).unwrap_or_else(|_| "{}".into());
+            tx.execute(
+                "INSERT INTO items (user_id, id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(user_id, id) DO UPDATE SET
+                    type = excluded.type,
+                    parent_id = excluded.parent_id,
+                    revision = excluded.revision,
+                    lifecycle = excluded.lifecycle,
+                    payload = excluded.payload,
+                    last_mutation_id = excluded.last_mutation_id,
+                    updated_at = excluded.updated_at",
+                params![
+                    user_id,
+                    id,
+                    item_type,
+                    parent_id,
+                    latest,
+                    lifecycle.as_str(),
+                    payload_s,
+                    mutation_id,
+                    now,
+                    created_at
+                ],
+            )?;
+            tx.execute(
+                "INSERT INTO mutations (user_id, mutation_id, item_id, revision) VALUES (?, ?, ?, ?)",
+                params![user_id, mutation_id, id, latest],
+            )?;
+            tx.execute(
+                "INSERT INTO revisions (user_id, revision, item_id) VALUES (?, ?, ?)",
+                params![user_id, latest, id],
+            )?;
+            Ok(())
+        };
+
+        for item in items {
+            let created = if item.created_at > 0 { item.created_at } else { now };
+            write(
+                &item.id,
+                &item.item_type,
+                item.parent_id.as_deref(),
+                item.lifecycle,
+                &item.payload,
+                created,
+            )?;
+        }
+        for id in existing {
+            if incoming.contains(&id) {
+                continue;
+            }
+            let (item_type, parent_id, payload, created_at): (String, Option<String>, String, i64) = tx.query_row(
+                "SELECT type, parent_id, payload, created_at FROM items WHERE user_id = ? AND id = ?",
+                params![user_id, id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+            let payload = serde_json::from_str(&payload).unwrap_or(serde_json::json!({}));
+            write(&id, &item_type, parent_id.as_deref(), Lifecycle::Purged, &payload, created_at)?;
+        }
+        tx.execute(
+            "INSERT INTO user_seq (user_id, latest_revision) VALUES (?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET latest_revision = excluded.latest_revision",
+            params![user_id, latest],
+        )?;
+        tx.commit()?;
+        Ok(latest)
+    }
+
+    /// Turn expired trashed items (and still-trashed descendants) into `purged`
+    /// tombstones. `retention_days == 0` means never auto-purge.
+    pub fn purge_expired_trash(
+        &self,
+        retention_days: u32,
+        now: i64,
+    ) -> Result<Vec<(String, Item)>, ApiError> {
+        if retention_days == 0 {
+            return Ok(Vec::new());
+        }
+        let cutoff = now.saturating_sub((retention_days as i64).saturating_mul(86_400_000));
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare(
+            "SELECT user_id, id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at
+             FROM items",
+        )?;
+        let all: Vec<(String, Item)> = stmt
+            .query_map([], |r| {
+                let user_id: String = r.get(0)?;
+                let item = Item {
+                    id: r.get(1)?,
+                    item_type: r.get(2)?,
+                    parent_id: r.get(3)?,
+                    revision: r.get(4)?,
+                    lifecycle: Lifecycle::parse(&r.get::<_, String>(5)?),
+                    payload: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or(serde_json::json!({})),
+                    last_mutation_id: r.get(7)?,
+                    updated_at: r.get(8)?,
+                    created_at: r.get(9)?,
+                };
+                Ok((user_id, item))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(stmt);
+
+        let mut by_parent: std::collections::HashMap<(String, Option<String>), Vec<String>> =
+            std::collections::HashMap::new();
+        let mut index: std::collections::HashMap<(String, String), Item> = std::collections::HashMap::new();
+        for (user_id, item) in &all {
+            by_parent
+                .entry((user_id.clone(), item.parent_id.clone()))
+                .or_default()
+                .push(item.id.clone());
+            index.insert((user_id.clone(), item.id.clone()), item.clone());
+        }
+
+        let mut targets: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+        for (user_id, item) in &all {
+            if item.lifecycle == Lifecycle::Trashed && item.updated_at < cutoff {
+                targets.insert((user_id.clone(), item.id.clone()));
+            }
+        }
+        // Cascade still-trashed descendants so expired folders cannot leave live children.
+        let mut stack: Vec<(String, String)> = targets.iter().cloned().collect();
+        while let Some((user_id, id)) = stack.pop() {
+            if let Some(children) = by_parent.get(&(user_id.clone(), Some(id.clone()))) {
+                for child in children {
+                    let Some(item) = index.get(&(user_id.clone(), child.clone())) else {
+                        continue;
+                    };
+                    if item.lifecycle == Lifecycle::Trashed && targets.insert((user_id.clone(), child.clone())) {
+                        stack.push((user_id.clone(), child.clone()));
+                    }
+                }
+            }
+        }
+        drop(conn);
+
+        let mut out = Vec::new();
+        for (user_id, id) in targets {
+            let Some(item) = index.get(&(user_id.clone(), id.clone())) else {
+                continue;
+            };
+            let change = Change {
+                id: item.id.clone(),
+                item_type: item.item_type.clone(),
+                parent_id: item.parent_id.clone(),
+                base_revision: item.revision,
+                client_mutation_id: format!("purge:{}", uuid::Uuid::new_v4()),
+                client_time: Some(now),
+                lifecycle: Lifecycle::Purged,
+                payload: item.payload.clone(),
+            };
+            // commit_change locks again; if the item was updated concurrently, skip.
+            let committed = self.commit_change(&user_id, &change)?;
+            out.push((user_id, committed));
+        }
+        Ok(out)
+    }
 }
+
 
 fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     let payload: String = r.get(5)?;

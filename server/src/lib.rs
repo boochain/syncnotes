@@ -3,6 +3,7 @@
 //! This is a new implementation of the syncnotes-9 protocol. It is not
 //! compatible with the v0.8 protocol, wire format, or database.
 
+pub mod admin;
 pub mod auth;
 pub mod backup;
 pub mod blobs;
