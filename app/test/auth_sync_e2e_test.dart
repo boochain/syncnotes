@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
 import 'package:syncnotes/sync/controller.dart';
+import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/sync/models.dart';
 
 String? resolveServerBin() {
@@ -385,6 +386,60 @@ void main() {
     // Flush real HttpClient idle timers so FakeAsync does not fail the test.
     await tester.pump(const Duration(seconds: 1));
   }, timeout: const Timeout(Duration(seconds: 120)));
+
+
+  test('calendar events sync through the queue and stay out of the inbox', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final user = uniqueUser();
+    final c = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'TestA');
+    addTearDown(c.dispose);
+    await c.register(server: baseUrl, username: user, password: 'password1');
+
+    final event = await c.createCalendar(
+      title: '评审会',
+      role: CalendarRole.event,
+      payload: {
+        'start_date': '2026-12-11',
+        'end_date': '2026-12-11',
+        'all_day': false,
+        'start_time': '14:00',
+        'end_time': '15:00',
+        'timezone': 'Asia/Shanghai',
+        'reminders': [0, 1],
+      },
+    );
+    final sub = await c.createCalendar(
+      title: '流媒体',
+      role: CalendarRole.subscription,
+      payload: {
+        'start_date': '2026-12-01',
+        'billing': {
+          'cycle': 'monthly',
+          'interval': 1,
+          'interval_unit': 'month',
+          'auto_renew': true,
+          'amount': 18,
+          'currency': 'CNY',
+          'status': 'active',
+        },
+      },
+    );
+    await _waitSynced(c);
+    expect(c.items[event.id]!.type, calendarItemType);
+    expect(c.items[event.id]!.payload['role'], 'event');
+    expect(c.items[sub.id]!.payload['role'], 'subscription');
+    expect(c.inboxItems().any((i) => i.id == event.id || i.id == sub.id), isFalse);
+
+    final c2 = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'TestB');
+    addTearDown(c2.dispose);
+    await c2.login(server: baseUrl, username: user, password: 'password1');
+    await _waitSynced(c2);
+    expect(c2.items[event.id]!.payload['title'], '评审会');
+    expect(c2.items[event.id]!.payload['start_time'], '14:00');
+    expect(c2.items[sub.id]!.payload['billing']['amount'], 18);
+    expect(c2.inboxItems().any((i) => i.id == event.id), isFalse);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
 }
 
 
