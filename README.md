@@ -2,6 +2,8 @@
 
 一个可自部署的多设备实时同步笔记、便签、消息与文件工具：在任意一台设备上发消息、写笔记、整理便签或传文件，其他设备**立即**同步。
 
+> **v0.9 正在从零重写**（分支上的工作，尚未合并）：客户端与服务端都会重做，不兼容 v0.8 的协议与数据。方案见 [`docs/v0.9-rebuild.md`](docs/v0.9-rebuild.md)、[`docs/v0.9-design-system.md`](docs/v0.9-design-system.md)、[`docs/v0.9-protocol.md`](docs/v0.9-protocol.md)。上一份可发布版本仍是 v0.8.5（标签 `v0.8.5`）。
+
 > **当前版本**：[v0.8.5](https://github.com/boochain/syncnotes/releases/latest) · [更新日志](docs/release-notes/v0.8.5.md) · [动效规范](docs/motion.md) · [设计系统](docs/design-system.md) · [服务端管理脚本](docs/server-script.md) · [密码找回与数据救援](docs/password-recovery.md) · [任务仪表盘](docs/task-dashboard.md) · [日历](docs/calendar.md) · [同步、备份与恢复](docs/backup-restore.md) · [网页版部署](docs/web-client.md)
 
 ---
