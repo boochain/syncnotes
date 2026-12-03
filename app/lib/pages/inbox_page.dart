@@ -10,6 +10,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../editor/quick_switch.dart';
 import '../widgets/overlay_card.dart';
+import '../widgets/shell_shortcuts.dart';
 import 'inbox_actions.dart';
 import 'inbox_canvas.dart';
 import '../tasks/model.dart';
@@ -36,6 +37,7 @@ class InboxPageState extends State<InboxPage> {
   InboxView _view = InboxView.list;
   final _composer = TextEditingController();
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   String _query = '';
   String? _folderId;
   Item? _openItem;
@@ -49,6 +51,7 @@ class InboxPageState extends State<InboxPage> {
   void dispose() {
     _composer.dispose();
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -255,7 +258,10 @@ class InboxPageState extends State<InboxPage> {
     final insets = PageInsets.of(context, includeTop: true);
     final sync = AppScope.maybeOf(context);
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
-    return Padding(
+    return CallbackShortcuts(
+      bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
+      child: Focus(
+        child: Padding(
       padding: insets,
       child: Material(
         key: const Key('pageInbox'),
@@ -280,6 +286,8 @@ class InboxPageState extends State<InboxPage> {
                   )
                 : _inboxBody(context, colors, sync, wide),
           ),
+        ),
+      ),
         ),
       ),
     );
@@ -371,6 +379,7 @@ class InboxPageState extends State<InboxPage> {
         TextField(
           key: const Key('inboxSearch'),
           controller: _search,
+          focusNode: _searchFocus,
           decoration: const InputDecoration(
             hintText: '搜索标题、正文或文件名…',
             prefixIcon: Icon(Icons.search),

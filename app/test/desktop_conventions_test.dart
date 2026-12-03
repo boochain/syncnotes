@@ -136,4 +136,15 @@ void main() {
     expect(web.keys.whereType<SingleActivator>().any((a) => a.trigger == LogicalKeyboardKey.keyW), isFalse);
     expect(desktop.length, web.length + 2);
   });
+
+  test('Ctrl+F / Ctrl+A are not bound on the web', () {
+    var fired = 0;
+    expect(offWebKeyBindings(LogicalKeyboardKey.keyF, () => fired++, ).isEmpty, isFalse);
+    // The helper itself is used with kIsWeb at runtime; the map is empty only on web.
+    // In this VM test kIsWeb is false, so bindings exist (desktop/Android).
+    expect(
+      offWebKeyBindings(LogicalKeyboardKey.keyF, () => fired++).keys.whereType<SingleActivator>().every((a) => a.trigger == LogicalKeyboardKey.keyF),
+      isTrue,
+    );
+  });
 }

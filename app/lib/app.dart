@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,7 @@ import 'platform/desktop.dart';
 import 'platform/support.dart';
 import 'sync/controller.dart';
 import 'sync/settings_prefs.dart';
+import 'theme/colors.dart';
 import 'theme/theme.dart';
 import 'widgets/app_shell.dart';
 
@@ -161,10 +163,14 @@ class SyncNotesAppState extends State<SyncNotesApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       builder: (context, child) {
+        final brightness = Theme.of(context).brightness;
         if (isDesktop && !inFlutterTest) {
-          unawaited(DesktopShell.instance.syncWindowTheme(Theme.of(context).brightness));
+          unawaited(DesktopShell.instance.syncWindowTheme(brightness));
         }
-        return child ?? const SizedBox.shrink();
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: systemOverlayFor(brightness, AppColors.of(brightness)),
+          child: child ?? const SizedBox.shrink(),
+        );
       },
       home: wrapped,
     );

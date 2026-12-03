@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,6 +11,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/confirm_card.dart';
 import '../widgets/overlay_card.dart';
+import '../widgets/shell_shortcuts.dart';
 
 void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String> ids) {
   final list = ids.toList();
@@ -152,17 +152,16 @@ class TrashPageState extends State<TrashPage> {
         const SingleActivator(LogicalKeyboardKey.enter): () => _restore(sync, _selected),
       if (sync != null && _selected.isNotEmpty)
         const SingleActivator(LogicalKeyboardKey.delete): () => _purge(sync, List.of(_selected), anchor: null),
-      if (!kIsWeb && items.isNotEmpty)
-        const SingleActivator(LogicalKeyboardKey.keyA, control: true): () {
+      ...offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
+      if (items.isNotEmpty)
+        ...offWebKeyBindings(LogicalKeyboardKey.keyA, () {
           setState(() {
             _selecting = true;
             _selected
               ..clear()
               ..addAll(items.map((i) => i.id));
           });
-        },
-      if (!kIsWeb)
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () => _searchFocus.requestFocus(),
+        }),
     };
 
     return Padding(

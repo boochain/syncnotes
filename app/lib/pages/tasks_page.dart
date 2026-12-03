@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../sync/controller.dart';
@@ -13,6 +14,7 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/progress_ring.dart';
+import '../widgets/shell_shortcuts.dart';
 import '../pages/inbox_actions.dart';
 import 'task_editor.dart';
 
@@ -29,6 +31,7 @@ class TasksPageState extends State<TasksPage> {
   SmartList _list = SmartList.overview;
   TaskSort _sort = TaskSort.importance;
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   String _query = '';
   final _stack = <String>[];
   final _editor = GlobalKey<TaskEditorState>();
@@ -38,6 +41,7 @@ class TasksPageState extends State<TasksPage> {
   @override
   void dispose() {
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -91,7 +95,10 @@ class TasksPageState extends State<TasksPage> {
     final sync = AppScope.maybeOf(context);
     final openId = openTaskId;
     final openItem = openId == null ? null : sync?.items[openId];
-    return Padding(
+    return CallbackShortcuts(
+      bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
+      child: Focus(
+        child: Padding(
       padding: insets,
       child: Material(
         key: const Key('pageTasks'),
@@ -113,6 +120,8 @@ class TasksPageState extends State<TasksPage> {
                   )
                 : _dashboard(context, colors, sync),
           ),
+        ),
+      ),
         ),
       ),
     );
@@ -145,6 +154,7 @@ class TasksPageState extends State<TasksPage> {
           TextField(
             key: const Key('taskSearch'),
             controller: _search,
+            focusNode: _searchFocus,
             decoration: InputDecoration(
               hintText: '搜索任务',
               isDense: true,

@@ -51,4 +51,30 @@ void main() {
     expect(theme.textTheme.bodyMedium?.fontFamily, 'Noto Sans SC');
     expect(theme.textTheme.titleMedium?.fontFamily, 'Noto Sans SC');
   });
+
+  test('theme exposes a visible focus ring and 2px focused input border', () {
+    final theme = buildAppTheme(Brightness.light);
+    expect(theme.focusColor.a, greaterThan(0));
+    final border = theme.inputDecorationTheme.focusedBorder;
+    expect(border, isA<OutlineInputBorder>());
+    expect((border! as OutlineInputBorder).borderSide.width, 2);
+    expect((border as OutlineInputBorder).borderSide.color, AppColors.light.accent);
+  });
+
+  test('tap targets are padded on Android; compact density is for native desktop only', () {
+    // flutter test defaults to TargetPlatform.android, and kIsWeb is false.
+    expect(usePaddedTapTargets, isTrue);
+    expect(useCompactDensity, isFalse);
+    final theme = buildAppTheme(Brightness.light);
+    expect(theme.materialTapTargetSize, MaterialTapTargetSize.padded);
+    expect(theme.visualDensity, VisualDensity.standard);
+  });
+
+  test('system overlay icons flip with the theme', () {
+    final light = systemOverlayFor(Brightness.light, AppColors.light);
+    final dark = systemOverlayFor(Brightness.dark, AppColors.dark);
+    expect(light.statusBarIconBrightness, Brightness.dark);
+    expect(dark.statusBarIconBrightness, Brightness.light);
+    expect(light.statusBarColor, Colors.transparent);
+  });
 }

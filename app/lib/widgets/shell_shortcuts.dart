@@ -24,3 +24,17 @@ Map<ShortcutActivator, VoidCallback> shellShortcutBindings({
     },
   };
 }
+
+
+/// Bind Ctrl/Cmd+[key] only off the web, so we do not steal browser shortcuts
+/// such as Ctrl+F (find in page), Ctrl+A (select all) or Ctrl+W (close tab).
+Map<ShortcutActivator, VoidCallback> offWebKeyBindings(
+  LogicalKeyboardKey key,
+  VoidCallback onActivate,
+) {
+  if (kIsWeb) return const {};
+  return {
+    SingleActivator(key, control: true): onActivate,
+    SingleActivator(key, meta: true): onActivate,
+  };
+}
