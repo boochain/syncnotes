@@ -51,9 +51,16 @@ jobs:
 
   app-test:
     name: App analyze & tests
+    needs: [server-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-bin-for-e2e
+          path: server-bin
+      - name: Make server binary executable
+        run: chmod +x server-bin/syncnotes-server
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -62,8 +69,10 @@ jobs:
       - name: Analyze
         working-directory: app
         run: flutter analyze
-      - name: Test (foundation unit + widget)
+      - name: Test (unit, widget, auth/sync e2e)
         working-directory: app
+        env:
+          SYNCNOTES_SERVER_BIN: ${{ github.workspace }}/server-bin/syncnotes-server
         run: flutter test
 
 

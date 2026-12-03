@@ -11,7 +11,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light));
+    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('pageInbox')), findsOneWidget);
@@ -36,7 +36,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light));
+    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('inboxFilter-messages')), findsOneWidget);
@@ -54,7 +54,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light));
+    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     final card = tester.getRect(find.byKey(const Key('pageInbox')));
@@ -71,7 +71,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light));
+    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('sidebarSettings')));

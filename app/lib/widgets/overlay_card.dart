@@ -71,17 +71,18 @@ class OverlayCard extends StatelessWidget {
 Future<T?> showOverlayCard<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool barrierDismissible = true,
 }) {
   final reduce = MediaQuery.disableAnimationsOf(context);
   return showGeneralDialog<T>(
     context: context,
-    barrierDismissible: true,
+    barrierDismissible: barrierDismissible,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.transparent,
     transitionDuration: reduce ? Duration.zero : Motion.dialogEnter,
     pageBuilder: (context, animation, secondary) {
       return LightScrim(
-        onDismiss: () => Navigator.of(context).maybePop(),
+        onDismiss: barrierDismissible ? () => Navigator.of(context).maybePop() : () {},
         child: Center(
           child: GestureDetector(
             onTap: () {}, // keep taps on the card from dismissing
