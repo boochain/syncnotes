@@ -28,31 +28,32 @@ ItemPriority priorityFrom(Object? raw) {
 }
 
 String priorityWire(ItemPriority p) => switch (p) {
-      ItemPriority.urgent => 'urgent',
-      ItemPriority.important => 'important',
-      ItemPriority.todo => 'todo',
-      ItemPriority.idea => 'idea',
-      ItemPriority.memo => 'memo',
-      ItemPriority.standard => 'default',
-    };
+  ItemPriority.urgent => 'urgent',
+  ItemPriority.important => 'important',
+  ItemPriority.todo => 'todo',
+  ItemPriority.idea => 'idea',
+  ItemPriority.memo => 'memo',
+  ItemPriority.standard => 'default',
+};
 
 String priorityLabel(ItemPriority p) => switch (p) {
-      ItemPriority.urgent => '紧急',
-      ItemPriority.important => '重要',
-      ItemPriority.todo => '待办',
-      ItemPriority.idea => '灵感',
-      ItemPriority.memo => '备忘',
-      ItemPriority.standard => '默认',
-    };
+  ItemPriority.urgent => '紧急',
+  ItemPriority.important => '重要',
+  ItemPriority.todo => '待办',
+  ItemPriority.idea => '灵感',
+  ItemPriority.memo => '备忘',
+  ItemPriority.standard => '默认',
+};
 
 Color priorityColor(ItemPriority p, AppColors colors) => switch (p) {
-      ItemPriority.urgent => colors.danger,
-      ItemPriority.important => colors.warning,
-      ItemPriority.todo => colors.accent,
-      ItemPriority.idea => colors.isDark ? const Color(0xFFBF5AF2) : const Color(0xFFAF52DE),
-      ItemPriority.memo => colors.success,
-      ItemPriority.standard => colors.text3,
-    };
+  ItemPriority.urgent => colors.danger,
+  ItemPriority.important => colors.warning,
+  ItemPriority.todo => colors.accent,
+  ItemPriority.idea =>
+    colors.isDark ? const Color(0xFFBF5AF2) : const Color(0xFFAF52DE),
+  ItemPriority.memo => colors.success,
+  ItemPriority.standard => colors.text3,
+};
 
 bool isCalendarType(String type) => type == 'calendar' || type == 'event';
 
@@ -61,26 +62,26 @@ bool isNoteType(String type) => type == 'note' || type == 'page';
 bool isFileType(String type) => type == 'file' || type == 'folder';
 
 String typeLabel(String type) => switch (type) {
-      'message' => '消息',
-      'note' => '笔记',
-      'page' => '页面',
-      'block' => '内容块',
-      'file' => '文件',
-      'folder' => '文件夹',
-      'task' => '任务',
-      _ => type,
-    };
+  'message' => '消息',
+  'note' => '笔记',
+  'page' => '页面',
+  'block' => '内容块',
+  'file' => '文件',
+  'folder' => '文件夹',
+  'task' => '任务',
+  _ => type,
+};
 
 IconData typeIcon(String type) => switch (type) {
-      'message' => Icons.chat_bubble_outline,
-      'note' => Icons.sticky_note_2_outlined,
-      'page' => Icons.description_outlined,
-      'block' => Icons.notes_outlined,
-      'file' => Icons.insert_drive_file_outlined,
-      'folder' => Icons.folder_outlined,
-      'task' => Icons.check_circle_outline,
-      _ => Icons.inventory_2_outlined,
-    };
+  'message' => Icons.chat_bubble_outline,
+  'note' => Icons.sticky_note_2_outlined,
+  'page' => Icons.description_outlined,
+  'block' => Icons.notes_outlined,
+  'file' => Icons.insert_drive_file_outlined,
+  'folder' => Icons.folder_outlined,
+  'task' => Icons.check_circle_outline,
+  _ => Icons.inventory_2_outlined,
+};
 
 extension InboxItem on Item {
   ItemPriority get priority => priorityFrom(payload['priority']);
@@ -95,7 +96,8 @@ extension InboxItem on Item {
     final text = payload['text'];
     if (text is String && text.trim().isNotEmpty) {
       final line = text.trim().split('\n').first;
-      return line.length <= 80 ? line : '${line.substring(0, 80)}…';
+      final clipped = clipGraphemes(line, 80);
+      return clipped == line ? line : '$clipped…';
     }
     return '（无标题）';
   }
@@ -116,9 +118,15 @@ extension InboxItem on Item {
     return int.tryParse('$n');
   }
 
-  double? get canvasX => _coord(payload['canvas_x'] ?? (payload['canvas'] is Map ? (payload['canvas'] as Map)['x'] : null));
+  double? get canvasX => _coord(
+    payload['canvas_x'] ??
+        (payload['canvas'] is Map ? (payload['canvas'] as Map)['x'] : null),
+  );
 
-  double? get canvasY => _coord(payload['canvas_y'] ?? (payload['canvas'] is Map ? (payload['canvas'] as Map)['y'] : null));
+  double? get canvasY => _coord(
+    payload['canvas_y'] ??
+        (payload['canvas'] is Map ? (payload['canvas'] as Map)['y'] : null),
+  );
 
   bool get isFolder => type == 'folder';
   bool get isFile => type == 'file';
@@ -155,7 +163,11 @@ List<String> descendantIds(String id, Map<String, Item> all) {
   return out;
 }
 
-bool wouldCycle({required String id, required String? newParent, required Map<String, Item> all}) {
+bool wouldCycle({
+  required String id,
+  required String? newParent,
+  required Map<String, Item> all,
+}) {
   if (newParent == null || newParent.isEmpty) return false;
   if (newParent == id) return true;
   var cur = newParent;
@@ -183,11 +195,18 @@ bool matchesQuery(Item item, String query) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return true;
   bool has(Object? v) => v != null && v.toString().toLowerCase().contains(q);
-  if (has(item.displayTitle) || has(item.bodyText) || has(item.type) || has(item.fileName)) {
+  if (has(item.displayTitle) ||
+      has(item.bodyText) ||
+      has(item.type) ||
+      has(item.fileName)) {
     return true;
   }
   for (final entry in item.payload.entries) {
-    if (entry.key == 'conflict_of' || entry.key == 'canvas_x' || entry.key == 'canvas_y') continue;
+    if (entry.key == 'conflict_of' ||
+        entry.key == 'canvas_x' ||
+        entry.key == 'canvas_y') {
+      continue;
+    }
     if (has(entry.value)) return true;
   }
   return false;
@@ -209,8 +228,7 @@ List<Item> selectInboxItems({
     if (searching) return matchesQuery(item, query);
     if (folderId == null) return isInboxRoot(item, items);
     return item.parentId == folderId;
-  }).toList()
-    ..sort(compareInboxItems);
+  }).toList()..sort(compareInboxItems);
   return list;
 }
 
@@ -218,7 +236,9 @@ String formatFileSize(int? bytes) {
   if (bytes == null) return '';
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
 }
 

@@ -11,7 +11,7 @@ use crate::protocol::{
     revision_from_cursor, Change, ClientMessage, Item, ServerMessage,
 };
 use crate::state::AppState;
-use crate::storage::AccessRow;
+use crate::storage::{AccessRow, ApplyOutcome};
 use crate::transport::{self, Sealed};
 
 fn sealed_frame(msg: &ServerMessage, key: &[u8; 32]) -> Message {
@@ -279,32 +279,11 @@ enum ApplyResult {
 }
 
 fn apply_one(state: &AppState, user_id: &str, change: &Change) -> Result<ApplyResult, ApiError> {
-    if change.id.is_empty() || change.client_mutation_id.is_empty() {
-        return Err(ApiError::bad("变更缺少 id 或 client_mutation_id"));
-    }
-    if change.item_type.is_empty() {
-        return Err(ApiError::bad("变更缺少 type"));
-    }
-    if let Some(existing) = state.db().mutation_item(user_id, &change.client_mutation_id)? {
-        return Ok(ApplyResult::Idempotent(existing));
-    }
-    let current = state.db().item(user_id, &change.id)?;
-    match current {
-        None if change.base_revision == 0 => {
-            let item = state.db().commit_change(user_id, change)?;
-            Ok(ApplyResult::Applied(item))
-        }
-        None => {
-            // Client thought the item existed. Treat as a conflict against an empty
-            // tombstone? The item is gone — tell the client to keep a copy by
-            // synthesizing no server item. Simpler: reject with error.
-            Err(ApiError::bad("条目不存在，请用 base_revision 0 创建"))
-        }
-        Some(item) if item.revision == change.base_revision => {
-            let item = state.db().commit_change(user_id, change)?;
-            Ok(ApplyResult::Applied(item))
-        }
-        Some(item) => Ok(ApplyResult::Conflict(item)),
+    match state.db().apply_change(user_id, change)? {
+        ApplyOutcome::Applied(item) => Ok(ApplyResult::Applied(item)),
+        ApplyOutcome::Idempotent(item) => Ok(ApplyResult::Idempotent(item)),
+        ApplyOutcome::Conflict(item) => Ok(ApplyResult::Conflict(item)),
+        ApplyOutcome::Missing => Err(ApiError::bad("条目不存在，请用 base_revision 0 创建")),
     }
 }
 

@@ -421,6 +421,46 @@ async fn sync_push_pull_idempotent_and_conflict() {
     .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body[0]["item"]["type"], "future_widget");
+
+    // Two edits of the same base in one batch: the first commits, the second
+    // conflicts. The revision check runs inside the write, so the second sees
+    // the revision the first just stored.
+    let both = json!({
+        "changes": [
+            {
+                "id": "33333333-3333-3333-3333-333333333333",
+                "type": "note",
+                "base_revision": 0,
+                "client_mutation_id": "mut-e1",
+                "lifecycle": "active",
+                "payload": { "title": "一", "custom": true }
+            },
+            {
+                "id": "33333333-3333-3333-3333-333333333333",
+                "type": "note",
+                "base_revision": 0,
+                "client_mutation_id": "mut-e2",
+                "lifecycle": "active",
+                "payload": { "title": "二", "custom": true }
+            }
+        ]
+    });
+    let (status, body) = call(
+        &app,
+        &session,
+        "POST",
+        "/v1/sync/push",
+        auth.as_deref(),
+        both,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body[0]["type"], "apply");
+    assert_eq!(body[0]["item"]["payload"]["title"], "一");
+    assert_eq!(body[0]["item"]["payload"]["custom"], true);
+    assert_eq!(body[1]["type"], "conflict");
+    assert_eq!(body[1]["rejected"]["client_mutation_id"], "mut-e2");
+    assert_eq!(body[1]["server"]["payload"]["title"], "一");
 }
 
 #[tokio::test]

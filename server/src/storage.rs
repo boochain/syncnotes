@@ -14,6 +14,18 @@ pub struct Storage {
     conn: Mutex<Connection>,
 }
 
+/// Result of applying one change while holding the database lock.
+#[derive(Debug)]
+pub enum ApplyOutcome {
+    Applied(Item),
+    /// The same `client_mutation_id` was already committed.
+    Idempotent(Item),
+    /// `base_revision` does not match the row that exists now.
+    Conflict(Item),
+    /// The client named a revision but the id is not in this account.
+    Missing,
+}
+
 #[derive(Debug, Clone)]
 pub struct User {
     pub id: String,
@@ -348,20 +360,66 @@ impl Storage {
         self.item(user_id, &item_id)
     }
 
-    /// Apply a new change when the base revision matches. Returns the committed item.
-    pub fn commit_change(&self, user_id: &str, change: &Change) -> Result<Item, ApiError> {
+    /// Apply [change] in one transaction: idempotency, the base-revision check,
+    /// and the write share a single lock. Two overlapping pushes cannot both
+    /// observe the same revision and then both commit.
+    pub fn apply_change(&self, user_id: &str, change: &Change) -> Result<ApplyOutcome, ApiError> {
+        if change.id.is_empty() || change.client_mutation_id.is_empty() {
+            return Err(ApiError::bad("变更缺少 id 或 client_mutation_id"));
+        }
+        if change.item_type.is_empty() {
+            return Err(ApiError::bad("变更缺少 type"));
+        }
         let now = now_ms();
         let payload = serde_json::to_string(&change.payload).unwrap_or_else(|_| "{}".into());
         let conn = self.conn.lock().expect("db");
         let tx = conn.unchecked_transaction()?;
-        let current: Option<(u64, i64)> = tx
+
+        let existing_mut: Option<String> = tx
             .query_row(
-                "SELECT revision, created_at FROM items WHERE user_id = ? AND id = ?",
-                params![user_id, change.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                "SELECT item_id FROM mutations WHERE user_id = ? AND mutation_id = ?",
+                params![user_id, change.client_mutation_id],
+                |r| r.get(0),
             )
             .optional()?;
-        let created_at = current.map(|c| c.1).unwrap_or(now);
+        if let Some(item_id) = existing_mut {
+            let item = tx
+                .query_row(
+                    "SELECT id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at
+                     FROM items WHERE user_id = ? AND id = ?",
+                    params![user_id, item_id],
+                    row_to_item,
+                )
+                .optional()?;
+            drop(tx);
+            return Ok(match item {
+                Some(item) => ApplyOutcome::Idempotent(item),
+                None => ApplyOutcome::Missing,
+            });
+        }
+
+        let current = tx
+            .query_row(
+                "SELECT id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at
+                 FROM items WHERE user_id = ? AND id = ?",
+                params![user_id, change.id],
+                row_to_item,
+            )
+            .optional()?;
+        match &current {
+            None if change.base_revision != 0 => {
+                drop(tx);
+                return Ok(ApplyOutcome::Missing);
+            }
+            Some(item) if item.revision != change.base_revision => {
+                let item = item.clone();
+                drop(tx);
+                return Ok(ApplyOutcome::Conflict(item));
+            }
+            _ => {}
+        }
+
+        let created_at = current.as_ref().map(|c| c.created_at).unwrap_or(now);
         let latest: u64 = tx
             .query_row(
                 "SELECT COALESCE(latest_revision, 0) FROM user_seq WHERE user_id = ?",
@@ -409,7 +467,7 @@ impl Storage {
             params![user_id, revision, change.id],
         )?;
         tx.commit()?;
-        Ok(Item {
+        Ok(ApplyOutcome::Applied(Item {
             id: change.id.clone(),
             item_type: change.item_type.clone(),
             parent_id: change.parent_id.clone(),
@@ -419,7 +477,16 @@ impl Storage {
             last_mutation_id: Some(change.client_mutation_id.clone()),
             updated_at: now,
             created_at,
-        })
+        }))
+    }
+
+    /// Apply a change, returning the stored item. A stale base revision is an error.
+    pub fn commit_change(&self, user_id: &str, change: &Change) -> Result<Item, ApiError> {
+        match self.apply_change(user_id, change)? {
+            ApplyOutcome::Applied(item) | ApplyOutcome::Idempotent(item) => Ok(item),
+            ApplyOutcome::Conflict(_) => Err(ApiError::conflict("修订已过期")),
+            ApplyOutcome::Missing => Err(ApiError::bad("条目不存在，请用 base_revision 0 创建")),
+        }
     }
 
     pub fn latest_revision(&self, user_id: &str) -> Result<u64, ApiError> {
@@ -727,9 +794,14 @@ impl Storage {
                 lifecycle: Lifecycle::Purged,
                 payload: item.payload.clone(),
             };
-            // commit_change locks again; if the item was updated concurrently, skip.
-            let committed = self.commit_change(&user_id, &change)?;
-            out.push((user_id, committed));
+            // Re-check the revision inside the write. A concurrent edit wins;
+            // that row is no longer the expired trash snapshot we read.
+            match self.apply_change(&user_id, &change)? {
+                ApplyOutcome::Applied(committed) | ApplyOutcome::Idempotent(committed) => {
+                    out.push((user_id, committed));
+                }
+                ApplyOutcome::Conflict(_) | ApplyOutcome::Missing => {}
+            }
         }
         Ok(out)
     }

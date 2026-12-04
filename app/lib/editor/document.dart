@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 
+import '../sync/models.dart';
 import 'block.dart';
 import 'spans.dart';
 
@@ -67,21 +68,27 @@ class EditorDocument {
   }
 
   void _pushUndo() {
-    _undo.add(_Snap(title, icon, coverColor, [for (final b in blocks) b.copy()]));
+    _undo.add(
+      _Snap(title, icon, coverColor, [for (final b in blocks) b.copy()]),
+    );
     if (_undo.length > 80) _undo.removeAt(0);
     _redo.clear();
   }
 
   void undo() {
     if (_undo.isEmpty) return;
-    _redo.add(_Snap(title, icon, coverColor, [for (final b in blocks) b.copy()]));
+    _redo.add(
+      _Snap(title, icon, coverColor, [for (final b in blocks) b.copy()]),
+    );
     final s = _undo.removeLast();
     _restore(s);
   }
 
   void redo() {
     if (_redo.isEmpty) return;
-    _undo.add(_Snap(title, icon, coverColor, [for (final b in blocks) b.copy()]));
+    _undo.add(
+      _Snap(title, icon, coverColor, [for (final b in blocks) b.copy()]),
+    );
     _restore(_redo.removeLast());
   }
 
@@ -107,11 +114,21 @@ class EditorDocument {
     var index = siblings.indexWhere((b) => b.id == afterId);
     if (afterId == null) index = siblings.length - 1;
     final prevOrder = index >= 0 ? siblings[index].order : 0;
-    final nextOrder = index + 1 < siblings.length ? siblings[index + 1].order : prevOrder + 2000;
+    final nextOrder = index + 1 < siblings.length
+        ? siblings[index + 1].order
+        : prevOrder + 2000;
     var order = prevOrder + ((nextOrder - prevOrder) ~/ 2);
-    if (order <= prevOrder || (index + 1 < siblings.length && order >= nextOrder)) {
+    if (order <= prevOrder ||
+        (index + 1 < siblings.length && order >= nextOrder)) {
       _reindex(parentId);
-      return insert(afterId: afterId, parentId: parentId, type: type, text: text, indent: indent, recordUndo: false);
+      return insert(
+        afterId: afterId,
+        parentId: parentId,
+        type: type,
+        text: text,
+        indent: indent,
+        recordUndo: false,
+      );
     }
     final after = afterId == null ? null : byId(afterId);
     final block = EditorBlock(
@@ -135,7 +152,9 @@ class EditorDocument {
 
   void ensureMinimum() {
     if (childrenOf(null).isEmpty) {
-      blocks.add(EditorBlock(id: _uuid.v4(), type: BlockType.paragraph, order: 1000));
+      blocks.add(
+        EditorBlock(id: _uuid.v4(), type: BlockType.paragraph, order: 1000),
+      );
     }
   }
 
@@ -151,16 +170,39 @@ class EditorDocument {
       if (s.end <= cut) {
         leftSpans.add(s.copy());
       } else if (s.start >= cut) {
-        rightSpans.add(InlineSpanMark(start: s.start - cut, end: s.end - cut, marks: {...s.marks}, href: s.href));
+        rightSpans.add(
+          InlineSpanMark(
+            start: s.start - cut,
+            end: s.end - cut,
+            marks: {...s.marks},
+            href: s.href,
+          ),
+        );
       } else {
-        leftSpans.add(InlineSpanMark(start: s.start, end: cut, marks: {...s.marks}, href: s.href));
-        rightSpans.add(InlineSpanMark(start: 0, end: s.end - cut, marks: {...s.marks}, href: s.href));
+        leftSpans.add(
+          InlineSpanMark(
+            start: s.start,
+            end: cut,
+            marks: {...s.marks},
+            href: s.href,
+          ),
+        );
+        rightSpans.add(
+          InlineSpanMark(
+            start: 0,
+            end: s.end - cut,
+            marks: {...s.marks},
+            href: s.href,
+          ),
+        );
       }
     }
     block.text = left;
     block.spans = leftSpans;
     var newType = block.type;
-    if (block.type == BlockType.heading1 || block.type == BlockType.heading2 || block.type == BlockType.heading3) {
+    if (block.type == BlockType.heading1 ||
+        block.type == BlockType.heading2 ||
+        block.type == BlockType.heading3) {
       newType = BlockType.paragraph;
     }
     if (block.type == BlockType.todo && left.isEmpty) {
@@ -168,11 +210,22 @@ class EditorDocument {
     }
     String? parent = block.parentBlockId;
     String? after = block.id;
-    if (block.type == BlockType.toggle && cut >= block.text.length && !block.collapsed) {
+    if (block.type == BlockType.toggle &&
+        cut >= block.text.length &&
+        !block.collapsed) {
       parent = block.id;
-      after = childrenOf(block.id).isEmpty ? null : childrenOf(block.id).last.id;
+      after = childrenOf(block.id).isEmpty
+          ? null
+          : childrenOf(block.id).last.id;
     }
-    final created = insert(afterId: after, parentId: parent, type: newType, text: right, indent: block.indent, recordUndo: false);
+    final created = insert(
+      afterId: after,
+      parentId: parent,
+      type: newType,
+      text: right,
+      indent: block.indent,
+      recordUndo: false,
+    );
     created.spans = rightSpans;
     if (created.type == BlockType.todo) created.checked = false;
     return created;
@@ -184,7 +237,9 @@ class EditorDocument {
     final index = visible.indexWhere((b) => b.id == id);
     if (index <= 0) {
       final block = byId(id);
-      if (block != null && block.type != BlockType.paragraph && block.text.isEmpty) {
+      if (block != null &&
+          block.type != BlockType.paragraph &&
+          block.text.isEmpty) {
         _pushUndo();
         block.type = BlockType.paragraph;
         block.wireType = null;
@@ -208,12 +263,19 @@ class EditorDocument {
     prev.spans = [
       ...prev.spans,
       for (final s in block.spans)
-        InlineSpanMark(start: s.start + caret, end: s.end + caret, marks: {...s.marks}, href: s.href),
+        InlineSpanMark(
+          start: s.start + caret,
+          end: s.end + caret,
+          marks: {...s.marks},
+          href: s.href,
+        ),
     ];
     prev.text = '${prev.text}${block.text}';
     // Adopt children of the merged block.
     for (final child in childrenOf(block.id)) {
-      child.parentBlockId = prev.type == BlockType.toggle ? prev.id : block.parentBlockId;
+      child.parentBlockId = prev.type == BlockType.toggle
+          ? prev.id
+          : block.parentBlockId;
     }
     _remove(block);
     return (prev, caret);
@@ -237,14 +299,22 @@ class EditorDocument {
 
   void setType(String id, BlockType type, {String? unknownWire}) {
     final block = byId(id);
-    if (block == null || (block.type == type && type != BlockType.unknown)) return;
+    if (block == null || (block.type == type && type != BlockType.unknown)) {
+      return;
+    }
     _pushUndo();
     block.type = type;
     block.wireType = type == BlockType.unknown ? unknownWire : null;
     if (type != BlockType.todo) block.checked = false;
   }
 
-  void setText(String id, String text, {int? replaceStart, int? deleted, int? inserted}) {
+  void setText(
+    String id,
+    String text, {
+    int? replaceStart,
+    int? deleted,
+    int? inserted,
+  }) {
     final block = byId(id);
     if (block == null) return;
     if (replaceStart != null && deleted != null && inserted != null) {
@@ -278,7 +348,13 @@ class EditorDocument {
     final block = byId(id);
     if (block == null) return;
     _pushUndo();
-    block.spans = toggleMarks(block.spans, start: start, end: end, mark: mark, href: href);
+    block.spans = toggleMarks(
+      block.spans,
+      start: start,
+      end: end,
+      mark: mark,
+      href: href,
+    );
   }
 
   void setIndent(String id, int delta) {
@@ -290,7 +366,9 @@ class EditorDocument {
       if (delta > 0) {
         final visible = visibleBlocks();
         final i = visible.indexWhere((b) => b.id == id);
-        if (i > 0 && visible[i - 1].type == BlockType.toggle && block.parentBlockId != visible[i - 1].id) {
+        if (i > 0 &&
+            visible[i - 1].type == BlockType.toggle &&
+            block.parentBlockId != visible[i - 1].id) {
           _pushUndo();
           block.parentBlockId = visible[i - 1].id;
           block.indent = 0;
@@ -323,7 +401,12 @@ class EditorDocument {
   /// Reorder [id] so it sits at [toIndex] among its current siblings.
   void reorderVisible(int fromIndex, int toIndex) {
     final visible = visibleBlocks();
-    if (fromIndex < 0 || toIndex < 0 || fromIndex >= visible.length || toIndex >= visible.length) return;
+    if (fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= visible.length ||
+        toIndex >= visible.length) {
+      return;
+    }
     final moving = visible[fromIndex];
     final target = visible[toIndex];
     if (moving.id == target.id) return;
@@ -332,7 +415,9 @@ class EditorDocument {
     final siblings = childrenOf(moving.parentBlockId);
     siblings.removeWhere((b) => b.id == moving.id);
     final insertAt = siblings.indexWhere((b) => b.id == target.id);
-    final idx = insertAt < 0 ? siblings.length : (fromIndex < toIndex ? insertAt + 1 : insertAt);
+    final idx = insertAt < 0
+        ? siblings.length
+        : (fromIndex < toIndex ? insertAt + 1 : insertAt);
     siblings.insert(idx.clamp(0, siblings.length), moving);
     for (var i = 0; i < siblings.length; i++) {
       siblings[i].order = (i + 1) * 1000;
@@ -375,7 +460,7 @@ class EditorDocument {
       if (buf.length >= max) break;
     }
     final s = buf.toString();
-    return s.length <= max ? s : s.substring(0, max);
+    return clipGraphemes(s, max);
   }
 
   /// Build a document from a page item plus its child block items.
@@ -383,7 +468,10 @@ class EditorDocument {
     required String pageId,
     required String pageType,
     required Map<String, dynamic> pagePayload,
-    required List<(String id, String? parentId, int revision, Map<String, dynamic> payload)> blockItems,
+    required List<
+      (String id, String? parentId, int revision, Map<String, dynamic> payload)
+    >
+    blockItems,
   }) {
     final doc = EditorDocument(
       pageId: pageId,
@@ -395,7 +483,14 @@ class EditorDocument {
     if (blockItems.isNotEmpty) {
       for (final (id, parentId, revision, payload) in blockItems) {
         final parentBlockId = parentId == pageId ? null : parentId;
-        doc.blocks.add(EditorBlock.fromPayload(id, payload, parentBlockId: parentBlockId, revision: revision));
+        doc.blocks.add(
+          EditorBlock.fromPayload(
+            id,
+            payload,
+            parentBlockId: parentBlockId,
+            revision: revision,
+          ),
+        );
       }
     } else if (pagePayload['blocks'] is List) {
       var order = 1000;
@@ -405,15 +500,30 @@ class EditorDocument {
         final id = (map['id'] ?? const Uuid().v4()).toString();
         map['order'] = map['order'] ?? order;
         order += 1000;
-        doc.blocks.add(EditorBlock.fromPayload(id, map, parentBlockId: map['parent_block_id'] as String?));
+        doc.blocks.add(
+          EditorBlock.fromPayload(
+            id,
+            map,
+            parentBlockId: map['parent_block_id'] as String?,
+          ),
+        );
       }
     } else {
       final body = (pagePayload['body'] ?? '').toString();
-      final text = body.isNotEmpty ? body : (pagePayload['text'] ?? '').toString();
+      final text = body.isNotEmpty
+          ? body
+          : (pagePayload['text'] ?? '').toString();
       // Only treat leftover text as a body when it is not just the title.
       final title = doc.title;
       if (text.isNotEmpty && text != title) {
-        doc.blocks.add(EditorBlock(id: const Uuid().v4(), type: BlockType.paragraph, text: text, order: 1000));
+        doc.blocks.add(
+          EditorBlock(
+            id: const Uuid().v4(),
+            type: BlockType.paragraph,
+            text: text,
+            order: 1000,
+          ),
+        );
       }
     }
     doc.ensureMinimum();

@@ -23,7 +23,11 @@ import 'url.dart';
 enum SyncStatus { signedOut, connecting, online, offline, syncing }
 
 class SyncNowResult {
-  const SyncNowResult({required this.ok, required this.uploaded, required this.message});
+  const SyncNowResult({
+    required this.ok,
+    required this.uploaded,
+    required this.message,
+  });
   final bool ok;
   final int uploaded;
   final String message;
@@ -37,10 +41,10 @@ class SyncController extends ChangeNotifier {
     this.deviceName = 'Flutter',
     this.pollInterval = const Duration(seconds: 20),
     BackupIo? backupIo,
-  })  : _http = httpClient ?? http.Client(),
-        _ownsHttp = httpClient == null,
-        store = SessionStore(prefs),
-        backupIo = backupIo ?? const FileBackupIo();
+  }) : _http = httpClient ?? http.Client(),
+       _ownsHttp = httpClient == null,
+       store = SessionStore(prefs),
+       backupIo = backupIo ?? const FileBackupIo();
 
   final SharedPreferences prefs;
   final SessionStore store;
@@ -50,6 +54,7 @@ class SyncController extends ChangeNotifier {
   final http.Client _http;
   final bool _ownsHttp;
   final String deviceName;
+
   /// Background HTTP poll. Set to [Duration.zero] in tests so pumpAndSettle can finish.
   final Duration pollInterval;
   final _uuid = const Uuid();
@@ -73,6 +78,11 @@ class SyncController extends ChangeNotifier {
   bool _flushing = false;
   bool _flushAgain = false;
   bool _closed = false;
+
+  /// Mutation ids copied into the push that is currently on the wire.
+  /// A follow-up edit must not rewrite those rows; it queues a new change
+  /// that is rebased onto the ack.
+  final Set<String> _inFlight = {};
 
   bool get signedIn => session != null && session!.refreshToken.isNotEmpty;
 
@@ -217,7 +227,10 @@ class SyncController extends ChangeNotifier {
 
   Future<String> newRecoveryCode(String password) async {
     await _ensureAccess();
-    return api!.newRecoveryCode(access: session!.accessToken, password: password);
+    return api!.newRecoveryCode(
+      access: session!.accessToken,
+      password: password,
+    );
   }
 
   Future<void> logout() async {
@@ -287,20 +300,36 @@ class SyncController extends ChangeNotifier {
     final nextPayload = payload == null
         ? existing.payload
         : mergePayload
-            ? <String, dynamic>{...existing.payload, ...payload}
-            : payload;
+        ? <String, dynamic>{...existing.payload, ...payload}
+        : payload;
     final nextParent = clearParent ? null : (parentId ?? existing.parentId);
     final nextLife = lifecycle ?? existing.lifecycle;
-    final change = Change(
-      id: id,
-      type: existing.type,
-      parentId: nextParent,
-      baseRevision: existing.revision,
-      clientMutationId: _uuid.v4(),
-      clientTime: DateTime.now().millisecondsSinceEpoch,
-      lifecycle: nextLife,
-      payload: nextPayload,
-    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final queued = _indexOfQueued(id);
+    late final Change change;
+    if (queued >= 0) {
+      // Not on the wire yet: fold into the pending change and keep its base.
+      change = outbox[queued].copyWith(
+        parentId: nextParent,
+        clearParent: clearParent,
+        lifecycle: nextLife,
+        payload: nextPayload,
+        clientTime: now,
+      );
+      outbox[queued] = change;
+    } else {
+      change = Change(
+        id: id,
+        type: existing.type,
+        parentId: nextParent,
+        baseRevision: existing.revision,
+        clientMutationId: _uuid.v4(),
+        clientTime: now,
+        lifecycle: nextLife,
+        payload: nextPayload,
+      );
+      outbox.add(change);
+    }
     items[id] = existing.copyWith(
       parentId: nextParent,
       clearParent: clearParent,
@@ -310,7 +339,6 @@ class SyncController extends ChangeNotifier {
       lastMutationId: change.clientMutationId,
       updatedAt: change.clientTime,
     );
-    outbox.add(change);
     await _persist();
     notifyListeners();
     if (flush) unawaited(syncNow());
@@ -424,7 +452,11 @@ class SyncController extends ChangeNotifier {
   Future<void> trashItem(String id) async {
     final ids = [id, ...descendantIds(id, items)];
     for (var i = 0; i < ids.length; i++) {
-      await enqueueUpdate(ids[i], lifecycle: Lifecycle.trashed, flush: i == ids.length - 1);
+      await enqueueUpdate(
+        ids[i],
+        lifecycle: Lifecycle.trashed,
+        flush: i == ids.length - 1,
+      );
     }
   }
 
@@ -443,8 +475,17 @@ class SyncController extends ChangeNotifier {
 
   List<Item> folders({String? excludeId}) {
     return items.values
-        .where((i) => i.isFolder && i.lifecycle == Lifecycle.active && i.id != excludeId)
-        .where((i) => excludeId == null || !wouldCycle(id: excludeId, newParent: i.id, all: items))
+        .where(
+          (i) =>
+              i.isFolder &&
+              i.lifecycle == Lifecycle.active &&
+              i.id != excludeId,
+        )
+        .where(
+          (i) =>
+              excludeId == null ||
+              !wouldCycle(id: excludeId, newParent: i.id, all: items),
+        )
         .toList()
       ..sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
   }
@@ -464,9 +505,18 @@ class SyncController extends ChangeNotifier {
     try {
       await _ensureAccess();
       if (outbox.isNotEmpty) {
-        final result = await _authed((access) => api!.push(access: access, changes: List.of(outbox)));
-        _applyPushResult(result);
-        await _persist();
+        _coalesceOutbox();
+        final batch = List.of(outbox);
+        _inFlight.addAll(batch.map((c) => c.clientMutationId));
+        try {
+          final result = await _authed(
+            (access) => api!.push(access: access, changes: batch),
+          );
+          _applyPushResult(result);
+          await _persist();
+        } finally {
+          _inFlight.removeAll(batch.map((c) => c.clientMutationId));
+        }
       }
       final pulled = await _authed(
         (access) => api!.pull(access: access, cursor: session!.cursor),
@@ -537,7 +587,11 @@ class SyncController extends ChangeNotifier {
     for (var i = 0; i < list.length; i++) {
       final item = items[list[i]];
       if (item == null || item.lifecycle != Lifecycle.trashed) continue;
-      await enqueueUpdate(list[i], lifecycle: Lifecycle.active, flush: i == list.length - 1);
+      await enqueueUpdate(
+        list[i],
+        lifecycle: Lifecycle.active,
+        flush: i == list.length - 1,
+      );
     }
   }
 
@@ -552,12 +606,20 @@ class SyncController extends ChangeNotifier {
       return item != null && item.lifecycle != Lifecycle.purged;
     }).toList();
     for (var i = 0; i < list.length; i++) {
-      await enqueueUpdate(list[i], lifecycle: Lifecycle.purged, flush: i == list.length - 1);
+      await enqueueUpdate(
+        list[i],
+        lifecycle: Lifecycle.purged,
+        flush: i == list.length - 1,
+      );
     }
   }
 
   Future<void> emptyTrash() async {
-    await purgeItems(items.values.where((i) => i.lifecycle == Lifecycle.trashed).map((i) => i.id));
+    await purgeItems(
+      items.values
+          .where((i) => i.lifecycle == Lifecycle.trashed)
+          .map((i) => i.id),
+    );
   }
 
   Future<void> clearServerPin() async {
@@ -586,7 +648,9 @@ class SyncController extends ChangeNotifier {
     await syncNow();
   }
 
-  Future<({List<int> bytes, String filename})> createBackup({bool syncFirst = true}) async {
+  Future<({List<int> bytes, String filename})> createBackup({
+    bool syncFirst = true,
+  }) async {
     if (syncFirst && session != null && api != null) {
       await syncNow();
     }
@@ -595,9 +659,15 @@ class SyncController extends ChangeNotifier {
       if (api == null || session == null) {
         throw StateError('offline');
       }
-      final downloaded = await _authed((access) => api!.downloadBackup(access: access));
+      final downloaded = await _authed(
+        (access) => api!.downloadBackup(access: access),
+      );
       final server = decodeBackupZip(downloaded.bytes);
-      pack = overlayLocal(server: server, localItems: items.values.toList(), outbox: List.of(outbox));
+      pack = overlayLocal(
+        server: server,
+        localItems: items.values.toList(),
+        outbox: List.of(outbox),
+      );
     } catch (_) {
       pack = BackupPack.build(
         items: items.values.toList(),
@@ -607,7 +677,10 @@ class SyncController extends ChangeNotifier {
         source: 'client',
       );
     }
-    return (bytes: encodeBackupZip(pack), filename: suggestedBackupName(session?.username));
+    return (
+      bytes: encodeBackupZip(pack),
+      filename: suggestedBackupName(session?.username),
+    );
   }
 
   Future<({List<int> bytes, String filename})> createExport() async {
@@ -618,7 +691,10 @@ class SyncController extends ChangeNotifier {
       username: session?.username,
       source: 'export',
     );
-    return (bytes: encodeBackupZip(pack), filename: suggestedBackupName(session?.username));
+    return (
+      bytes: encodeBackupZip(pack),
+      filename: suggestedBackupName(session?.username),
+    );
   }
 
   Future<String?> savePack(List<int> bytes, String filename) {
@@ -679,7 +755,9 @@ class SyncController extends ChangeNotifier {
     final base = normalizeServer(server);
     if (base.isEmpty) throw ArgumentError('请填写服务器地址');
     transport?.close();
-    final pin = session?.serverUrl == base ? session?.transportPin : store.load()?.transportPin;
+    final pin = session?.serverUrl == base
+        ? session?.transportPin
+        : store.load()?.transportPin;
     // Prefer a pin previously saved for this exact server, even if logged out.
     final savedPin = prefs.getString('syncnotes9.pin.$base') ?? pin;
     transport = Transport(
@@ -723,7 +801,8 @@ class SyncController extends ChangeNotifier {
     transport = Transport(
       baseUrl: s.serverUrl,
       httpClient: _http,
-      pinnedPin: s.transportPin ?? prefs.getString('syncnotes9.pin.${s.serverUrl}'),
+      pinnedPin:
+          s.transportPin ?? prefs.getString('syncnotes9.pin.${s.serverUrl}'),
     );
     api = SyncApi(transport!);
     await transport!.open(acceptNewPin: acceptNewPin);
@@ -740,7 +819,10 @@ class SyncController extends ChangeNotifier {
     final s = session!;
     local = LocalStore(
       prefs,
-      namespace: LocalStore.namespaceFor(serverUrl: s.serverUrl, userId: s.userId),
+      namespace: LocalStore.namespaceFor(
+        serverUrl: s.serverUrl,
+        userId: s.userId,
+      ),
     );
     items
       ..clear()
@@ -805,7 +887,9 @@ class SyncController extends ChangeNotifier {
       switch (msg['type']) {
         case 'apply':
           if (msg['item'] is Map) {
-            _upsert(Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)));
+            _upsert(
+              Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)),
+            );
           }
         case 'conflict':
           final serverRaw = msg['server'];
@@ -820,16 +904,95 @@ class SyncController extends ChangeNotifier {
     }
   }
 
-  void _upsert(Item item) {
-    final existing = items[item.id];
-    if (existing != null && existing.revision > item.revision) return;
-    items[item.id] = item.copyWith(pending: false);
-    outbox.removeWhere((c) => c.clientMutationId == item.lastMutationId || (c.id == item.id && c.baseRevision < item.revision));
-    final cur = session?.cursor;
-    final next = 'r:${item.revision}';
-    if (session != null && (cur == null || _rev(cur) < item.revision)) {
-      session!.cursor = next;
+  /// Index of a not-yet-sent change for [id], or -1 when the only pending
+  /// change is already on the wire (or there is none).
+  int _indexOfQueued(String id) {
+    for (var i = outbox.length - 1; i >= 0; i--) {
+      final c = outbox[i];
+      if (c.id == id && !_inFlight.contains(c.clientMutationId)) return i;
     }
+    return -1;
+  }
+
+  /// One pending change per item. Keeps the oldest base revision and the
+  /// newest payload, so a create plus an edit before the first ack is one push.
+  void _coalesceOutbox() {
+    final latest = <String, Change>{};
+    final order = <String>[];
+    for (final c in outbox) {
+      final prev = latest[c.id];
+      if (prev == null) {
+        order.add(c.id);
+        latest[c.id] = c;
+      } else {
+        latest[c.id] = c.copyWith(baseRevision: prev.baseRevision);
+      }
+    }
+    if (latest.length == outbox.length) return;
+    outbox
+      ..clear()
+      ..addAll(order.map((id) => latest[id]!));
+  }
+
+  void _upsert(Item item) {
+    final pending = [
+      for (final c in outbox)
+        if (c.id == item.id) c,
+    ];
+    final ackId = item.lastMutationId;
+    final acked =
+        ackId != null && pending.any((c) => c.clientMutationId == ackId);
+
+    if (acked) {
+      outbox.removeWhere((c) => c.clientMutationId == ackId);
+      final still = outbox.where((c) => c.id == item.id).toList();
+      if (still.isNotEmpty) {
+        for (var i = 0; i < outbox.length; i++) {
+          final c = outbox[i];
+          if (c.id == item.id && c.baseRevision != item.revision) {
+            outbox[i] = c.copyWith(baseRevision: item.revision);
+          }
+        }
+        final existing = items[item.id];
+        if (existing != null) {
+          items[item.id] = existing.copyWith(
+            revision: item.revision,
+            pending: true,
+          );
+        }
+      } else {
+        final existing = items[item.id];
+        if (existing == null || existing.revision <= item.revision) {
+          items[item.id] = item.copyWith(pending: false);
+        }
+      }
+    } else if (pending.isNotEmpty) {
+      // Another device (or an older snapshot) arrived while local edits are
+      // still queued. Keep them; the next push conflicts instead of dropping
+      // the local text or silently overwriting the server.
+    } else {
+      final existing = items[item.id];
+      if (existing == null || existing.revision <= item.revision) {
+        items[item.id] = item.copyWith(pending: false);
+      }
+    }
+
+    final cur = session?.cursor;
+    if (session != null && (cur == null || _rev(cur) < item.revision)) {
+      session!.cursor = 'r:${item.revision}';
+    }
+  }
+
+  /// Test hook: deliver a server snapshot the way pull / the websocket would.
+  @visibleForTesting
+  void debugApplyServerItem(Item item) => _upsert(item);
+
+  /// Test hook: pretend [ids] are inside the push currently on the wire.
+  @visibleForTesting
+  void debugSetInFlight(Iterable<String> ids) {
+    _inFlight
+      ..clear()
+      ..addAll(ids);
   }
 
   int _rev(String cursor) {
@@ -866,11 +1029,13 @@ class SyncController extends ChangeNotifier {
       final (nonce, box) = await t.sealBytes(utf8.encode(hello));
       final ch = WebSocketChannel.connect(Uri.parse(syncWsUrl(s.serverUrl)));
       _ws = ch;
-      ch.sink.add(jsonEncode({
-        'session_id': t.sessionId,
-        'nonce': base64Encode(nonce),
-        'ciphertext': base64Encode(box),
-      }));
+      ch.sink.add(
+        jsonEncode({
+          'session_id': t.sessionId,
+          'nonce': base64Encode(nonce),
+          'ciphertext': base64Encode(box),
+        }),
+      );
       await _wsSub?.cancel();
       _wsSub = ch.stream.listen(
         (raw) => unawaited(_onWsFrame(raw)),
@@ -896,7 +1061,9 @@ class SyncController extends ChangeNotifier {
     final t = transport;
     if (t == null) return;
     try {
-      final text = raw is String ? raw : (raw is List<int> ? utf8.decode(raw) : raw.toString());
+      final text = raw is String
+          ? raw
+          : (raw is List<int> ? utf8.decode(raw) : raw.toString());
       final j = jsonDecode(text);
       if (j is! Map) return;
       final map = Map<String, dynamic>.from(j);
@@ -911,19 +1078,24 @@ class SyncController extends ChangeNotifier {
           status = SyncStatus.online;
           notifyListeners();
           if (session?.cursor != null) {
-            final (n, b) = await t.sealBytes(utf8.encode(jsonEncode({
-              'type': 'pull',
-              'cursor': session!.cursor,
-            })));
-            _ws?.sink.add(jsonEncode({
-              'session_id': t.sessionId,
-              'nonce': base64Encode(n),
-              'ciphertext': base64Encode(b),
-            }));
+            final (n, b) = await t.sealBytes(
+              utf8.encode(
+                jsonEncode({'type': 'pull', 'cursor': session!.cursor}),
+              ),
+            );
+            _ws?.sink.add(
+              jsonEncode({
+                'session_id': t.sessionId,
+                'nonce': base64Encode(n),
+                'ciphertext': base64Encode(b),
+              }),
+            );
           }
         case 'apply':
           if (msg['item'] is Map) {
-            _upsert(Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)));
+            _upsert(
+              Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)),
+            );
             await _persist();
             notifyListeners();
           }
@@ -958,9 +1130,9 @@ enum InboxKind { all, messages, notes, files }
 
 extension InboxKindMatch on InboxKind {
   bool matches(String type) => switch (this) {
-        InboxKind.all => !isCalendarType(type),
-        InboxKind.messages => type == 'message',
-        InboxKind.notes => isNoteType(type),
-        InboxKind.files => isFileType(type),
-      };
+    InboxKind.all => !isCalendarType(type),
+    InboxKind.messages => type == 'message',
+    InboxKind.notes => isNoteType(type),
+    InboxKind.files => isFileType(type),
+  };
 }
