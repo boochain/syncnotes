@@ -49,10 +49,7 @@ Item calendarItem({
     type: calendarItemType,
     revision: 1,
     lifecycle: lifecycle,
-    payload: {
-      'title': title,
-      ...entry.toPayload(),
-    },
+    payload: {'title': title, ...entry.toPayload()},
   );
 }
 
@@ -64,7 +61,10 @@ void main() {
       expect(formatIsoDate(endOfWeek(DateTime(2026, 12, 4))), '2026-12-06');
       expect(startOfWeek(DateTime(2026, 11, 30)).weekday, DateTime.monday);
       expect(monthGrid(DateTime(2026, 12, 1)).length, 42);
-      expect(formatIsoDate(monthGrid(DateTime(2026, 12, 1)).first), '2026-11-30');
+      expect(
+        formatIsoDate(monthGrid(DateTime(2026, 12, 1)).first),
+        '2026-11-30',
+      );
     });
 
     test('all-day dates parse as Gregorian strings, not timestamps', () {
@@ -75,62 +75,120 @@ void main() {
     });
 
     test('end-of-month clamp: Jan 31 plus one month is Feb 28/29', () {
-      expect(formatIsoDate(addCalendarMonths(DateTime(2026, 1, 31), 1)), '2026-02-28');
-      expect(formatIsoDate(addCalendarMonths(DateTime(2024, 1, 31), 1)), '2024-02-29');
-      expect(formatIsoDate(addCalendarMonths(DateTime(2026, 3, 31), 1)), '2026-04-30');
-      expect(formatIsoDate(addCalendarYears(DateTime(2024, 2, 29), 1)), '2025-02-28');
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2026, 1, 31), 1)),
+        '2026-02-28',
+      );
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2024, 1, 31), 1)),
+        '2024-02-29',
+      );
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2026, 3, 31), 1)),
+        '2026-04-30',
+      );
+      expect(
+        formatIsoDate(addCalendarYears(DateTime(2024, 2, 29), 1)),
+        '2025-02-28',
+      );
+    });
+
+    test('negative months cross the year boundary once', () {
+      // Month view "previous" from January must land in December, not two years back.
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2026, 1, 15), -1)),
+        '2025-12-15',
+      );
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2026, 1, 31), -1)),
+        '2025-12-31',
+      );
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2026, 3, 31), -1)),
+        '2026-02-28',
+      );
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2026, 1, 4), -2)),
+        '2025-11-04',
+      );
+      expect(
+        formatIsoDate(addCalendarYears(DateTime(2024, 2, 29), -1)),
+        '2023-02-28',
+      );
+      expect(
+        formatIsoDate(addCalendarMonths(DateTime(2026, 12, 4), -1)),
+        '2026-11-04',
+      );
     });
   });
 
   group('billing', () {
-    test('next billing date adds the cycle and clamps the end of the month', () {
-      final monthly = const BillingInfo(cycle: BillingCycle.monthly);
-      expect(
-        formatIsoDate(nextBillingDate(
-          anchor: DateTime(2026, 1, 31),
-          billing: monthly,
-          from: DateTime(2026, 2, 1),
-        )!),
-        '2026-02-28',
-      );
-      expect(
-        formatIsoDate(nextBillingDate(
-          anchor: DateTime(2026, 12, 1),
-          billing: const BillingInfo(cycle: BillingCycle.quarterly),
-          from: DateTime(2026, 12, 1),
-        )!),
-        '2026-12-01',
-      );
-      expect(
-        formatIsoDate(nextBillingDate(
-          anchor: DateTime(2026, 12, 1),
-          billing: const BillingInfo(cycle: BillingCycle.quarterly),
-          from: DateTime(2026, 12, 2),
-        )!),
-        '2027-03-01',
-      );
-      expect(
-        formatIsoDate(nextBillingDate(
-          anchor: DateTime(2026, 1, 5),
-          billing: const BillingInfo(cycle: BillingCycle.custom, interval: 10, intervalUnit: IntervalUnit.day),
-          from: DateTime(2026, 1, 6),
-        )!),
-        '2026-01-15',
-      );
-      expect(
-        nextBillingDate(
-          anchor: DateTime(2026, 1, 1),
-          billing: const BillingInfo(cycle: BillingCycle.once),
-          from: DateTime(2026, 1, 2),
-        ),
-        isNull,
-      );
-    });
+    test(
+      'next billing date adds the cycle and clamps the end of the month',
+      () {
+        final monthly = const BillingInfo(cycle: BillingCycle.monthly);
+        expect(
+          formatIsoDate(
+            nextBillingDate(
+              anchor: DateTime(2026, 1, 31),
+              billing: monthly,
+              from: DateTime(2026, 2, 1),
+            )!,
+          ),
+          '2026-02-28',
+        );
+        expect(
+          formatIsoDate(
+            nextBillingDate(
+              anchor: DateTime(2026, 12, 1),
+              billing: const BillingInfo(cycle: BillingCycle.quarterly),
+              from: DateTime(2026, 12, 1),
+            )!,
+          ),
+          '2026-12-01',
+        );
+        expect(
+          formatIsoDate(
+            nextBillingDate(
+              anchor: DateTime(2026, 12, 1),
+              billing: const BillingInfo(cycle: BillingCycle.quarterly),
+              from: DateTime(2026, 12, 2),
+            )!,
+          ),
+          '2027-03-01',
+        );
+        expect(
+          formatIsoDate(
+            nextBillingDate(
+              anchor: DateTime(2026, 1, 5),
+              billing: const BillingInfo(
+                cycle: BillingCycle.custom,
+                interval: 10,
+                intervalUnit: IntervalUnit.day,
+              ),
+              from: DateTime(2026, 1, 6),
+            )!,
+          ),
+          '2026-01-15',
+        );
+        expect(
+          nextBillingDate(
+            anchor: DateTime(2026, 1, 1),
+            billing: const BillingInfo(cycle: BillingCycle.once),
+            from: DateTime(2026, 1, 2),
+          ),
+          isNull,
+        );
+      },
+    );
 
     test('non-auto-renew past due becomes 待续; pause is silent', () {
       final today = DateTime(2026, 12, 4);
       final pending = derivedBillingStatus(
-        billing: const BillingInfo(autoRenew: false, status: BillingStatus.active),
+        billing: const BillingInfo(
+          autoRenew: false,
+          status: BillingStatus.active,
+        ),
         startDate: DateTime(2026, 11, 1),
         today: today,
         nextCharge: DateTime(2026, 12, 1),
@@ -139,7 +197,10 @@ void main() {
       expect(billingStatusLabel(pending), '待续');
 
       final paused = derivedBillingStatus(
-        billing: const BillingInfo(status: BillingStatus.paused, autoRenew: true),
+        billing: const BillingInfo(
+          status: BillingStatus.paused,
+          autoRenew: true,
+        ),
         startDate: DateTime(2026, 1, 1),
         today: today,
         nextCharge: DateTime(2026, 11, 1),
@@ -147,60 +208,79 @@ void main() {
       expect(paused, BillingStatus.paused);
     });
 
-    test('totals group by currency and skip paused or cancelled subscriptions', () {
-      final today = DateTime(2026, 12, 4);
-      final entries = [
-        CalendarEntry.fromItem(calendarItem(
-          id: 'cny-a',
-          title: 'A',
-          role: CalendarRole.subscription,
-          start: '2026-12-01',
-          billing: const BillingInfo(amount: 30, currency: 'CNY', cycle: BillingCycle.monthly),
-        ))!,
-        CalendarEntry.fromItem(calendarItem(
-          id: 'cny-b',
-          title: 'B',
-          role: CalendarRole.subscription,
-          start: '2026-11-20',
-          billing: const BillingInfo(
-            amount: 12,
-            currency: 'CNY',
-            cycle: BillingCycle.yearly,
-            lastPaid: null,
-          ),
-        ))!,
-        CalendarEntry.fromItem(calendarItem(
-          id: 'usd',
-          title: 'U',
-          role: CalendarRole.subscription,
-          start: '2026-12-10',
-          billing: const BillingInfo(amount: 9, currency: 'USD', cycle: BillingCycle.monthly),
-        ))!,
-        CalendarEntry.fromItem(calendarItem(
-          id: 'paused',
-          title: 'P',
-          role: CalendarRole.subscription,
-          start: '2026-12-01',
-          billing: const BillingInfo(
-            amount: 100,
-            currency: 'CNY',
-            cycle: BillingCycle.monthly,
-            status: BillingStatus.paused,
-          ),
-        ))!,
-      ];
-      final totals = subscriptionTotals(entries, today);
-      expect(totals.map((t) => t.currency).toList(), ['CNY', 'USD']);
-      final cny = totals.firstWhere((t) => t.currency == 'CNY');
-      // 30 this month (Dec 1), plus yearly 12 whose next charge from Nov 20 is
-      // 2026-11-20 then 2027-11-20 — so 12 is not due this month.
-      expect(cny.thisMonthDue, 30);
-      expect(cny.monthlyAverage, closeTo(30 + 12 / 12, 0.0001));
-      expect(cny.count, 2);
-      final usd = totals.firstWhere((t) => t.currency == 'USD');
-      expect(usd.thisMonthDue, 9);
-      expect(usd.count, 1);
-    });
+    test(
+      'totals group by currency and skip paused or cancelled subscriptions',
+      () {
+        final today = DateTime(2026, 12, 4);
+        final entries = [
+          CalendarEntry.fromItem(
+            calendarItem(
+              id: 'cny-a',
+              title: 'A',
+              role: CalendarRole.subscription,
+              start: '2026-12-01',
+              billing: const BillingInfo(
+                amount: 30,
+                currency: 'CNY',
+                cycle: BillingCycle.monthly,
+              ),
+            ),
+          )!,
+          CalendarEntry.fromItem(
+            calendarItem(
+              id: 'cny-b',
+              title: 'B',
+              role: CalendarRole.subscription,
+              start: '2026-11-20',
+              billing: const BillingInfo(
+                amount: 12,
+                currency: 'CNY',
+                cycle: BillingCycle.yearly,
+                lastPaid: null,
+              ),
+            ),
+          )!,
+          CalendarEntry.fromItem(
+            calendarItem(
+              id: 'usd',
+              title: 'U',
+              role: CalendarRole.subscription,
+              start: '2026-12-10',
+              billing: const BillingInfo(
+                amount: 9,
+                currency: 'USD',
+                cycle: BillingCycle.monthly,
+              ),
+            ),
+          )!,
+          CalendarEntry.fromItem(
+            calendarItem(
+              id: 'paused',
+              title: 'P',
+              role: CalendarRole.subscription,
+              start: '2026-12-01',
+              billing: const BillingInfo(
+                amount: 100,
+                currency: 'CNY',
+                cycle: BillingCycle.monthly,
+                status: BillingStatus.paused,
+              ),
+            ),
+          )!,
+        ];
+        final totals = subscriptionTotals(entries, today);
+        expect(totals.map((t) => t.currency).toList(), ['CNY', 'USD']);
+        final cny = totals.firstWhere((t) => t.currency == 'CNY');
+        // 30 this month (Dec 1), plus yearly 12 whose next charge from Nov 20 is
+        // 2026-11-20 then 2027-11-20 — so 12 is not due this month.
+        expect(cny.thisMonthDue, 30);
+        expect(cny.monthlyAverage, closeTo(30 + 12 / 12, 0.0001));
+        expect(cny.count, 2);
+        final usd = totals.firstWhere((t) => t.currency == 'USD');
+        expect(usd.thisMonthDue, 9);
+        expect(usd.count, 1);
+      },
+    );
   });
 
   group('countdown', () {
@@ -277,7 +357,11 @@ void main() {
           title: '流媒体',
           role: CalendarRole.subscription,
           start: '2026-11-04',
-          billing: const BillingInfo(cycle: BillingCycle.monthly, amount: 18, currency: 'CNY'),
+          billing: const BillingInfo(
+            cycle: BillingCycle.monthly,
+            amount: 18,
+            currency: 'CNY',
+          ),
         ),
         calendarItem(
           id: 'bday',
@@ -308,7 +392,10 @@ void main() {
         ),
       ];
       final day = occurrencesOnDay(items: items, day: today, today: today);
-      expect(day.map((o) => o.title).toList(), containsAll(['评审', '流媒体', '生日', '交报告']));
+      expect(
+        day.map((o) => o.title).toList(),
+        containsAll(['评审', '流媒体', '生日', '交报告']),
+      );
       expect(day.where((o) => o.title == '已删'), isEmpty);
       expect(day.where((o) => o.title == '交报告').single.isTask, isTrue);
       expect(day.where((o) => o.title == '交报告').single.startTime, '18:00');
@@ -316,100 +403,116 @@ void main() {
       expect(day.where((o) => o.title == '流媒体').single.subtitle, 'CNY 18');
 
       final totals = subscriptionTotals(
-        items.where((i) => i.type == calendarItemType).map(CalendarEntry.fromItem).whereType<CalendarEntry>(),
+        items
+            .where((i) => i.type == calendarItemType)
+            .map(CalendarEntry.fromItem)
+            .whereType<CalendarEntry>(),
         today,
       );
       expect(totals.single.thisMonthDue, 18);
       // Tasks never enter subscription totals.
     });
 
-    test('upcoming strip: subscriptions in 7 days, countdowns in 14, not tasks', () {
-      final today = DateTime(2026, 12, 4);
-      final items = [
-        calendarItem(
-          id: 'soon',
-          title: '即将续费',
-          role: CalendarRole.subscription,
-          start: '2026-11-10',
-          billing: const BillingInfo(cycle: BillingCycle.monthly, amount: 10, currency: 'CNY'),
-        ),
-        calendarItem(
-          id: 'trip',
-          title: '出发',
-          role: CalendarRole.countdown,
-          start: '2026-12-16',
-        ),
-        calendarItem(
-          id: 'paused',
-          title: '已暂停',
-          role: CalendarRole.subscription,
-          start: '2026-12-05',
-          billing: const BillingInfo(
-            cycle: BillingCycle.monthly,
-            amount: 99,
-            currency: 'CNY',
-            status: BillingStatus.paused,
+    test(
+      'upcoming strip: subscriptions in 7 days, countdowns in 14, not tasks',
+      () {
+        final today = DateTime(2026, 12, 4);
+        final items = [
+          calendarItem(
+            id: 'soon',
+            title: '即将续费',
+            role: CalendarRole.subscription,
+            start: '2026-11-10',
+            billing: const BillingInfo(
+              cycle: BillingCycle.monthly,
+              amount: 10,
+              currency: 'CNY',
+            ),
           ),
-        ),
-        Item(
-          id: 't',
-          type: 'task',
-          revision: 1,
-          payload: TaskRecord(
+          calendarItem(
+            id: 'trip',
+            title: '出发',
+            role: CalendarRole.countdown,
+            start: '2026-12-16',
+          ),
+          calendarItem(
+            id: 'paused',
+            title: '已暂停',
+            role: CalendarRole.subscription,
+            start: '2026-12-05',
+            billing: const BillingInfo(
+              cycle: BillingCycle.monthly,
+              amount: 99,
+              currency: 'CNY',
+              status: BillingStatus.paused,
+            ),
+          ),
+          Item(
             id: 't',
-            title: '不进预告',
-            dueAt: DateTime(2026, 12, 5).millisecondsSinceEpoch,
-          ).toPayload(),
-        ),
-      ];
-      final strip = upcomingStrip(items: items, today: today);
-      expect(strip.map((o) => o.title).toList(), ['即将续费', '出发']);
-      expect(strip.first.subtitle, contains('续费'));
-      expect(strip.last.subtitle, '还有 12 天');
-    });
+            type: 'task',
+            revision: 1,
+            payload: TaskRecord(
+              id: 't',
+              title: '不进预告',
+              dueAt: DateTime(2026, 12, 5).millisecondsSinceEpoch,
+            ).toPayload(),
+          ),
+        ];
+        final strip = upcomingStrip(items: items, today: today);
+        expect(strip.map((o) => o.title).toList(), ['即将续费', '出发']);
+        expect(strip.first.subtitle, contains('续费'));
+        expect(strip.last.subtitle, '还有 12 天');
+      },
+    );
   });
 
   group('reminders', () {
-    test('plans the next 90 days, skips paused subscriptions and past fire times', () {
-      final now = DateTime(2026, 12, 4, 8, 0);
-      final items = [
-        calendarItem(
-          id: 'meet',
-          title: '评审',
-          role: CalendarRole.event,
-          start: '2026-12-11',
-          allDay: false,
-          startTime: '14:30',
-          reminders: const [0, 1, 7],
-        ),
-        calendarItem(
-          id: 'paused',
-          title: '已暂停',
-          role: CalendarRole.subscription,
-          start: '2026-12-05',
-          reminders: const [0, 1],
-          billing: const BillingInfo(status: BillingStatus.paused, cycle: BillingCycle.monthly),
-        ),
-        calendarItem(
-          id: 'today',
-          title: '今早已过',
-          role: CalendarRole.event,
-          start: '2026-12-04',
-          allDay: false,
-          startTime: '07:00',
-          reminders: const [0],
-        ),
-      ];
-      final plan = planReminders(items: items, now: now);
-      expect(plan.where((r) => r.itemId == 'paused'), isEmpty);
-      expect(plan.where((r) => r.itemId == 'today'), isEmpty);
-      final meet = plan.where((r) => r.itemId == 'meet').toList();
-      expect(meet.map((r) => r.fireAt).toList(), [
-        DateTime(2026, 12, 4, 9, 0), // 7 days before, all-day default 09:00
-        DateTime(2026, 12, 10, 9, 0), // 1 day before
-        DateTime(2026, 12, 11, 14, 30), // day-of at start time
-      ]);
-    });
+    test(
+      'plans the next 90 days, skips paused subscriptions and past fire times',
+      () {
+        final now = DateTime(2026, 12, 4, 8, 0);
+        final items = [
+          calendarItem(
+            id: 'meet',
+            title: '评审',
+            role: CalendarRole.event,
+            start: '2026-12-11',
+            allDay: false,
+            startTime: '14:30',
+            reminders: const [0, 1, 7],
+          ),
+          calendarItem(
+            id: 'paused',
+            title: '已暂停',
+            role: CalendarRole.subscription,
+            start: '2026-12-05',
+            reminders: const [0, 1],
+            billing: const BillingInfo(
+              status: BillingStatus.paused,
+              cycle: BillingCycle.monthly,
+            ),
+          ),
+          calendarItem(
+            id: 'today',
+            title: '今早已过',
+            role: CalendarRole.event,
+            start: '2026-12-04',
+            allDay: false,
+            startTime: '07:00',
+            reminders: const [0],
+          ),
+        ];
+        final plan = planReminders(items: items, now: now);
+        expect(plan.where((r) => r.itemId == 'paused'), isEmpty);
+        expect(plan.where((r) => r.itemId == 'today'), isEmpty);
+        final meet = plan.where((r) => r.itemId == 'meet').toList();
+        expect(meet.map((r) => r.fireAt).toList(), [
+          DateTime(2026, 12, 4, 9, 0), // 7 days before, all-day default 09:00
+          DateTime(2026, 12, 10, 9, 0), // 1 day before
+          DateTime(2026, 12, 11, 14, 30), // day-of at start time
+        ]);
+      },
+    );
 
     test('scheduler writes the plan into a memory sink', () async {
       final now = DateTime(2026, 12, 4, 8, 0);
@@ -430,39 +533,39 @@ void main() {
     });
   });
 
-  test('payload keeps role, billing and unknown keys on a round trip through Item', () {
-    final item = Item(
-      id: 'x',
-      type: calendarItemType,
-      revision: 3,
-      payload: {
-        'title': '网盘',
-        'schema': 1,
-        'role': 'subscription',
-        'all_day': true,
-        'start_date': '2026-01-31',
-        'timezone': 'Asia/Shanghai',
-        'billing': {
-          'cycle': 'monthly',
-          'interval': 1,
-          'interval_unit': 'month',
-          'auto_renew': true,
-          'amount': 18,
-          'currency': 'CNY',
-          'status': 'active',
+  test(
+    'payload keeps role, billing and unknown keys on a round trip through Item',
+    () {
+      final item = Item(
+        id: 'x',
+        type: calendarItemType,
+        revision: 3,
+        payload: {
+          'title': '网盘',
+          'schema': 1,
+          'role': 'subscription',
+          'all_day': true,
+          'start_date': '2026-01-31',
+          'timezone': 'Asia/Shanghai',
+          'billing': {
+            'cycle': 'monthly',
+            'interval': 1,
+            'interval_unit': 'month',
+            'auto_renew': true,
+            'amount': 18,
+            'currency': 'CNY',
+            'status': 'active',
+          },
+          'custom_flag': true,
         },
-        'custom_flag': true,
-      },
-    );
-    final entry = CalendarEntry.fromItem(item)!;
-    expect(entry.role, CalendarRole.subscription);
-    expect(entry.billing!.amount, 18);
-    final payload = {
-      ...item.payload,
-      ...entry.toPayload(),
-    };
-    expect(payload['custom_flag'], isTrue);
-    expect(payload['timezone'], 'Asia/Shanghai');
-    expect(payload['role'], 'subscription');
-  });
+      );
+      final entry = CalendarEntry.fromItem(item)!;
+      expect(entry.role, CalendarRole.subscription);
+      expect(entry.billing!.amount, 18);
+      final payload = {...item.payload, ...entry.toPayload()};
+      expect(payload['custom_flag'], isTrue);
+      expect(payload['timezone'], 'Asia/Shanghai');
+      expect(payload['role'], 'subscription');
+    },
+  );
 }

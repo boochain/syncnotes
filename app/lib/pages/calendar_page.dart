@@ -764,46 +764,63 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         padding: const EdgeInsets.all(Space.xs),
         child: KeyedSubtree(
           key: Key('calendarDay-${formatIsoDate(day)}'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // A phone at 1.3× type leaves month cells only ~32px tall.
+              // Drop the lunar line and dots before the day number overflows.
+              final h = box.maxHeight;
+              final showLunar = lunar != null && h >= 48;
+              final showDots = h >= (showLunar ? 64 : 40);
+              final dayStyle = AppText.body.style.copyWith(
+                color: inMonth ? colors.text : colors.text3,
+                fontWeight: isToday || isSelected ? FontWeight.w600 : FontWeight.w400,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '${day.day}',
-                      style: AppText.body.style.copyWith(
-                        color: inMonth ? colors.text : colors.text3,
-                        fontWeight: isToday || isSelected ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                  if (pin) Icon(Icons.push_pin, size: 10, color: colors.danger),
-                ],
-              ),
-              if (lunar != null)
-                Text(lunar, style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 10), maxLines: 1, overflow: TextOverflow.ellipsis),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.bottomLeft,
-                  child: Wrap(
-                    spacing: 2,
-                    runSpacing: 2,
+                  Row(
                     children: [
-                      for (final o in items.take(4))
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: calendarColor(o.color, o.role, colors),
-                            shape: BoxShape.circle,
-                          ),
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text('${day.day}', maxLines: 1, style: dayStyle),
                         ),
+                      ),
+                      if (pin) Icon(Icons.push_pin, size: 10, color: colors.danger),
                     ],
                   ),
-                ),
-              ),
-            ],
+                  if (showLunar)
+                    Text(
+                      lunar,
+                      style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 10),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (showDots)
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: Wrap(
+                          spacing: 2,
+                          runSpacing: 2,
+                          children: [
+                            for (final o in items.take(4))
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: calendarColor(o.color, o.role, colors),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),

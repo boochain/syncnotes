@@ -68,20 +68,20 @@ int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;
 
 /// Adds calendar months, clamping to the last day of the destination month.
 /// January 31 plus one month is February 28 or 29.
+/// January 15 minus one month is December 15 of the previous year.
+///
+/// Dart's `%` keeps the sign of the dividend, so a hand-rolled month index
+/// underflows an extra year when [months] is negative. [DateTime]'s
+/// constructor normalizes month 0 and below, which is what month navigation uses.
 DateTime addCalendarMonths(DateTime d, int months) {
-  final rawMonth = d.month + months;
-  var year = d.year + ((rawMonth - 1) / 12).floor();
-  var month = ((rawMonth - 1) % 12) + 1;
-  if (month <= 0) {
-    month += 12;
-    year -= 1;
-  }
-  final last = daysInMonth(year, month);
+  final shifted = DateTime(d.year, d.month + months, 1);
+  final last = daysInMonth(shifted.year, shifted.month);
   final day = d.day < last ? d.day : last;
-  return DateTime(year, month, day);
+  return DateTime(shifted.year, shifted.month, day);
 }
 
-DateTime addCalendarYears(DateTime d, int years) => addCalendarMonths(d, years * 12);
+DateTime addCalendarYears(DateTime d, int years) =>
+    addCalendarMonths(d, years * 12);
 
 DateTime addInterval(DateTime d, int interval, IntervalUnit unit) {
   final n = interval <= 0 ? 1 : interval;
@@ -106,13 +106,14 @@ IntervalUnit? parseIntervalUnit(String? raw) {
 }
 
 String intervalUnitWire(IntervalUnit unit) => switch (unit) {
-      IntervalUnit.day => 'day',
-      IntervalUnit.week => 'week',
-      IntervalUnit.month => 'month',
-      IntervalUnit.year => 'year',
-    };
+  IntervalUnit.day => 'day',
+  IntervalUnit.week => 'week',
+  IntervalUnit.month => 'month',
+  IntervalUnit.year => 'year',
+};
 
-int daysBetween(DateTime a, DateTime b) => dateOnly(b).difference(dateOnly(a)).inDays;
+int daysBetween(DateTime a, DateTime b) =>
+    dateOnly(b).difference(dateOnly(a)).inDays;
 
 bool sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
