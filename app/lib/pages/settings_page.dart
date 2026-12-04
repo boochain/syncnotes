@@ -233,7 +233,7 @@ class SettingsPageState extends State<SettingsPage> {
               ],
               const SizedBox(height: Space.xl),
               Text(
-                '版本 $appVersion · v0.9 重写（M8 对等与发布准备）',
+                '版本 $appVersion · 全新重写，不兼容 0.8',
                 style: AppText.caption.style.copyWith(color: colors.text3),
               ),
             ],
