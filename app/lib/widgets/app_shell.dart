@@ -25,6 +25,7 @@ import '../theme/tokens.dart';
 import 'back_scope.dart';
 import 'file_drop.dart';
 import 'destination.dart';
+import 'page_motion.dart';
 import 'sidebar.dart';
 import 'shell_shortcuts.dart';
 
@@ -37,7 +38,8 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class AppShellState extends State<AppShell>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   ShellDestination _dest = ShellDestination.inbox;
   bool _collapsed = false;
   bool _wide = false;
@@ -63,7 +65,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     DesktopShell.instance.expanded.addListener(_onWindowMode);
     _drawer = AnimationController(vsync: this, duration: Motion.dialogEnter)
       ..addStatusListener((status) {
-        final moving = status == AnimationStatus.forward || status == AnimationStatus.reverse;
+        final moving =
+            status == AnimationStatus.forward ||
+            status == AnimationStatus.reverse;
         if (moving != _sidebarMoving) setState(() => _sidebarMoving = moving);
       });
   }
@@ -112,7 +116,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       return;
     }
     final unread = sync.items.values
-        .where((item) => item.lifecycle == Lifecycle.active && sync.itemAppearsUnread(item))
+        .where(
+          (item) =>
+              item.lifecycle == Lifecycle.active &&
+              sync.itemAppearsUnread(item),
+        )
         .length;
     unawaited(DesktopShell.instance.updateUnread(unread));
   }
@@ -168,17 +176,32 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     if (dest == _dest && _wide) return;
     setState(() => _dest = dest);
     _exit.reset();
-    if (!_wide) {
-      _drawer.reverse();
+    if (!_wide) _closeDrawer();
+  }
+
+  void _closeDrawer() {
+    if (_drawer.value == 0 && _drawer.status == AnimationStatus.dismissed) {
+      return;
     }
+    setState(() => _sidebarMoving = true);
+    _drawer.reverse().whenComplete(() {
+      if (mounted) setState(() => _sidebarMoving = false);
+    });
+  }
+
+  void _openDrawer() {
+    setState(() => _sidebarMoving = true);
+    _drawer.forward().whenComplete(() {
+      if (mounted) setState(() => _sidebarMoving = false);
+    });
   }
 
   void toggleSidebar() {
     if (!_wide) {
       if (_drawer.isDismissed) {
-        _drawer.forward();
+        _openDrawer();
       } else {
-        _drawer.reverse();
+        _closeDrawer();
       }
       return;
     }
@@ -198,19 +221,24 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       _drawer.reverse();
       return true;
     }
-    if (_dest == ShellDestination.inbox && (_inbox.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.inbox &&
+        (_inbox.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.tasks && (_tasks.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.tasks &&
+        (_tasks.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.calendar && (_calendar.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.calendar &&
+        (_calendar.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.trash && (_trash.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.trash &&
+        (_trash.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.settings && (_settings.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.settings &&
+        (_settings.currentState?.handleBack() ?? false)) {
       return true;
     }
     if (_dest != ShellDestination.inbox) {
@@ -295,7 +323,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       onToggleCollapsed: toggleSidebar,
       enableBlur: !_sidebarMoving,
       wide: wide,
-      pages: sync == null ? const [] : buildPageTree(sync.items, expanded: _expandedPages),
+      pages: sync == null
+          ? const []
+          : buildPageTree(sync.items, expanded: _expandedPages),
       activePageId: _inbox.currentState?.openItemId,
       expandedPageIds: _expandedPages,
       onOpenPage: _openPageFromTree,
@@ -305,16 +335,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       onQuickSwitch: _quickSwitch,
       overdueCount: sync == null ? 0 : overdueCount(sync.items),
       windowExpanded: isDesktop ? windowExpanded : null,
-      onToggleWindow: isDesktop ? () => unawaited(DesktopShell.instance.toggleExpanded()) : null,
+      onToggleWindow: isDesktop
+          ? () => unawaited(DesktopShell.instance.toggleExpanded())
+          : null,
     );
 
     final content = ColoredBox(
       color: colors.background,
-      child: _SharedAxisSwitch(
-        child: KeyedSubtree(
-          key: ValueKey(_dest),
-          child: _page(_dest),
-        ),
+      child: SharedAxisSwitcher(
+        child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
       ),
     );
 
@@ -322,9 +351,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
         ? Row(
             children: [
               AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.sidebar,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : Motion.sidebar,
                 curve: MotionCurves.emphasizedDecelerate,
-                width: _collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth,
+                width: _collapsed
+                    ? Sizes.sidebarCollapsedWidth
+                    : Sizes.sidebarWidth,
                 clipBehavior: Clip.hardEdge,
                 decoration: BoxDecoration(
                   border: Border(right: BorderSide(color: colors.separator)),
@@ -337,7 +370,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
         : Stack(
             children: [
               content,
-              if (_drawer.value > 0 || _drawer.status == AnimationStatus.forward)
+              if (_drawer.value > 0 ||
+                  _drawer.status == AnimationStatus.forward)
                 const SizedBox.shrink(),
               AnimatedBuilder(
                 animation: _drawer,
@@ -346,22 +380,27 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                   return Stack(
                     children: [
                       GestureDetector(
-                        onTap: () => _drawer.reverse(),
+                        onTap: _closeDrawer,
                         child: ColoredBox(
-                          color: colors.scrim.withValues(alpha: colors.scrim.a * _drawer.value),
+                          color: colors.scrim.withValues(
+                            alpha: colors.scrim.a * _drawer.value,
+                          ),
                           child: const SizedBox.expand(),
                         ),
                       ),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: SlideTransition(
-                          position: Tween<Offset>(
-                            begin: const Offset(-1, 0),
-                            end: Offset.zero,
-                          ).animate(CurvedAnimation(
-                            parent: _drawer,
-                            curve: MotionCurves.emphasizedDecelerate,
-                          )),
+                          position:
+                              Tween<Offset>(
+                                begin: const Offset(-1, 0),
+                                end: Offset.zero,
+                              ).animate(
+                                CurvedAnimation(
+                                  parent: _drawer,
+                                  curve: MotionCurves.emphasizedDecelerate,
+                                ),
+                              ),
                           child: Material(
                             elevation: 0,
                             color: colors.sidebar,
@@ -412,46 +451,18 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
-        ShellDestination.inbox => InboxPage(key: _inbox, onOpenTask: _openTaskFromInbox, onOpenCalendar: _openCalendar),
-        ShellDestination.tasks => TasksPage(key: _tasks, onOpenSourcePage: _openSourcePage),
-        ShellDestination.calendar => CalendarPage(key: _calendar),
-        ShellDestination.settings => SettingsPage(key: _settings),
-        ShellDestination.trash => TrashPage(key: _trash),
-        ShellDestination.transfers => const TransfersPage(),
-      };
-}
-
-/// Shared-axis cross-fade: outgoing and incoming overlap in time and slide 12px.
-/// No scale. At least one layer stays clearly visible.
-class _SharedAxisSwitch extends StatelessWidget {
-  const _SharedAxisSwitch({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    return AnimatedSwitcher(
-      duration: reduce ? Duration.zero : Motion.pageEnter,
-      reverseDuration: reduce ? Duration.zero : Motion.pageExit,
-      switchInCurve: MotionCurves.emphasizedDecelerate,
-      switchOutCurve: MotionCurves.emphasizedDecelerate,
-      layoutBuilder: (current, previous) => Stack(
-        fit: StackFit.expand,
-        children: [...previous, ?current],
-      ),
-      transitionBuilder: (child, animation) {
-        final incoming = animation.status != AnimationStatus.reverse;
-        final begin = Offset((incoming ? 1 : -1) * Motion.sharedAxisSlide / 200, 0);
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(
-            position: Tween<Offset>(begin: begin, end: Offset.zero).animate(animation),
-            child: child,
-          ),
-        );
-      },
-      child: child,
-    );
-  }
+    ShellDestination.inbox => InboxPage(
+      key: _inbox,
+      onOpenTask: _openTaskFromInbox,
+      onOpenCalendar: _openCalendar,
+    ),
+    ShellDestination.tasks => TasksPage(
+      key: _tasks,
+      onOpenSourcePage: _openSourcePage,
+    ),
+    ShellDestination.calendar => CalendarPage(key: _calendar),
+    ShellDestination.settings => SettingsPage(key: _settings),
+    ShellDestination.trash => TrashPage(key: _trash),
+    ShellDestination.transfers => const TransfersPage(),
+  };
 }

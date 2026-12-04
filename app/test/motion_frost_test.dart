@@ -1,0 +1,137 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:syncnotes/theme/motion.dart';
+import 'package:syncnotes/widgets/frost.dart';
+import 'package:syncnotes/widgets/page_motion.dart';
+
+void main() {
+  test(
+    'frosted blur is off on the web, during motion, and when glass is disabled',
+    () {
+      expect(
+        frostUsesBlur(
+          enableBlur: true,
+          reduceMotion: false,
+          envDisabled: false,
+          web: false,
+          sigma: 16,
+        ),
+        isTrue,
+      );
+      expect(
+        frostUsesBlur(
+          enableBlur: true,
+          reduceMotion: false,
+          envDisabled: false,
+          web: true,
+          sigma: 16,
+        ),
+        isFalse,
+      );
+      expect(
+        frostUsesBlur(
+          enableBlur: false,
+          reduceMotion: false,
+          envDisabled: false,
+          web: false,
+          sigma: 16,
+        ),
+        isFalse,
+      );
+      expect(
+        frostUsesBlur(
+          enableBlur: true,
+          reduceMotion: true,
+          envDisabled: false,
+          web: false,
+          sigma: 16,
+        ),
+        isFalse,
+      );
+      expect(
+        frostUsesBlur(
+          enableBlur: true,
+          reduceMotion: false,
+          envDisabled: true,
+          web: false,
+          sigma: 16,
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'shared-axis offset is 12 logical pixels, not a fraction of the child',
+    () {
+      final start = sharedAxisSlideOffset(
+        axis: Axis.horizontal,
+        incoming: true,
+        t: 0,
+      );
+      expect(start.dx, Motion.sharedAxisSlide);
+      expect(start.dy, 0);
+      final mid = sharedAxisSlideOffset(
+        axis: Axis.horizontal,
+        incoming: true,
+        t: 0.5,
+      );
+      expect(mid.dx, Motion.sharedAxisSlide / 2);
+      final end = sharedAxisSlideOffset(
+        axis: Axis.horizontal,
+        incoming: true,
+        t: 1,
+      );
+      expect(end, Offset.zero);
+      final exit = sharedAxisSlideOffset(
+        axis: Axis.horizontal,
+        incoming: false,
+        t: 0,
+      );
+      expect(exit.dx, -Motion.sharedAxisSlide);
+      final vertical = sharedAxisSlideOffset(
+        axis: Axis.vertical,
+        incoming: true,
+        t: 0,
+      );
+      expect(vertical.dy, Motion.sharedAxisSlide);
+      expect(vertical.dx, 0);
+    },
+  );
+
+  testWidgets('shared-axis switcher translates by pixels', (tester) async {
+    late StateSetter setChild;
+    var second = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 800,
+          height: 200,
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              setChild = setState;
+              return SharedAxisSwitcher(
+                child: ColoredBox(
+                  key: ValueKey(second),
+                  color: second ? Colors.blue : Colors.red,
+                  child: const SizedBox.expand(),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    setChild(() => second = true);
+    await tester.pump();
+    final dxs = [
+      for (final transform in tester.widgetList<Transform>(find.byType(Transform)))
+        transform.transform.getTranslation().x,
+    ];
+    expect(
+      dxs.any((dx) => (dx - Motion.sharedAxisSlide).abs() < 0.05),
+      isTrue,
+      reason: 'expected a 12px shared-axis slide, saw $dxs',
+    );
+  });
+}

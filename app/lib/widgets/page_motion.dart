@@ -2,6 +2,21 @@ import 'package:flutter/material.dart';
 
 import '../theme/motion.dart';
 
+/// Pixel offset for a shared-axis slide of [Motion.sharedAxisSlide] (12px).
+///
+/// [t] is the open amount, 0 at the start of the entrance and 1 when settled.
+/// Incoming content starts 12px along [axis] and moves to zero. Outgoing
+/// content moves 12px the other way. This is logical pixels, not a fraction
+/// of the child size.
+Offset sharedAxisSlideOffset({
+  required Axis axis,
+  required bool incoming,
+  required double t,
+}) {
+  final signed = (incoming ? 1 : -1) * Motion.sharedAxisSlide * (1 - t);
+  return axis == Axis.horizontal ? Offset(signed, 0) : Offset(0, signed);
+}
+
 /// Shared-axis cross-fade: outgoing and incoming overlap, 12px slide, no scale.
 /// Exits play the entrance backwards. At least one layer stays visible.
 class SharedAxisSwitcher extends StatelessWidget {
@@ -22,20 +37,26 @@ class SharedAxisSwitcher extends StatelessWidget {
       reverseDuration: reduce ? Duration.zero : Motion.pageExit,
       switchInCurve: MotionCurves.emphasizedDecelerate,
       switchOutCurve: MotionCurves.emphasizedDecelerate,
-      layoutBuilder: (current, previous) => Stack(
-        fit: StackFit.expand,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) =>
+          Stack(fit: StackFit.expand, children: [...previous, ?current]),
       transitionBuilder: (child, animation) {
-        final incoming = animation.status != AnimationStatus.reverse;
-        final delta = Motion.sharedAxisSlide / 200;
-        final begin = axis == Axis.horizontal
-            ? Offset((incoming ? 1 : -1) * delta, 0)
-            : Offset(0, (incoming ? 1 : -1) * delta);
+        // AnimatedBuilder listens. Reading animation.value once inside
+        // transitionBuilder would freeze the slide at the value from the
+        // frame the switcher built the transition (often 0).
         return FadeTransition(
           opacity: animation,
-          child: SlideTransition(
-            position: Tween<Offset>(begin: begin, end: Offset.zero).animate(animation),
+          child: AnimatedBuilder(
+            animation: animation,
+            builder: (context, current) {
+              return Transform.translate(
+                offset: sharedAxisSlideOffset(
+                  axis: axis,
+                  incoming: animation.status != AnimationStatus.reverse,
+                  t: animation.value,
+                ),
+                child: current,
+              );
+            },
             child: child,
           ),
         );
@@ -66,7 +87,8 @@ class OpenFromOrigin extends StatefulWidget {
   State<OpenFromOrigin> createState() => _OpenFromOriginState();
 }
 
-class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProviderStateMixin {
+class _OpenFromOriginState extends State<OpenFromOrigin>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: Motion.pageEnter,
@@ -181,7 +203,12 @@ class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProvid
     final global = _heldOrigin;
     if (global == null) {
       // No recorded trigger: enter from the trailing 12px edge, not the screen center.
-      return Rect.fromLTWH(dest.width - Motion.sharedAxisSlide, 0, Motion.sharedAxisSlide, dest.height);
+      return Rect.fromLTWH(
+        dest.width - Motion.sharedAxisSlide,
+        0,
+        Motion.sharedAxisSlide,
+        dest.height,
+      );
     }
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
