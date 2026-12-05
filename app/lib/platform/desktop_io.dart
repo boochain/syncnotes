@@ -160,6 +160,9 @@ class DesktopShell with TrayListener, WindowListener {
       } catch (_) {}
     }
     final size = fitToDisplay(expanded.value ? expandedSize : windowSize);
+    // Do not pass a transparent backgroundColor. A layered Win32 window
+    // composites undefined swap-chain alpha as TV static (雪花屏). The native
+    // runner keeps an opaque brush and refuses DWM acrylic/mica.
     final opts = WindowOptions(
       size: size,
       minimumSize: minimumSize,

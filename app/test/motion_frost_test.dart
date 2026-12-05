@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncnotes/theme/motion.dart';
@@ -14,6 +15,7 @@ void main() {
           reduceMotion: false,
           envDisabled: false,
           web: false,
+          windows: false,
           sigma: 16,
         ),
         isTrue,
@@ -24,9 +26,22 @@ void main() {
           reduceMotion: false,
           envDisabled: false,
           web: true,
+          windows: false,
           sigma: 16,
         ),
         isFalse,
+      );
+      expect(
+        frostUsesBlur(
+          enableBlur: true,
+          reduceMotion: false,
+          envDisabled: false,
+          web: false,
+          windows: true,
+          sigma: 16,
+        ),
+        isFalse,
+        reason: 'Windows backdrop samples render as TV static',
       );
       expect(
         frostUsesBlur(
@@ -34,6 +49,7 @@ void main() {
           reduceMotion: false,
           envDisabled: false,
           web: false,
+          windows: false,
           sigma: 16,
         ),
         isFalse,
@@ -44,6 +60,7 @@ void main() {
           reduceMotion: true,
           envDisabled: false,
           web: false,
+          windows: false,
           sigma: 16,
         ),
         isFalse,
@@ -54,6 +71,7 @@ void main() {
           reduceMotion: false,
           envDisabled: true,
           web: false,
+          windows: false,
           sigma: 16,
         ),
         isFalse,
@@ -98,6 +116,39 @@ void main() {
       expect(vertical.dx, 0);
     },
   );
+
+  testWidgets('windows frost is an opaque matte and does not sample the backdrop', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: FrostSurface(child: Text('bar')),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
+      final box = tester.widget<DecoratedBox>(find.byType(DecoratedBox).first);
+      final color = (box.decoration as BoxDecoration).color!;
+      expect(color.a, 1);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('android frost uses one plain backdrop blur', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: FrostSurface(child: Text('bar')),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   testWidgets('shared-axis switcher translates by pixels', (tester) async {
     late StateSetter setChild;
