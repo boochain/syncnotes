@@ -9,6 +9,9 @@ pub struct ServerConfig {
     pub data_dir: Option<PathBuf>,
     pub allow_register: bool,
     pub trash_retention_days: u32,
+    /// Advertise `_syncnotes._tcp` on the LAN. Never changes a firewall.
+    pub mdns: bool,
+    pub mdns_name: String,
 }
 
 impl Default for ServerConfig {
@@ -18,6 +21,8 @@ impl Default for ServerConfig {
             data_dir: None,
             allow_register: true,
             trash_retention_days: 30,
+            mdns: true,
+            mdns_name: "SyncNotes".into(),
         }
     }
 }

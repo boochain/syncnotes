@@ -61,6 +61,13 @@ pub enum AdminCommand {
         #[arg(long, short = 'i')]
         input: PathBuf,
     },
+    /// Opt-in import of a v0.8 `syncnotes-export` zip. Does not open a v0.8 data directory.
+    ImportV08 {
+        #[arg(long)]
+        username: String,
+        #[arg(long, short = 'i')]
+        input: PathBuf,
+    },
 }
 
 fn open_state(data_dir: Option<PathBuf>) -> Result<AppState, String> {
@@ -128,7 +135,8 @@ pub fn run(args: AdminArgs) -> Result<(), String> {
         }
         AdminCommand::Backup { username, output } | AdminCommand::Export { username, output } => {
             let user = require_user(&state, &username)?;
-            let pack = pack_user(state.db(), &user, "admin").map_err(|e| e.to_string())?;
+            let pack = pack_user(state.db(), &state.inner.data_dir, &user, "admin")
+                .map_err(|e| e.to_string())?;
             let path = if output.is_dir() {
                 output.join(suggested_filename(&user.username))
             } else {
@@ -146,6 +154,19 @@ pub fn run(args: AdminArgs) -> Result<(), String> {
             println!(
                 "已恢复到 {username}（{} 条，游标 r:{latest}）。用户名和密码未改动。正在运行的服务器会向已连接设备广播 resync。",
                 pack.items.len()
+            );
+            Ok(())
+        }
+        AdminCommand::ImportV08 { username, input } => {
+            let user = require_user(&state, &username)?;
+            let bytes = std::fs::read(&input).map_err(|e| format!("无法读取 {}: {e}", input.display()))?;
+            let pack = crate::import_v08::convert_zip(&bytes).map_err(|e| e.to_string())?;
+            let files = pack.files.len();
+            let items = pack.items.len();
+            let latest =
+                restore_user(state.db(), &state.inner.data_dir, &user, &pack).map_err(|e| e.to_string())?;
+            println!(
+                "已从 v0.8 备份导入到 {username}（{items} 条，{files} 个附件，游标 r:{latest}）。没有打开 v0.8 数据目录，用户名和密码未改动。"
             );
             Ok(())
         }

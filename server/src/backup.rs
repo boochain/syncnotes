@@ -1,8 +1,8 @@
 //! Account backup and restore for the `syncnotes-backup-9` pack.
 //!
-//! This is not a v0.8 zip reader or writer. Attachment bytes are not packed
-//! yet (the file-byte pipeline is not part of this milestone); `files/` may
-//! be empty or hold only a note.
+//! This is not a v0.8 zip reader or writer. Attachment bytes live under
+//! `files/{blob_id}` when the account has completed blobs. The optional
+//! v0.8 importer is a separate module and is never used on startup.
 
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use zip::write::FileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::blobs;
 use crate::error::ApiError;
 use crate::protocol::{cursor_from_revision, Item, ServerMessage};
 use crate::state::AppState;
@@ -48,6 +49,8 @@ pub struct BackupPack {
     pub items: Vec<Item>,
     pub reads: Value,
     pub outbox: Value,
+    /// Completed attachment bytes, keyed by `blob_id`.
+    pub files: Vec<(String, Vec<u8>)>,
     pub files_note: String,
 }
 
@@ -64,12 +67,13 @@ impl BackupPack {
                 username: Some(user.username.clone()),
                 source: Some(source.to_string()),
                 item_count: count,
-                note: Some("附件字节管道尚未接入，files/ 不含文件内容。".into()),
+                note: None,
             },
             items,
             reads: json!([]),
             outbox: json!([]),
-            files_note: "本备份不包含附件字节。文件项的元数据在 items.json 中。\n".into(),
+            files: Vec::new(),
+            files_note: "files/{blob_id} 是附件原文（不加密）。文件名、MIME 与大小在 items.json。没有附件时这里只有本说明。\n".into(),
         }
     }
 }
@@ -116,6 +120,12 @@ pub fn encode_zip(pack: &BackupPack) -> Result<Vec<u8>, ApiError> {
             &format!("{PACK_DIR}/files/README.txt"),
             pack.files_note.as_bytes(),
         )?;
+        for (blob_id, bytes) in &pack.files {
+            if !blobs::valid_id(blob_id) {
+                continue;
+            }
+            start_file(&mut zip, &format!("{PACK_DIR}/files/{blob_id}"), bytes)?;
+        }
         zip.finish().map_err(zip_err)?;
     }
     Ok(cursor.into_inner())
@@ -156,12 +166,26 @@ pub fn decode_zip(bytes: &[u8]) -> Result<BackupPack, ApiError> {
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .unwrap_or_default();
+    let mut files = Vec::new();
+    for name in &names {
+        let norm = name.replace('\\', "/");
+        let Some(rest) = norm.strip_prefix(&format!("{prefix}files/")) else {
+            continue;
+        };
+        if rest == "README.txt" || rest.contains('/') || !blobs::valid_id(rest) {
+            continue;
+        }
+        if let Ok(bytes) = read_entry(&mut archive, name) {
+            files.push((rest.to_string(), bytes));
+        }
+    }
 
     Ok(BackupPack {
         manifest,
         items,
         reads,
         outbox,
+        files,
         files_note,
     })
 }
@@ -202,8 +226,27 @@ pub fn read_zip_file(path: &Path) -> Result<BackupPack, ApiError> {
     decode_zip(&bytes)
 }
 
-pub fn pack_user(db: &Storage, user: &User, source: &str) -> Result<BackupPack, ApiError> {
-    Ok(BackupPack::for_user(user, db.all_items(&user.id)?, source))
+pub fn pack_user(db: &Storage, data_dir: &Path, user: &User, source: &str) -> Result<BackupPack, ApiError> {
+    let items = db.all_items(&user.id)?;
+    let mut pack = BackupPack::for_user(user, items.clone(), source);
+    let mut seen = std::collections::HashSet::new();
+    for item in &items {
+        let Some(blob_id) = blobs::blob_id_of(&item.payload) else {
+            continue;
+        };
+        if !seen.insert(blob_id.clone()) {
+            continue;
+        }
+        if let Some(bytes) = blobs::read_completed(data_dir, &user.id, &blob_id) {
+            pack.files.push((blob_id, bytes));
+        }
+    }
+    if pack.files.is_empty() {
+        pack.manifest.note = Some("本账号没有已完成的附件字节。".into());
+    } else {
+        pack.manifest.note = Some(format!("含 {} 个附件。", pack.files.len()));
+    }
+    Ok(pack)
 }
 
 pub fn suggested_filename(username: &str) -> String {
@@ -226,8 +269,12 @@ pub fn restore_user(
         user.id,
         now_ms()
     );
-    let current = pack_user(db, user, "pre-restore")?;
+    let current = pack_user(db, data_dir, user, "pre-restore")?;
     write_zip_file(&safety_dir.join(safety_name), &current)?;
+    for (blob_id, bytes) in &pack.files {
+        let (filename, mime) = file_meta(&pack.items, blob_id);
+        blobs::store_complete(db, data_dir, &user.id, blob_id, &filename, &mime, bytes)?;
+    }
     let latest = db.replace_user_items(&user.id, &pack.items)?;
     db.enqueue_signal(&user.id, "resync")?;
     Ok(latest)
@@ -251,7 +298,7 @@ pub fn download(state: &AppState, authorization: Option<&str>) -> Result<Value, 
         .db()
         .user_by_id(&access.user_id)?
         .ok_or_else(|| ApiError::unauthorized("未登录"))?;
-    let pack = pack_user(state.db(), &user, "server")?;
+    let pack = pack_user(state.db(), &state.inner.data_dir, &user, "server")?;
     let bytes = encode_zip(&pack)?;
     Ok(json!({
         "format": BACKUP_FORMAT,
@@ -295,10 +342,35 @@ pub fn restore_http(
     }))
 }
 
-/// Auto-purge expired trash and fan out queued `resync` signals.
+fn file_meta(items: &[Item], blob_id: &str) -> (String, String) {
+    for item in items {
+        if blobs::blob_id_of(&item.payload).as_deref() != Some(blob_id) {
+            continue;
+        }
+        let filename = item
+            .payload
+            .get("filename")
+            .or_else(|| item.payload.get("name"))
+            .or_else(|| item.payload.get("title"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(blob_id);
+        let mime = item
+            .payload
+            .get("mime")
+            .and_then(|v| v.as_str())
+            .unwrap_or("application/octet-stream");
+        return (filename.to_string(), mime.to_string());
+    }
+    (blob_id.to_string(), "application/octet-stream".into())
+}
+
+/// Auto-purge expired trash, drop attachment bytes that are no longer live,
+/// and fan out queued `resync` signals.
 pub async fn run_maintenance(state: &AppState) {
     let days = state.config().trash_retention_days;
-    match state.db().purge_expired_trash(days, now_ms()) {
+    let now = now_ms();
+    match state.db().purge_expired_trash(days, now) {
         Ok(purged) => {
             for (user_id, item) in purged {
                 state
@@ -308,6 +380,9 @@ pub async fn run_maintenance(state: &AppState) {
             }
         }
         Err(e) => tracing::warn!("自动清理回收站失败: {e}"),
+    }
+    if let Err(e) = blobs::reap(state, now) {
+        tracing::warn!("清理附件字节失败: {e}");
     }
     match state.db().take_signals("resync") {
         Ok(users) => {

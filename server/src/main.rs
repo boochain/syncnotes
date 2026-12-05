@@ -7,6 +7,7 @@ use tracing_subscriber::EnvFilter;
 
 use syncnotes_server::admin::{self, AdminArgs};
 use syncnotes_server::backup;
+use syncnotes_server::mdns;
 use syncnotes_server::{build_router, config::ServerConfig, state::AppState};
 
 #[derive(Parser, Debug)]
@@ -34,6 +35,14 @@ struct Cli {
     /// Recycle-bin retention in days; 0 = never automatically purge
     #[arg(long, env = "SYNCNOTES_TRASH_DAYS", default_value_t = 30)]
     trash_retention_days: u32,
+
+    /// Advertise this server on the LAN via mDNS. Does not touch the firewall.
+    #[arg(long, env = "SYNCNOTES_MDNS", default_value_t = true, action = clap::ArgAction::Set)]
+    mdns: bool,
+
+    /// Name advertised as `_syncnotes._tcp`.
+    #[arg(long, env = "SYNCNOTES_MDNS_NAME", default_value = "SyncNotes")]
+    mdns_name: String,
 }
 
 #[derive(Subcommand, Debug)]
@@ -62,6 +71,8 @@ async fn main() {
         data_dir: cli.data_dir,
         allow_register: cli.allow_register,
         trash_retention_days: cli.trash_retention_days,
+        mdns: cli.mdns,
+        mdns_name: cli.mdns_name.clone(),
     };
 
     let addr: SocketAddr = cli
@@ -72,12 +83,17 @@ async fn main() {
     let state = AppState::open(config).unwrap_or_else(|e| panic!("{e}"));
     let data_dir = state.inner.data_dir.clone();
     let pin = state.identity().pin();
+    let mdns_enabled = state.config().mdns;
+    let mdns_name = state.config().mdns_name.clone();
     backup::spawn_maintenance(state.clone());
     let app = build_router(state);
     tracing::info!("SyncNotes v0.9 (syncnotes-9) listening on {addr}");
     tracing::info!("Health: http://{addr}/health");
     tracing::info!("Data directory: {}", data_dir.display());
     tracing::info!("Transport pin: {pin}");
+    if mdns_enabled {
+        mdns::spawn(mdns_name, addr.port());
+    }
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await

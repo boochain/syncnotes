@@ -54,7 +54,7 @@ fn pack_roundtrip_and_restore_writes_tombstones() {
         .commit_change(&user.id, &change("n2", "note", "later-gone", Lifecycle::Active, 0))
         .unwrap();
 
-    let pack = pack_user(state.db(), &user, "server").unwrap();
+    let pack = pack_user(state.db(), dir.path(), &user, "server").unwrap();
     assert_eq!(pack.manifest.format, BACKUP_FORMAT);
     assert_eq!(pack.items.len(), 2);
     let bytes = encode_zip(&pack).unwrap();
@@ -100,6 +100,7 @@ fn decode_rejects_unknown_format() {
         items: Vec::<Item>::new(),
         reads: json!([]),
         outbox: json!([]),
+        files: Vec::new(),
         files_note: String::new(),
     };
     // Force a wrong format by writing a zip via encode (which uses pack.manifest).

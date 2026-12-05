@@ -11,6 +11,8 @@ pub mod config;
 pub mod error;
 pub mod health;
 pub mod http;
+pub mod import_v08;
+pub mod mdns;
 pub mod protocol;
 pub mod rate_limit;
 pub mod state;
@@ -18,20 +20,40 @@ pub mod storage;
 pub mod sync;
 pub mod transport;
 
-use axum::{routing::{get, post}, Router};
+use axum::extract::DefaultBodyLimit;
+use axum::http::header::HeaderName;
+use axum::{routing::{get, post, put}, Router};
 use tower_http::cors::CorsLayer;
 
 use crate::state::AppState;
 
 /// Build the HTTP/WebSocket router.
 pub fn build_router(state: AppState) -> Router {
+    let blobs = Router::new()
+        .route("/v1/blobs", post(blobs::create))
+        .route("/v1/blobs/:id/chunks/:index", put(blobs::put_chunk))
+        .route("/v1/blobs/:id/complete", post(blobs::complete))
+        .route("/v1/blobs/:id", get(blobs::download))
+        .layer(DefaultBodyLimit::max(blobs::MAX_REQUEST_BODY));
     Router::new()
         .route("/health", get(health::health))
         .route("/v1/open", post(http::open))
         .route("/v1/call", post(http::call))
         .route("/v1/sync", get(sync::ws_handler))
-        .layer(CorsLayer::permissive())
+        .merge(blobs)
+        .layer(blob_cors())
         .with_state(state)
+}
+
+/// Permissive CORS, plus the blob response headers a browser client must read.
+fn blob_cors() -> CorsLayer {
+    CorsLayer::permissive().expose_headers([
+        HeaderName::from_static("x-syncnotes-total"),
+        HeaderName::from_static("x-syncnotes-start"),
+        HeaderName::from_static("x-syncnotes-end"),
+        HeaderName::from_static("accept-ranges"),
+        HeaderName::from_static("content-range"),
+    ])
 }
 
 /// Convenience for tests: open a state in `data_dir` and build the router.

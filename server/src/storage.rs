@@ -1,6 +1,7 @@
 //! SQLite persistence for the v0.9 data model.
 //! A new schema; the v0.8 database is not opened or migrated here.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -116,6 +117,25 @@ impl Storage {
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY (user_id, kind)
             );
+            CREATE TABLE IF NOT EXISTS blobs (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                chunk_size INTEGER NOT NULL,
+                complete INTEGER NOT NULL DEFAULT 0,
+                sha256 TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS blob_chunks (
+                blob_id TEXT NOT NULL,
+                idx INTEGER NOT NULL,
+                size INTEGER NOT NULL,
+                PRIMARY KEY (blob_id, idx)
+            );
+            CREATE INDEX IF NOT EXISTS blobs_by_user ON blobs(user_id);
             "#,
         )?;
         Ok(Self {
@@ -805,6 +825,185 @@ impl Storage {
         }
         Ok(out)
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct BlobRow {
+    pub id: String,
+    pub user_id: String,
+    pub filename: String,
+    pub content_type: String,
+    pub size: i64,
+    pub chunk_size: i64,
+    pub complete: bool,
+    pub sha256: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BlobChunk {
+    pub index: u32,
+    pub size: i64,
+}
+
+/// Which accounts reference a blob id, and whether any of those items are still
+/// live (not a purged tombstone).
+#[derive(Debug, Default)]
+pub struct BlobRefs {
+    pub live: HashSet<(String, String)>,
+    pub any: HashSet<(String, String)>,
+}
+
+impl Storage {
+    pub fn insert_blob(&self, row: &BlobRow) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "INSERT INTO blobs (id, user_id, filename, content_type, size, chunk_size, complete, sha256, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                row.id,
+                row.user_id,
+                row.filename,
+                row.content_type,
+                row.size,
+                row.chunk_size,
+                if row.complete { 1 } else { 0 },
+                row.sha256,
+                row.created_at,
+                row.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn blob(&self, id: &str) -> Result<Option<BlobRow>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let row = conn
+            .query_row(
+                "SELECT id, user_id, filename, content_type, size, chunk_size, complete, sha256, created_at, updated_at
+                 FROM blobs WHERE id = ?",
+                params![id],
+                row_to_blob,
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn touch_blob(&self, id: &str, updated_at: i64) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "UPDATE blobs SET updated_at = ? WHERE id = ?",
+            params![updated_at, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn put_chunk_record(&self, blob_id: &str, index: u32, size: i64, updated_at: i64) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "INSERT INTO blob_chunks (blob_id, idx, size) VALUES (?, ?, ?)
+             ON CONFLICT(blob_id, idx) DO UPDATE SET size = excluded.size",
+            params![blob_id, index, size],
+        )?;
+        conn.execute(
+            "UPDATE blobs SET updated_at = ? WHERE id = ?",
+            params![updated_at, blob_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn blob_chunks(&self, blob_id: &str) -> Result<Vec<BlobChunk>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare(
+            "SELECT idx, size FROM blob_chunks WHERE blob_id = ? ORDER BY idx",
+        )?;
+        let rows = stmt
+            .query_map(params![blob_id], |r| {
+                Ok(BlobChunk {
+                    index: r.get::<_, i64>(0)? as u32,
+                    size: r.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn mark_blob_complete(&self, id: &str, sha256: &str, updated_at: i64) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "UPDATE blobs SET complete = 1, sha256 = ?, updated_at = ? WHERE id = ?",
+            params![sha256, updated_at, id],
+        )?;
+        conn.execute("DELETE FROM blob_chunks WHERE blob_id = ?", params![id])?;
+        Ok(())
+    }
+
+    pub fn delete_blob_record(&self, id: &str) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute("DELETE FROM blob_chunks WHERE blob_id = ?", params![id])?;
+        conn.execute("DELETE FROM blobs WHERE id = ?", params![id])?;
+        Ok(())
+    }
+
+    pub fn list_blobs(&self) -> Result<Vec<BlobRow>, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare(
+            "SELECT id, user_id, filename, content_type, size, chunk_size, complete, sha256, created_at, updated_at
+             FROM blobs",
+        )?;
+        let rows = stmt.query_map([], row_to_blob)?.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Scan item payloads for `blob_id`. Live means the item is not `purged`.
+    pub fn blob_refs(&self) -> Result<BlobRefs, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let mut stmt = conn.prepare("SELECT user_id, lifecycle, payload FROM items")?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut refs = BlobRefs::default();
+        for (user_id, lifecycle, payload) in rows {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) else {
+                continue;
+            };
+            let Some(blob_id) = value.get("blob_id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if blob_id.is_empty() {
+                continue;
+            }
+            let key = (user_id, blob_id.to_string());
+            refs.any.insert(key.clone());
+            if lifecycle != "purged" {
+                refs.live.insert(key);
+            }
+        }
+        Ok(refs)
+    }
+}
+
+fn row_to_blob(r: &rusqlite::Row<'_>) -> rusqlite::Result<BlobRow> {
+    let sha: Option<String> = r.get(7)?;
+    Ok(BlobRow {
+        id: r.get(0)?,
+        user_id: r.get(1)?,
+        filename: r.get(2)?,
+        content_type: r.get(3)?,
+        size: r.get(4)?,
+        chunk_size: r.get(5)?,
+        complete: r.get::<_, i64>(6)? != 0,
+        sha256: sha.filter(|s| !s.is_empty()),
+        created_at: r.get(8)?,
+        updated_at: r.get(9)?,
+    })
 }
 
 

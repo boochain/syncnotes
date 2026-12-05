@@ -151,6 +151,48 @@ pub fn seal(key: &[u8; 32], plaintext: &[u8]) -> Result<Sealed, TransportError> 
     })
 }
 
+/// Seal raw bytes as `nonce || ciphertext` (no base64). `aad` binds the
+/// ciphertext to a request path so chunks cannot be swapped.
+pub fn seal_raw(key: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, TransportError> {
+    use chacha20poly1305::aead::Payload;
+    let mut nonce_bytes = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut nonce_bytes);
+    let cipher = ChaCha20Poly1305::new(key.into());
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let ciphertext = cipher
+        .encrypt(
+            nonce,
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .map_err(|_| TransportError::OpenFailed)?;
+    let mut out = Vec::with_capacity(NONCE_LEN + ciphertext.len());
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}
+
+pub fn open_raw(key: &[u8; 32], packed: &[u8], aad: &[u8]) -> Result<Vec<u8>, TransportError> {
+    use chacha20poly1305::aead::Payload;
+    if packed.len() < NONCE_LEN + 16 {
+        return Err(TransportError::BadEnvelope);
+    }
+    let (nonce_bytes, ciphertext) = packed.split_at(NONCE_LEN);
+    let cipher = ChaCha20Poly1305::new(key.into());
+    let nonce = Nonce::from_slice(nonce_bytes);
+    cipher
+        .decrypt(
+            nonce,
+            Payload {
+                msg: ciphertext,
+                aad,
+            },
+        )
+        .map_err(|_| TransportError::OpenFailed)
+}
+
 pub fn open(key: &[u8; 32], nonce_b64: &str, ciphertext_b64: &str) -> Result<Vec<u8>, TransportError> {
     let nonce_bytes = B64.decode(nonce_b64).map_err(|_| TransportError::BadEnvelope)?;
     let ciphertext = B64.decode(ciphertext_b64).map_err(|_| TransportError::BadEnvelope)?;
