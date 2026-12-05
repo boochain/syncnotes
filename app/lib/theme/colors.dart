@@ -50,7 +50,8 @@ class AppColors {
     separator: Color(0xFFE5E5EA),
     text: Color(0xFF1D1D1F),
     text2: Color(0xFF6E6E73),
-    text3: Color(0xFF8E8E93),
+    // Darker than HIG tertiary gray so 12px captions clear WCAG AA on white.
+    text3: Color(0xFF5E5E63),
     accent: Color(0xFF007AFF),
     danger: Color(0xFFFF3B30),
     success: Color(0xFF34C759),
@@ -68,7 +69,8 @@ class AppColors {
     separator: Color(0xFF38383A),
     text: Color(0xFFF5F5F7),
     text2: Color(0xFFAEAEB2),
-    text3: Color(0xFF8E8E93),
+    // Lighter than HIG tertiary so 12px captions clear WCAG AA on elevated #2C2C2E.
+    text3: Color(0xFFA1A1A6),
     accent: Color(0xFF0A84FF),
     danger: Color(0xFFFF453A),
     success: Color(0xFF30D158),

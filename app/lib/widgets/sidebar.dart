@@ -68,100 +68,160 @@ class AppSidebar extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: Sizes.bar,
-              child: Row(
-                children: [
-                  const SizedBox(width: Space.s),
-                  Icon(CupertinoIcons.doc_text, color: colors.accent, size: 20),
-                  if (!collapsed) ...[
-                    const SizedBox(width: Space.s),
-                    Expanded(
-                      child: Text(
-                        'SyncNotes',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.title.style.copyWith(color: colors.text),
-                      ),
-                    ),
-                  ] else
-                    const Spacer(),
-                  if (onToggleWindow != null)
-                    IconButton(
-                      key: const Key('windowSizeToggle'),
-                      tooltip: (windowExpanded ?? true) ? '收起为小窗' : '展开窗口',
-                      icon: Icon(
-                        (windowExpanded ?? true) ? CupertinoIcons.rectangle_compress_vertical : CupertinoIcons.rectangle_expand_vertical,
-                        size: 16,
-                      ),
-                      onPressed: onToggleWindow,
-                    ),
-                  if (wide)
-                    IconButton(
-                      key: const Key('sidebarToggle'),
-                      tooltip: collapsed ? '展开侧边栏' : '收起侧边栏',
-                      icon: Icon(
-                        collapsed ? CupertinoIcons.sidebar_left : CupertinoIcons.chevron_left_2,
-                        size: 16,
-                      ),
-                      onPressed: onToggleCollapsed,
-                    ),
-                ],
-              ),
-            ),
+            _brand(colors),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: Space.xs, horizontal: Space.xs),
+                padding: const EdgeInsets.fromLTRB(Space.xs, Space.xs, Space.xs, Space.s),
                 children: [
                   for (final dest in _primary) _row(context, dest),
-                  if (!collapsed)
+                  if (!collapsed) ...[
+                    const SizedBox(height: Space.s),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(Space.s, Space.m, Space.s, Space.xs),
+                      padding: const EdgeInsets.fromLTRB(Space.s, Space.xs, Space.s, Space.xs),
                       child: Text('页面', style: AppText.caption.style.copyWith(color: colors.text2)),
                     ),
-                  if (!collapsed && onQuickSwitch != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.xs),
-                      child: InkWell(
-                        key: const Key('sidebarQuickSwitch'),
-                        onTap: onQuickSwitch,
-                        borderRadius: BorderRadius.circular(Radii.small),
-                        child: SizedBox(
-                          height: Sizes.compact,
-                          child: Row(
-                            children: [
-                              const SizedBox(width: Space.s),
-                              Icon(CupertinoIcons.search, size: 14, color: colors.text3),
-                              const SizedBox(width: Space.s),
-                              Text('快速切换', style: AppText.caption.style.copyWith(color: colors.text3)),
-                              const Spacer(),
-                              Text('Ctrl+K', style: AppText.caption.style.copyWith(color: colors.text3)),
-                              const SizedBox(width: Space.s),
-                            ],
-                          ),
+                    if (onQuickSwitch != null) _quickSwitch(colors),
+                    if (pages.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+                        child: Text(
+                          '还没有页面',
+                          style: AppText.caption.style.copyWith(color: colors.text3),
                         ),
                       ),
-                    ),
-                  if (!collapsed && pages.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
-                      child: Text(
-                        '还没有页面',
-                        style: AppText.caption.style.copyWith(color: colors.text3),
-                      ),
-                    ),
-                  if (!collapsed)
                     for (final entry in pages) _pageRow(context, entry),
+                  ],
                 ],
               ),
             ),
-            for (final dest in _secondary) _row(context, dest),
-            const SizedBox(height: Space.s),
+            Divider(height: 1, color: colors.separator),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.xs, Space.xs, Space.xs, 0),
+              child: Column(
+                children: [
+                  for (final dest in _secondary) _row(context, dest),
+                ],
+              ),
+            ),
+            _utilities(colors),
+            const SizedBox(height: Space.xs),
           ],
         ),
       ),
     );
     return FrostSurface(enableBlur: enableBlur && !collapsed, child: body);
+  }
+
+  /// Wordmark only. Window and collapse controls live in [_utilities] so a
+  /// 56px collapsed rail never tries to fit two buttons beside the logo.
+  Widget _brand(AppColors colors) {
+    return SizedBox(
+      height: Sizes.bar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.s),
+        child: Row(
+          children: [
+            Icon(CupertinoIcons.doc_text, color: colors.accent, size: 20),
+            if (!collapsed) ...[
+              const SizedBox(width: Space.s),
+              Expanded(
+                child: Text(
+                  'SyncNotes',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.title.style.copyWith(color: colors.text),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickSwitch(AppColors colors) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.xs),
+      child: InkWell(
+        key: const Key('sidebarQuickSwitch'),
+        onTap: onQuickSwitch,
+        borderRadius: BorderRadius.circular(Radii.small),
+        child: SizedBox(
+          height: Sizes.compact,
+          child: Row(
+            children: [
+              const SizedBox(width: Space.s),
+              Icon(CupertinoIcons.search, size: 14, color: colors.text3),
+              const SizedBox(width: Space.s),
+              Text('快速切换', style: AppText.caption.style.copyWith(color: colors.text3)),
+              const Spacer(),
+              Text('Ctrl+K', style: AppText.caption.style.copyWith(color: colors.text3)),
+              const SizedBox(width: Space.s),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _utilities(AppColors colors) {
+    final window = onToggleWindow == null
+        ? null
+        : _toolButton(
+            key: const Key('windowSizeToggle'),
+            tooltip: (windowExpanded ?? true) ? '收起为小窗' : '展开窗口',
+            icon: (windowExpanded ?? true)
+                ? CupertinoIcons.rectangle_compress_vertical
+                : CupertinoIcons.rectangle_expand_vertical,
+            onPressed: onToggleWindow!,
+          );
+    final collapse = !wide
+        ? null
+        : _toolButton(
+            key: const Key('sidebarToggle'),
+            tooltip: collapsed ? '展开侧边栏' : '收起侧边栏',
+            icon: collapsed ? CupertinoIcons.sidebar_left : CupertinoIcons.chevron_left_2,
+            onPressed: onToggleCollapsed,
+          );
+    if (window == null && collapse == null) return const SizedBox(height: Space.s);
+    if (collapsed) {
+      return Column(
+        children: [
+          ?window,
+          ?collapse,
+        ],
+      );
+    }
+    return SizedBox(
+      height: Sizes.bar,
+      child: Row(
+        children: [
+          ?window,
+          const Spacer(),
+          ?collapse,
+        ],
+      ),
+    );
+  }
+
+  Widget _toolButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      key: key,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 16),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size(Sizes.bar, Sizes.bar),
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+      ),
+    );
   }
 
   Widget _row(BuildContext context, ShellDestination dest) {
@@ -185,10 +245,16 @@ class AppSidebar extends StatelessWidget {
           borderRadius: BorderRadius.circular(Radii.small),
           hoverColor: colors.hover,
           onTap: () => onSelect(dest),
-          child: SizedBox(
-            height: Sizes.control,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: Sizes.control),
             child: Row(
               children: [
+                Container(
+                  width: 2,
+                  height: 16,
+                  margin: const EdgeInsets.only(left: Space.xs),
+                  color: selected ? colors.accent : Colors.transparent,
+                ),
                 const SizedBox(width: Space.s),
                 Icon(icon, size: 16, color: selected ? colors.text : colors.text2),
                 if (!collapsed) ...[
@@ -204,9 +270,9 @@ class AppSidebar extends StatelessWidget {
                     ),
                   ),
                   if (dest == ShellDestination.tasks && overdueCount > 0)
-                    _badge(colors, overdueCount),
+                    _badge(colors, overdueCount, compact: false),
                 ] else if (dest == ShellDestination.tasks && overdueCount > 0)
-                  _badge(colors, overdueCount),
+                  _badge(colors, overdueCount, compact: true),
               ],
             ),
           ),
@@ -215,7 +281,16 @@ class AppSidebar extends StatelessWidget {
     );
   }
 
-  Widget _badge(AppColors colors, int count) {
+  Widget _badge(AppColors colors, int count, {required bool compact}) {
+    if (compact) {
+      return Container(
+        key: const Key('tasksOverdueBadge'),
+        width: 8,
+        height: 8,
+        margin: const EdgeInsets.only(left: 2),
+        decoration: BoxDecoration(color: colors.danger, shape: BoxShape.circle),
+      );
+    }
     final label = count > 99 ? '99+' : '$count';
     return Container(
       key: const Key('tasksOverdueBadge'),

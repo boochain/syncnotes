@@ -11,6 +11,7 @@ import '../theme/typography.dart';
 import '../version.dart';
 import '../widgets/confirm_card.dart';
 import '../widgets/overlay_card.dart';
+import '../widgets/stage.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -25,38 +26,20 @@ class SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final insets = PageInsets.of(context, includeTop: true);
     final app = context.findAncestorStateOfType<SyncNotesAppState>();
     final sync = AppScope.maybeOf(context);
-    return Padding(
-      padding: insets,
-      child: Material(
-        key: const Key('pageSettings'),
-        color: colors.elevated,
-        elevation: Elevation.level1,
-        shadowColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.card),
-        child: Padding(
-          padding: const EdgeInsets.all(Space.l),
-          child: ListView(
-            children: [
-              Text('设置', style: AppText.headline.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.s),
+    return PageFrame(
+      pageKey: const Key('pageSettings'),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.l),
+        children: [
+              _sectionLabel(colors, '外观'),
               Text(
                 '材质使用毛玻璃，不再提供液态玻璃或流体背景选项。',
-                style: AppText.body.style.copyWith(color: colors.text2),
+                style: AppText.caption.style.copyWith(color: colors.text2),
               ),
-              const SizedBox(height: Space.l),
-              Text('外观', style: AppText.title.style.copyWith(color: colors.text)),
               const SizedBox(height: Space.s),
-              Wrap(
-                spacing: Space.s,
-                children: [
-                  _themeChip(context, app, ThemeMode.system, '跟随系统'),
-                  _themeChip(context, app, ThemeMode.light, '浅色'),
-                  _themeChip(context, app, ThemeMode.dark, '深色'),
-                ],
-              ),
+              _themeRow(context, app, colors),
               if (sync != null) ...[
                 const SizedBox(height: Space.l),
                 Text('通知与已读', style: AppText.title.style.copyWith(color: colors.text)),
@@ -105,57 +88,25 @@ class SettingsPageState extends State<SettingsPage> {
                     child: const Text('接受新的服务器指纹并重连'),
                   ),
                 ],
-                const SizedBox(height: Space.m),
-                Wrap(
-                  spacing: Space.s,
-                  runSpacing: Space.s,
-                  children: [
-                    OutlinedButton(
-                      key: const Key('settingsChangePassword'),
-                      onPressed: () => _promptChangePassword(context, sync),
-                      child: const Text('修改密码'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('settingsNewRecovery'),
-                      onPressed: () => _promptNewRecovery(context, sync),
-                      child: const Text('重新生成恢复码'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('settingsSyncNow'),
-                      onPressed: () => _syncNow(context, sync),
-                      child: const Text('立即同步'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('settingsClearCache'),
-                      onPressed: () => _clearCache(context, sync),
-                      child: const Text('清缓存重同步'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('settingsBackup'),
-                      onPressed: () => _backup(context, sync),
-                      child: const Text('备份'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('settingsExport'),
-                      onPressed: () => _export(context, sync),
-                      child: const Text('导出'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('settingsRestore'),
-                      onPressed: () => _restore(context, sync),
-                      child: const Text('恢复'),
-                    ),
-                    OutlinedButton(
-                      key: const Key('settingsClearPin'),
-                      onPressed: () => _clearPin(context, sync),
-                      child: const Text('清除服务器指纹'),
-                    ),
-                    FilledButton(
-                      key: const Key('settingsLogout'),
-                      onPressed: sync.logout,
-                      child: const Text('退出登录'),
-                    ),
-                  ],
+                const SizedBox(height: Space.s),
+                _actionGroup(colors, [
+                  _action(colors, const Key('settingsSyncNow'), '立即同步', () => _syncNow(context, sync)),
+                  _action(colors, const Key('settingsBackup'), '备份', () => _backup(context, sync)),
+                  _action(colors, const Key('settingsExport'), '导出', () => _export(context, sync)),
+                  _action(colors, const Key('settingsRestore'), '恢复', () => _restore(context, sync)),
+                  _action(colors, const Key('settingsClearCache'), '清缓存重同步', () => _clearCache(context, sync)),
+                  _action(colors, const Key('settingsChangePassword'), '修改密码', () => _promptChangePassword(context, sync)),
+                  _action(colors, const Key('settingsNewRecovery'), '重新生成恢复码', () => _promptNewRecovery(context, sync)),
+                  _action(colors, const Key('settingsClearPin'), '清除服务器指纹', () => _clearPin(context, sync)),
+                ]),
+                const SizedBox(height: Space.s),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton(
+                    key: const Key('settingsLogout'),
+                    onPressed: sync.logout,
+                    child: const Text('退出登录'),
+                  ),
                 ),
               ],
               if (isDesktop) ...[
@@ -238,18 +189,74 @@ class SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
+    );
+  }
+
+  Widget _sectionLabel(AppColors colors, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.xs),
+      child: Text(text, style: AppText.title.style.copyWith(color: colors.text)),
+    );
+  }
+
+  Widget _themeRow(BuildContext context, SyncNotesAppState? app, AppColors colors) {
+    Widget chip(ThemeMode mode, String label) {
+      final selected = (app?.themeMode ?? ThemeMode.system) == mode;
+      return Expanded(
+        child: SelectMark(
+          key: Key('theme-$mode'),
+          label: label,
+          selected: selected,
+          expand: true,
+          onTap: app == null ? () {} : () => app.setThemeMode(mode),
+        ),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.fill,
+        borderRadius: BorderRadius.circular(Radii.small),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(Space.xs),
+        child: Row(
+          children: [
+            chip(ThemeMode.system, '跟随系统'),
+            chip(ThemeMode.light, '浅色'),
+            chip(ThemeMode.dark, '深色'),
+          ],
         ),
       ),
     );
   }
 
-  Widget _themeChip(BuildContext context, SyncNotesAppState? app, ThemeMode mode, String label) {
-    final selected = (app?.themeMode ?? ThemeMode.system) == mode;
-    return ChoiceChip(
-      key: Key('theme-$mode'),
-      label: Text(label),
-      selected: selected,
-      onSelected: app == null ? null : (_) => app.setThemeMode(mode),
+  Widget _actionGroup(AppColors colors, List<Widget> rows) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.fill,
+        borderRadius: BorderRadius.circular(Radii.small),
+      ),
+      child: Column(children: rows),
+    );
+  }
+
+  Widget _action(AppColors colors, Key key, String label, VoidCallback onTap) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      child: SizedBox(
+        height: Sizes.bar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.m),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: AppText.body.style.copyWith(color: colors.text))),
+              Icon(Icons.chevron_right, size: 16, color: colors.text3),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

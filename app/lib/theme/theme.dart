@@ -89,6 +89,27 @@ ThemeData buildAppTheme(Brightness brightness) {
       elevation: Elevation.level3,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.dialog)),
     ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, Sizes.input),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small)),
+        textStyle: AppText.bodyStrong.style,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(64, Sizes.input),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small)),
+        textStyle: AppText.bodyStrong.style,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(64, Sizes.input),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small)),
+        textStyle: AppText.bodyStrong.style,
+      ),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: colors.fill,

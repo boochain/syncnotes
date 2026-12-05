@@ -110,11 +110,12 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return Scaffold(
-      backgroundColor: colors.background,
+      backgroundColor: colors.sidebar,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final margin = PageInsets.of(context);
+            final split = constraints.maxWidth >= 720;
             return SingleChildScrollView(
               padding: margin,
               child: ConstrainedBox(
@@ -123,171 +124,197 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
+                    constraints: BoxConstraints(maxWidth: split ? 760 : 440),
                     child: Material(
                       key: const Key('pageLogin'),
                       color: colors.elevated,
                       elevation: Elevation.level1,
-                      shadowColor: Colors.transparent,
-                      borderRadius: BorderRadius.circular(Radii.card),
-                      child: Padding(
-                        padding: const EdgeInsets.all(Space.l),
-                        child: AutofillGroup(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                'SyncNotes',
-                                style: AppText.headline.style.copyWith(
-                                  color: colors.text,
-                                ),
-                              ),
-                              const SizedBox(height: Space.s),
-                              Text(
-                                '创建账号或登录，然后即可在这台设备上同步一条最小记录。',
-                                style: AppText.body.style.copyWith(
-                                  color: colors.text2,
-                                ),
-                              ),
-                              const SizedBox(height: Space.l),
-                              TextField(
-                                key: const Key('loginServer'),
-                                controller: _server,
-                                enabled: !_busy,
-                                decoration: const InputDecoration(
-                                  labelText: '服务器',
-                                  hintText: 'http://127.0.0.1:7700',
-                                ),
-                                keyboardType: TextInputType.url,
-                                autofillHints: const [AutofillHints.url],
-                              ),
-                              const SizedBox(height: Space.m),
-                              TextField(
-                                key: const Key('loginUsername'),
-                                controller: _username,
-                                enabled: !_busy,
-                                decoration: const InputDecoration(
-                                  labelText: '用户名',
-                                ),
-                                autofillHints: const [AutofillHints.username],
-                              ),
-                              const SizedBox(height: Space.m),
-                              TextField(
-                                key: const Key('loginPassword'),
-                                controller: _password,
-                                enabled: !_busy,
-                                obscureText: true,
-                                decoration: const InputDecoration(
-                                  labelText: '密码',
-                                ),
-                                autofillHints: const [AutofillHints.password],
-                              ),
-                              if (_recovering) ...[
-                                const SizedBox(height: Space.m),
-                                TextField(
-                                  key: const Key('loginRecoveryCode'),
-                                  controller: _recovery,
-                                  enabled: !_busy,
-                                  decoration: const InputDecoration(
-                                    labelText: '恢复码',
-                                  ),
-                                ),
-                                const SizedBox(height: Space.m),
-                                TextField(
-                                  key: const Key('loginNewPassword'),
-                                  controller: _newPassword,
-                                  enabled: !_busy,
-                                  obscureText: true,
-                                  decoration: const InputDecoration(
-                                    labelText: '新密码',
-                                  ),
-                                ),
-                              ],
-                              if (_error != null) ...[
-                                const SizedBox(height: Space.m),
-                                Text(
-                                  _error!,
-                                  key: const Key('loginError'),
-                                  style: AppText.caption.style.copyWith(
-                                    color: colors.danger,
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: Space.l),
-                              if (_busy)
-                                const Center(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(Space.s),
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                ),
-                              if (!_busy && !_recovering) ...[
-                                FilledButton(
-                                  key: const Key('loginSubmit'),
-                                  onPressed: () => _run(
-                                    ({required acceptNewPin}) =>
-                                        widget.controller.login(
-                                          server: _server.text,
-                                          username: _username.text,
-                                          password: _password.text,
-                                          acceptNewPin: acceptNewPin,
-                                        ),
-                                  ),
-                                  child: const Text('登录'),
-                                ),
-                                const SizedBox(height: Space.s),
-                                OutlinedButton(
-                                  key: const Key('registerSubmit'),
-                                  onPressed: () =>
-                                      _run(({required acceptNewPin}) async {
-                                        await widget.controller.register(
-                                          server: _server.text,
-                                          username: _username.text,
-                                          password: _password.text,
-                                          acceptNewPin: acceptNewPin,
-                                        );
-                                      }),
-                                  child: const Text('注册'),
-                                ),
-                                TextButton(
-                                  key: const Key('showRecover'),
-                                  onPressed: () =>
-                                      setState(() => _recovering = true),
-                                  child: const Text('用恢复码重置密码'),
-                                ),
-                              ],
-                              if (!_busy && _recovering) ...[
-                                FilledButton(
-                                  key: const Key('recoverSubmit'),
-                                  onPressed: () => _run(
-                                    ({required acceptNewPin}) =>
-                                        widget.controller.recover(
-                                          server: _server.text,
-                                          username: _username.text,
-                                          recoveryCode: _recovery.text,
-                                          newPassword: _newPassword.text,
-                                          acceptNewPin: acceptNewPin,
-                                        ),
-                                  ),
-                                  child: const Text('重置并登录'),
-                                ),
-                                TextButton(
-                                  onPressed: () =>
-                                      setState(() => _recovering = false),
-                                  child: const Text('返回登录'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                      shadowColor: const Color(0x24000000),
+                      surfaceTintColor: Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(Radii.card),
+                        side: BorderSide(color: colors.separator),
                       ),
+                      clipBehavior: Clip.antiAlias,
+                      child: split
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(width: 260, child: _brand(colors)),
+                                Expanded(child: _form(colors)),
+                              ],
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _brand(colors),
+                                _form(colors),
+                              ],
+                            ),
                     ),
                   ),
                 ),
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _brand(AppColors colors) {
+    return ColoredBox(
+      color: colors.fill,
+      child: Padding(
+        padding: const EdgeInsets.all(Space.xxl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.menu_book_outlined, color: colors.accent, size: 28),
+            const SizedBox(height: Space.m),
+            Text('SyncNotes', style: AppText.headline.style.copyWith(color: colors.text)),
+            const SizedBox(height: Space.s),
+            Text(
+              '在这台设备上登录。消息、笔记和任务与你的服务器同步。',
+              style: AppText.body.style.copyWith(color: colors.text2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _form(AppColors colors) {
+    return Padding(
+      padding: const EdgeInsets.all(Space.l),
+      child: AutofillGroup(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('loginServer'),
+              controller: _server,
+              enabled: !_busy,
+              decoration: const InputDecoration(
+                labelText: '服务器',
+                hintText: 'http://127.0.0.1:7700',
+              ),
+              keyboardType: TextInputType.url,
+              autofillHints: const [AutofillHints.url],
+            ),
+            const SizedBox(height: Space.m),
+            TextField(
+              key: const Key('loginUsername'),
+              controller: _username,
+              enabled: !_busy,
+              decoration: const InputDecoration(labelText: '用户名'),
+              autofillHints: const [AutofillHints.username],
+            ),
+            const SizedBox(height: Space.m),
+            TextField(
+              key: const Key('loginPassword'),
+              controller: _password,
+              enabled: !_busy,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: '密码'),
+              autofillHints: const [AutofillHints.password],
+            ),
+            if (_recovering) ...[
+              const SizedBox(height: Space.m),
+              TextField(
+                key: const Key('loginRecoveryCode'),
+                controller: _recovery,
+                enabled: !_busy,
+                decoration: const InputDecoration(labelText: '恢复码'),
+              ),
+              const SizedBox(height: Space.m),
+              TextField(
+                key: const Key('loginNewPassword'),
+                controller: _newPassword,
+                enabled: !_busy,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: '新密码'),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: Space.m),
+              Text(
+                _error!,
+                key: const Key('loginError'),
+                style: AppText.caption.style.copyWith(color: colors.danger),
+              ),
+            ],
+            const SizedBox(height: Space.l),
+            if (_busy)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(Space.s),
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+            if (!_busy && !_recovering) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const Key('registerSubmit'),
+                      onPressed: () => _run(({required acceptNewPin}) async {
+                        await widget.controller.register(
+                          server: _server.text,
+                          username: _username.text,
+                          password: _password.text,
+                          acceptNewPin: acceptNewPin,
+                        );
+                      }),
+                      child: const Text('注册'),
+                    ),
+                  ),
+                  const SizedBox(width: Space.s),
+                  Expanded(
+                    child: FilledButton(
+                      key: const Key('loginSubmit'),
+                      onPressed: () => _run(
+                        ({required acceptNewPin}) => widget.controller.login(
+                          server: _server.text,
+                          username: _username.text,
+                          password: _password.text,
+                          acceptNewPin: acceptNewPin,
+                        ),
+                      ),
+                      child: const Text('登录'),
+                    ),
+                  ),
+                ],
+              ),
+              TextButton(
+                key: const Key('showRecover'),
+                onPressed: () => setState(() => _recovering = true),
+                child: const Text('用恢复码重置密码'),
+              ),
+            ],
+            if (!_busy && _recovering) ...[
+              FilledButton(
+                key: const Key('recoverSubmit'),
+                onPressed: () => _run(
+                  ({required acceptNewPin}) => widget.controller.recover(
+                    server: _server.text,
+                    username: _username.text,
+                    recoveryCode: _recovery.text,
+                    newPassword: _newPassword.text,
+                    acceptNewPin: acceptNewPin,
+                  ),
+                ),
+                child: const Text('重置并登录'),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _recovering = false),
+                child: const Text('返回登录'),
+              ),
+            ],
+          ],
         ),
       ),
     );

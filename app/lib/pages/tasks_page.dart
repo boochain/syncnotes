@@ -15,6 +15,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/shell_shortcuts.dart';
+import '../widgets/stage.dart';
 import '../pages/inbox_actions.dart';
 import 'task_editor.dart';
 
@@ -91,37 +92,24 @@ class TasksPageState extends State<TasksPage> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final insets = PageInsets.of(context, includeTop: true);
     final sync = AppScope.maybeOf(context);
     final openId = openTaskId;
     final openItem = openId == null ? null : sync?.items[openId];
     return CallbackShortcuts(
       bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
       child: Focus(
-        child: Padding(
-      padding: insets,
-      child: Material(
-        key: const Key('pageTasks'),
-        color: colors.elevated,
-        elevation: Elevation.level1,
-        shadowColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.card),
-        child: SizedBox.expand(
-          child: Padding(
-            padding: const EdgeInsets.all(Space.l),
-            child: openItem != null && sync != null
-                ? TaskEditor(
-                    key: _editor,
-                    sync: sync,
-                    item: openItem,
-                    onClose: () => setState(() => _stack.clear()),
-                    onOpenTask: (task) => openTask(task, push: true),
-                    onOpenSource: widget.onOpenSourcePage,
-                  )
-                : _dashboard(context, colors, sync),
-          ),
-        ),
-      ),
+        child: PageFrame(
+          pageKey: const Key('pageTasks'),
+          child: openItem != null && sync != null
+              ? TaskEditor(
+                  key: _editor,
+                  sync: sync,
+                  item: openItem,
+                  onClose: () => setState(() => _stack.clear()),
+                  onOpenTask: (task) => openTask(task, push: true),
+                  onOpenSource: widget.onOpenSourcePage,
+                )
+              : _dashboard(context, colors, sync),
         ),
       ),
     );
@@ -132,86 +120,152 @@ class TasksPageState extends State<TasksPage> {
     final now = DateTime.now();
     final counts = overviewCounts(byId, now: now);
     final rows = selectTasks(byId: byId, list: _list, sort: _sort, query: _query, now: now);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rail = constraints.maxWidth >= 640;
+        final main = _taskMain(colors, sync, byId, counts, rows);
+        if (!rail) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: Sizes.bar,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                  children: [
+                    for (final list in SmartList.values) _listMark(list),
+                  ],
+                ),
+              ),
+              Expanded(child: main),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 156,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(right: BorderSide(color: colors.separator)),
+                  color: colors.fill.withValues(alpha: 0.45),
+                ),
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: Space.s, horizontal: Space.xs),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.s, Space.xs, Space.s, Space.s),
+                      child: Text('列表', style: AppText.caption.style.copyWith(color: colors.text3)),
+                    ),
+                    for (final list in SmartList.values) _listMark(list, expand: true),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: main),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _listMark(SmartList list, {bool expand = false}) {
+    return SelectMark(
+      key: Key('taskList-${list.name}'),
+      label: smartListLabel(list),
+      selected: _list == list,
+      expand: expand,
+      onTap: () => setState(() => _list = list),
+    );
+  }
+
+  Widget _taskMain(
+    AppColors colors,
+    SyncController? sync,
+    Map<String, TaskRecord> byId,
+    OverviewCounts counts,
+    List<TaskRecord> rows,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text('任务', style: AppText.headline.style.copyWith(color: colors.text))),
-            if (sync != null)
-              FilledButton.icon(
-                key: const Key('taskCreate'),
-                onPressed: () => unawaited(_create(sync)),
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('新建'),
-              ),
-          ],
-        ),
-        const SizedBox(height: Space.s),
-        if (sync == null)
-          Text('登录后可在这里管理任务：智能列表、加权进度、子任务与健康状态。', style: AppText.body.style.copyWith(color: colors.text2))
-        else
-          TextField(
-            key: const Key('taskSearch'),
-            controller: _search,
-            focusNode: _searchFocus,
-            decoration: InputDecoration(
-              hintText: '搜索任务',
-              isDense: true,
-              prefixIcon: const Icon(Icons.search, size: 18),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
-            ),
-            onChanged: (v) => setState(() => _query = v),
-          ),
-        const SizedBox(height: Space.s),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.xs),
           child: Row(
             children: [
-              for (final list in SmartList.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: Space.s),
-                  child: ChoiceChip(
-                    key: Key('taskList-${list.name}'),
-                    label: Text(smartListLabel(list)),
-                    selected: _list == list,
-                    onSelected: (_) => setState(() => _list = list),
+              if (sync == null)
+                Expanded(
+                  child: Text(
+                    '登录后可在这里管理任务：智能列表、加权进度、子任务与健康状态。',
+                    style: AppText.caption.style.copyWith(color: colors.text2),
+                  ),
+                )
+              else
+                Expanded(
+                  child: TextField(
+                    key: const Key('taskSearch'),
+                    controller: _search,
+                    focusNode: _searchFocus,
+                    decoration: InputDecoration(
+                      hintText: '搜索任务',
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
+                    ),
+                    onChanged: (v) => setState(() => _query = v),
                   ),
                 ),
+              if (sync != null) ...[
+                const SizedBox(width: Space.s),
+                FilledButton.icon(
+                  key: const Key('taskCreate'),
+                  onPressed: () => unawaited(_create(sync)),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('新建'),
+                ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: Space.s),
         Align(
           alignment: Alignment.centerLeft,
-          child: DropdownButton<TaskSort>(
-            key: const Key('taskSort'),
-            value: _sort,
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final s in TaskSort.values)
-                DropdownMenuItem(value: s, child: Text('排序：${taskSortLabel(s)}')),
-            ],
-            onChanged: (v) {
-              if (v != null) setState(() => _sort = v);
-            },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.s),
+            child: DropdownButton<TaskSort>(
+              key: const Key('taskSort'),
+              value: _sort,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final s in TaskSort.values)
+                  DropdownMenuItem(value: s, child: Text('排序：${taskSortLabel(s)}')),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _sort = v);
+              },
+            ),
           ),
         ),
         if (_list == SmartList.overview && sync != null) ...[
-          const SizedBox(height: Space.s),
-          _overview(colors, counts),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.m, Space.s),
+            child: _overview(colors, counts),
+          ),
         ],
-        const SizedBox(height: Space.s),
         Expanded(
           child: rows.isEmpty
               ? Center(
-                  child: Text(
-                    sync == null
-                        ? '登录后即可建立任务。'
-                        : '还没有符合条件的任务。点「新建」添加一项，或把页面里的待办块加入任务仪表盘。',
-                    key: const Key('taskEmpty'),
-                    textAlign: TextAlign.center,
-                    style: AppText.body.style.copyWith(color: colors.text3),
+                  child: Padding(
+                    padding: const EdgeInsets.all(Space.l),
+                    child: Text(
+                      sync == null
+                          ? '登录后即可建立任务。'
+                          : '还没有符合条件的任务。点「新建」添加一项，或把页面里的待办块加入任务仪表盘。',
+                      key: const Key('taskEmpty'),
+                      textAlign: TextAlign.center,
+                      style: AppText.body.style.copyWith(color: colors.text3),
+                    ),
                   ),
                 )
               : ListView.separated(
@@ -229,7 +283,8 @@ class TasksPageState extends State<TasksPage> {
 
   Widget _overview(AppColors colors, OverviewCounts c) {
     Widget card(String key, String label, int count, SmartList list) {
-      return Expanded(
+      return Padding(
+        padding: const EdgeInsets.only(right: Space.s),
         child: Material(
           color: colors.fill,
           borderRadius: BorderRadius.circular(Radii.small),
@@ -237,14 +292,23 @@ class TasksPageState extends State<TasksPage> {
             key: Key(key),
             borderRadius: BorderRadius.circular(Radii.small),
             onTap: () => setState(() => _list = list),
-            child: Padding(
-              padding: const EdgeInsets.all(Space.m),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('$count', style: AppText.headline.style.copyWith(color: colors.text)),
-                  Text(label, style: AppText.caption.style.copyWith(color: colors.text2)),
-                ],
+            child: SizedBox(
+              width: 88,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('$count', style: AppText.title.style.copyWith(color: colors.text)),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.style.copyWith(color: colors.text2),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -252,42 +316,39 @@ class TasksPageState extends State<TasksPage> {
       );
     }
 
-    return Column(
+    return SizedBox(
       key: const Key('taskOverview'),
-      children: [
-        Row(
-          children: [
-            ProgressRing(value: c.overallProgress, size: 56, showPercent: true),
-            const SizedBox(width: Space.m),
-            Expanded(
-              child: Text(
-                c.totalActive == 0
-                    ? '还没有任务'
-                    : '整体完成 ${(c.overallProgress * 100).round()}% · ${c.doneCount}/${c.totalActive} 项已完成',
-                style: AppText.body.style.copyWith(color: colors.text2),
-              ),
+      height: 76,
+      child: Row(
+        children: [
+          ProgressRing(value: c.overallProgress, size: 40, showPercent: true),
+          const SizedBox(width: Space.s),
+          Expanded(
+            child: Text(
+              c.totalActive == 0
+                  ? '还没有任务'
+                  : '${(c.overallProgress * 100).round()}% · ${c.doneCount}/${c.totalActive}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.caption.style.copyWith(color: colors.text2),
             ),
-          ],
-        ),
-        const SizedBox(height: Space.s),
-        Row(
-          children: [
-            card('taskCard-overdue', '逾期', c.overdue, SmartList.overdue),
-            const SizedBox(width: Space.s),
-            card('taskCard-today', '今天', c.today, SmartList.today),
-            const SizedBox(width: Space.s),
-            card('taskCard-inProgress', '进行中', c.inProgress, SmartList.inProgress),
-          ],
-        ),
-        const SizedBox(height: Space.s),
-        Row(
-          children: [
-            card('taskCard-atRisk', '有风险', c.atRisk, SmartList.atRisk),
-            const SizedBox(width: Space.s),
-            card('taskCard-weekDone', '本周已完成', c.completedThisWeek, SmartList.done),
-          ],
-        ),
-      ],
+          ),
+          const SizedBox(width: Space.s),
+          Expanded(
+            flex: 3,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                card('taskCard-overdue', '逾期', c.overdue, SmartList.overdue),
+                card('taskCard-today', '今天', c.today, SmartList.today),
+                card('taskCard-inProgress', '进行中', c.inProgress, SmartList.inProgress),
+                card('taskCard-atRisk', '有风险', c.atRisk, SmartList.atRisk),
+                card('taskCard-weekDone', '本周已完成', c.completedThisWeek, SmartList.done),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

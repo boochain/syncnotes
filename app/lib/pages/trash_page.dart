@@ -12,6 +12,7 @@ import '../theme/typography.dart';
 import '../widgets/confirm_card.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/shell_shortcuts.dart';
+import '../widgets/stage.dart';
 
 void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String> ids) {
   final list = ids.toList();
@@ -137,7 +138,6 @@ class TrashPageState extends State<TrashPage> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final insets = PageInsets.of(context, includeTop: true);
     final sync = AppScope.maybeOf(context);
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     final items = selectTrashItems(items: sync?.items.values ?? const [], query: _search.text);
@@ -164,64 +164,82 @@ class TrashPageState extends State<TrashPage> {
         }),
     };
 
-    return Padding(
-      padding: insets,
-      child: CallbackShortcuts(
-        bindings: {
-          for (final e in shortcuts.entries) e.key: e.value,
-        },
-        child: Focus(
-          autofocus: true,
-          child: Material(
-            key: const Key('pageTrash'),
-            color: colors.elevated,
-            elevation: Elevation.level1,
-            shadowColor: Colors.transparent,
-            borderRadius: BorderRadius.circular(Radii.card),
-            child: Padding(
-              padding: const EdgeInsets.all(Space.l),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('回收站', style: AppText.headline.style.copyWith(color: colors.text)),
-                  const SizedBox(height: Space.s),
-                  Text(retention, key: const Key('trashRetention'), style: AppText.body.style.copyWith(color: colors.text2)),
-                  const SizedBox(height: Space.m),
-                  TextField(
-                    key: const Key('trashSearch'),
-                    controller: _search,
-                    focusNode: _searchFocus,
-                    decoration: const InputDecoration(
-                      hintText: '搜索已删除的条目',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: Space.m),
-                  _toolbar(context, sync, items, wide),
-                  const SizedBox(height: Space.s),
-                  Expanded(
-                    child: items.isEmpty
-                        ? Center(
-                            child: Text(
-                              _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
-                              key: const Key('trashEmpty'),
-                              style: AppText.body.style.copyWith(color: colors.text3),
-                            ),
-                          )
-                        : ListView.separated(
-                            key: const Key('trashList'),
-                            itemCount: items.length,
-                            separatorBuilder: (context, index) => Divider(height: 1, color: colors.separator),
-                            itemBuilder: (context, i) => _row(context, sync, items[i], wide),
-                          ),
-                  ),
-                ],
+    return CallbackShortcuts(
+      bindings: {
+        for (final e in shortcuts.entries) e.key: e.value,
+      },
+      child: Focus(
+        autofocus: true,
+        child: PageFrame(
+          pageKey: const Key('pageTrash'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.xs),
+                child: wide
+                    ? Row(
+                        children: [
+                          Text('回收站', style: AppText.title.style.copyWith(color: colors.text)),
+                          const SizedBox(width: Space.m),
+                          Expanded(child: _searchField()),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('回收站', style: AppText.title.style.copyWith(color: colors.text)),
+                          const SizedBox(height: Space.s),
+                          _searchField(),
+                        ],
+                      ),
               ),
-            ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                child: Text(
+                  retention,
+                  key: const Key('trashRetention'),
+                  style: AppText.caption.style.copyWith(color: colors.text2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.xs),
+                child: _toolbar(context, sync, items, wide),
+              ),
+              Expanded(
+                child: items.isEmpty
+                    ? Center(
+                        child: Text(
+                          _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
+                          key: const Key('trashEmpty'),
+                          style: AppText.body.style.copyWith(color: colors.text3),
+                        ),
+                      )
+                    : ListView.separated(
+                        key: const Key('trashList'),
+                        itemCount: items.length,
+                        separatorBuilder: (context, index) => Divider(height: 1, color: colors.separator),
+                        itemBuilder: (context, i) => _row(context, sync, items[i], wide),
+                      ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _searchField() {
+    return TextField(
+      key: const Key('trashSearch'),
+      controller: _search,
+      focusNode: _searchFocus,
+      decoration: const InputDecoration(
+        hintText: '搜索已删除的条目',
+        prefixIcon: Icon(Icons.search, size: 18),
+        isDense: true,
+      ),
+      onChanged: (_) => setState(() {}),
     );
   }
 

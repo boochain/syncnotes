@@ -25,6 +25,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/page_motion.dart';
+import '../widgets/stage.dart';
 import 'calendar_editor.dart';
 import 'task_editor.dart';
 
@@ -306,7 +307,6 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final insets = PageInsets.of(context, includeTop: true);
     final sync = AppScope.maybeOf(context);
     final openCal = _openCalendarId == null ? null : sync?.items[_openCalendarId!];
     final foreground = _openTask != null && sync != null
@@ -324,26 +324,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 onClose: _closeEditors,
               )
             : null;
-    return Padding(
-      padding: insets,
-      child: Material(
-        key: const Key('pageCalendar'),
-        color: colors.elevated,
-        elevation: Elevation.level1,
-        shadowColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.card),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox.expand(
-          child: Padding(
-            padding: const EdgeInsets.all(Space.l),
-            child: OpenFromOrigin(
-              open: foreground != null,
-              origin: _openOrigin,
-              background: _shortcuts(_board(context, colors, sync)),
-              foreground: foreground,
-            ),
-          ),
-        ),
+    return PageFrame(
+      pageKey: const Key('pageCalendar'),
+      child: OpenFromOrigin(
+        open: foreground != null,
+        origin: _openOrigin,
+        background: _shortcuts(_board(context, colors, sync)),
+        foreground: foreground,
       ),
     );
   }
@@ -395,11 +382,16 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _toolbar(colors, sync),
-        const SizedBox(height: Space.xs),
-        Text(
-          '不申请日历权限',
-          key: const Key('calendarNoPermission'),
-          style: AppText.caption.style.copyWith(color: colors.text3),
+        if (_desktop) _viewRow(colors),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.m, Space.xs, Space.m, 0),
+          child: Text(
+            '不申请日历权限',
+            key: const Key('calendarNoPermission'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.caption.style.copyWith(color: colors.text3),
+          ),
         ),
         if (strip.isNotEmpty &&
             _view != CalendarViewKind.subscriptions &&
@@ -438,18 +430,17 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: wide ? TextAlign.left : TextAlign.center,
-              style: AppText.headline.style.copyWith(color: colors.text),
+              style: AppText.title.style.copyWith(color: colors.text),
             ),
           ),
           _iconButton(icon: Icons.chevron_right, tooltip: '下一段', onPressed: _shiftNext),
           TextButton(
             key: const Key('calendarToday'),
             onPressed: _goToday,
-            style: TextButton.styleFrom(minimumSize: Size(_hit, _hit)),
+            style: TextButton.styleFrom(minimumSize: Size(_hit, _hit), padding: const EdgeInsets.symmetric(horizontal: Space.s)),
             child: const Text('今天'),
           ),
-          if (wide) ...[
-            Flexible(child: _viewPills(colors)),
+          if (wide)
             Tooltip(
               message: _showLunar ? '隐藏农历（L）' : '显示农历（L）',
               child: FilterChip(
@@ -459,8 +450,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 onSelected: (v) => unawaited(_setLunar(v)),
                 visualDensity: VisualDensity.compact,
               ),
-            ),
-          ] else
+            )
+          else
             _iconButton(
               key: const Key('calendarViewMenu'),
               icon: Icons.view_module_outlined,
@@ -510,6 +501,17 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       onPressed: onPressed,
       icon: Icon(icon),
       style: IconButton.styleFrom(minimumSize: Size(_hit, _hit)),
+    );
+  }
+
+  /// View switch sits on its own strip, not inside the date toolbar.
+  Widget _viewRow(AppColors colors) {
+    return SizedBox(
+      height: Sizes.control,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+        child: _viewPills(colors),
+      ),
     );
   }
 

@@ -18,6 +18,7 @@ import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
+import '../theme/typography.dart';
 import '../calendar/notifications.dart';
 import '../calendar/scheduler.dart';
 import '../sync/inbox.dart';
@@ -341,39 +342,13 @@ class AppShellState extends State<AppShell>
     );
 
     final content = ColoredBox(
-      color: colors.background,
+      color: colors.sidebar,
       child: SharedAxisSwitcher(
         child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
       ),
     );
 
-    final body = wide
-        ? Row(
-            children: [
-              AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : Motion.sidebar,
-                curve: MotionCurves.emphasizedDecelerate,
-                width: _collapsed
-                    ? Sizes.sidebarCollapsedWidth
-                    : Sizes.sidebarWidth,
-                clipBehavior: Clip.hardEdge,
-                decoration: BoxDecoration(
-                  border: Border(right: BorderSide(color: colors.separator)),
-                ),
-                child: sidebar,
-              ),
-              Expanded(child: content),
-            ],
-          )
-        : Stack(
-            children: [
-              content,
-              if (_drawer.value > 0 ||
-                  _drawer.status == AnimationStatus.forward)
-                const SizedBox.shrink(),
-              AnimatedBuilder(
+    final drawer = AnimatedBuilder(
                 animation: _drawer,
                 builder: (context, _) {
                   if (_drawer.value == 0) return const SizedBox.shrink();
@@ -415,8 +390,40 @@ class AppShellState extends State<AppShell>
                     ],
                   );
                 },
+              );
+
+    final body = wide
+        ? Row(
+            children: [
+              AnimatedContainer(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : Motion.sidebar,
+                curve: MotionCurves.emphasizedDecelerate,
+                width: _collapsed
+                    ? Sizes.sidebarCollapsedWidth
+                    : Sizes.sidebarWidth,
+                clipBehavior: Clip.hardEdge,
+                decoration: BoxDecoration(
+                  border: Border(right: BorderSide(color: colors.separator)),
+                ),
+                child: sidebar,
               ),
+              Expanded(child: content),
             ],
+          )
+        : SafeArea(
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    _narrowBar(colors),
+                    Expanded(child: content),
+                  ],
+                ),
+                drawer,
+              ],
+            ),
           );
 
     return CallbackShortcuts(
@@ -431,21 +438,35 @@ class AppShellState extends State<AppShell>
         child: FileDropZone(
           sync: sync,
           child: Scaffold(
-            backgroundColor: colors.background,
-            appBar: wide
-                ? null
-                : AppBar(
-                    leading: IconButton(
-                      key: const Key('openDrawer'),
-                      tooltip: '打开菜单',
-                      icon: const Icon(Icons.menu),
-                      onPressed: toggleSidebar,
-                    ),
-                    title: Text(_dest.label),
-                  ),
+            backgroundColor: colors.sidebar,
             body: body,
           ),
         ),
+      ),
+    );
+  }
+
+  /// One title for the narrow shell. Pages no longer repeat it under an AppBar.
+  Widget _narrowBar(AppColors colors) {
+    return SizedBox(
+      height: Sizes.bar,
+      child: Row(
+        children: [
+          IconButton(
+            key: const Key('openDrawer'),
+            tooltip: '打开菜单',
+            icon: const Icon(Icons.menu),
+            onPressed: toggleSidebar,
+          ),
+          Expanded(
+            child: Text(
+              _dest.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.title.style.copyWith(color: colors.text),
+            ),
+          ),
+        ],
       ),
     );
   }

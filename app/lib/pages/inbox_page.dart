@@ -11,6 +11,7 @@ import '../theme/typography.dart';
 import '../editor/quick_switch.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/shell_shortcuts.dart';
+import '../widgets/stage.dart';
 import 'inbox_actions.dart';
 import 'inbox_canvas.dart';
 import '../tasks/model.dart';
@@ -255,39 +256,26 @@ class InboxPageState extends State<InboxPage> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final insets = PageInsets.of(context, includeTop: true);
     final sync = AppScope.maybeOf(context);
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     return CallbackShortcuts(
       bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
       child: Focus(
-        child: Padding(
-      padding: insets,
-      child: Material(
-        key: const Key('pageInbox'),
-        color: colors.elevated,
-        elevation: Elevation.level1,
-        shadowColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.card),
-        child: SizedBox.expand(
-          child: Padding(
-            padding: const EdgeInsets.all(Space.l),
-            child: _openItem != null && sync != null
-                ? InboxNotePage(
-                    key: _noteKey,
-                    sync: sync,
-                    item: sync.items[_openItem!.id] ?? _openItem!,
-                    onClose: () => setState(() {
-                      _openItem = null;
-                      _pageStack.clear();
-                    }),
-                    onOpenPage: (page) => openPage(page, push: true),
-                    onQuickSwitch: () => showQuickSwitch(),
-                  )
-                : _inboxBody(context, colors, sync, wide),
-          ),
-        ),
-      ),
+        child: PageFrame(
+          pageKey: const Key('pageInbox'),
+          child: _openItem != null && sync != null
+              ? InboxNotePage(
+                  key: _noteKey,
+                  sync: sync,
+                  item: sync.items[_openItem!.id] ?? _openItem!,
+                  onClose: () => setState(() {
+                    _openItem = null;
+                    _pageStack.clear();
+                  }),
+                  onOpenPage: (page) => openPage(page, push: true),
+                  onQuickSwitch: () => showQuickSwitch(),
+                )
+              : _inboxBody(context, colors, sync, wide),
         ),
       ),
     );
@@ -297,100 +285,182 @@ class InboxPageState extends State<InboxPage> {
     final rows = sync == null
         ? const <Item>[]
         : sync.inboxItems(kind: _kind, folderId: _folderId, query: _query);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('收件箱', style: AppText.headline.style.copyWith(color: colors.text)),
-        const SizedBox(height: Space.s),
-        if (sync != null) _StatusLine(sync: sync) else
-          Text(
-            '消息、笔记与文件在同一收件箱里筛选，而不是拆成互不相通的根级页面。',
-            style: AppText.body.style.copyWith(color: colors.text2),
-          ),
-        if (sync != null) ...[
-          const SizedBox(height: Space.s),
-          _Breadcrumb(
-            sync: sync,
-            folderId: _folderId,
-            onRoot: () => setState(() => _folderId = null),
-            onOpen: (id) => setState(() => _folderId = id),
-          ),
-        ],
-        const SizedBox(height: Space.m),
-        Wrap(
-          spacing: Space.s,
-          runSpacing: Space.s,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final filter in InboxFilter.values)
-              ChoiceChip(
-                key: Key('inboxFilter-${filter.name}'),
-                label: Text(_label(filter)),
-                selected: _filter == filter,
-                onSelected: (_) => setState(() => _filter = filter),
-              ),
-            const SizedBox(width: Space.s),
-            ChoiceChip(
-              key: const Key('inboxViewList'),
-              label: const Text('列表'),
-              selected: _view == InboxView.list,
-              onSelected: (_) => setState(() => _view = InboxView.list),
-            ),
-            ChoiceChip(
-              key: const Key('inboxViewCanvas'),
-              label: const Text('画布'),
-              selected: _view == InboxView.canvas,
-              onSelected: (_) => setState(() => _view = InboxView.canvas),
-            ),
-            if (sync != null)
-              PopupMenuButton<String>(
-                key: const Key('inboxCreate'),
-                tooltip: '新建',
-                onSelected: (value) {
-                  switch (value) {
-                    case 'note':
-                      _createNote(sync);
-                    case 'folder':
-                      _createFolder(sync);
-                    case 'file':
-                      _createFile(sync);
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(key: Key('inboxCreateNote'), value: 'note', child: Text('新建页面')),
-                  PopupMenuItem(key: Key('inboxCreateFolder'), value: 'folder', child: Text('新建文件夹')),
-                  PopupMenuItem(key: Key('inboxCreateFile'), value: 'file', child: Text('添加文件')),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.add, size: 18, color: colors.accent),
-                      const SizedBox(width: Space.xs),
-                      Text('新建', style: AppText.bodyStrong.style.copyWith(color: colors.accent)),
-                    ],
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rail = constraints.maxWidth >= 640;
+        final list = _inboxList(context, colors, sync, wide, rows);
+        if (!rail) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _inboxIntro(colors, sync),
+              SizedBox(
+                height: Sizes.bar,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                  children: [
+                    for (final filter in InboxFilter.values) _filterMark(filter),
+                    const SizedBox(width: Space.s),
+                    _viewMark(InboxView.list, '列表', 'inboxViewList'),
+                    _viewMark(InboxView.canvas, '画布', 'inboxViewCanvas'),
+                    if (sync != null) _createMenu(colors, sync),
+                  ],
                 ),
               ),
+              Expanded(child: list),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 168,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(right: BorderSide(color: colors.separator)),
+                  color: colors.fill.withValues(alpha: 0.45),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _inboxIntro(colors, sync),
+                    for (final filter in InboxFilter.values) _filterMark(filter, expand: true),
+                    const Spacer(),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.xs),
+                      child: Text('视图', style: AppText.caption.style.copyWith(color: colors.text3)),
+                    ),
+                    _viewMark(InboxView.list, '列表', 'inboxViewList', expand: true),
+                    _viewMark(InboxView.canvas, '画布', 'inboxViewCanvas', expand: true),
+                    if (sync != null)
+                      Padding(
+                        padding: const EdgeInsets.all(Space.s),
+                        child: _createMenu(colors, sync),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: list),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _inboxIntro(AppColors colors, SyncController? sync) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.xs),
+      child: sync != null
+          ? _StatusLine(sync: sync)
+          : Text(
+              '消息、笔记与文件在同一收件箱里筛选，而不是拆成互不相通的根级页面。',
+              style: AppText.caption.style.copyWith(color: colors.text2),
+            ),
+    );
+  }
+
+  Widget _filterMark(InboxFilter filter, {bool expand = false}) {
+    return SelectMark(
+      key: Key('inboxFilter-${filter.name}'),
+      label: _label(filter),
+      selected: _filter == filter,
+      expand: expand,
+      onTap: () => setState(() => _filter = filter),
+    );
+  }
+
+  Widget _viewMark(InboxView view, String label, String keyName, {bool expand = false}) {
+    return SelectMark(
+      key: Key(keyName),
+      label: label,
+      selected: _view == view,
+      expand: expand,
+      onTap: () => setState(() => _view = view),
+    );
+  }
+
+  Widget _createMenu(AppColors colors, SyncController sync) {
+    return PopupMenuButton<String>(
+      key: const Key('inboxCreate'),
+      tooltip: '新建',
+      onSelected: (value) {
+        switch (value) {
+          case 'note':
+            _createNote(sync);
+          case 'folder':
+            _createFolder(sync);
+          case 'file':
+            _createFile(sync);
+        }
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(key: Key('inboxCreateNote'), value: 'note', child: Text('新建页面')),
+        PopupMenuItem(key: Key('inboxCreateFolder'), value: 'folder', child: Text('新建文件夹')),
+        PopupMenuItem(key: Key('inboxCreateFile'), value: 'file', child: Text('添加文件')),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.add, size: 18, color: colors.accent),
+            const SizedBox(width: Space.xs),
+            Text('新建', style: AppText.bodyStrong.style.copyWith(color: colors.accent)),
           ],
         ),
-        const SizedBox(height: Space.m),
-        TextField(
-          key: const Key('inboxSearch'),
-          controller: _search,
-          focusNode: _searchFocus,
-          decoration: const InputDecoration(
-            hintText: '搜索标题、正文或文件名…',
-            prefixIcon: Icon(Icons.search),
-            isDense: true,
+      ),
+    );
+  }
+
+  Widget _inboxList(
+    BuildContext context,
+    AppColors colors,
+    SyncController? sync,
+    bool wide,
+    List<Item> rows,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.xs),
+          child: TextField(
+            key: const Key('inboxSearch'),
+            controller: _search,
+            focusNode: _searchFocus,
+            decoration: const InputDecoration(
+              hintText: '搜索标题、正文或文件名…',
+              prefixIcon: Icon(Icons.search, size: 18),
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => _query = v),
           ),
-          onChanged: (v) => setState(() => _query = v),
         ),
-        const SizedBox(height: Space.m),
+        if (sync != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.s),
+            child: _Breadcrumb(
+              sync: sync,
+              folderId: _folderId,
+              onRoot: () => setState(() => _folderId = null),
+              onOpen: (id) => setState(() => _folderId = id),
+            ),
+          ),
         Expanded(
           child: rows.isEmpty
-              ? Text(_hint(_filter), style: AppText.caption.style.copyWith(color: colors.text3))
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(Space.l),
+                    child: Text(
+                      _hint(_filter),
+                      textAlign: TextAlign.center,
+                      style: AppText.body.style.copyWith(color: colors.text3),
+                    ),
+                  ),
+                )
               : (_view == InboxView.canvas
                   ? InboxCanvas(
                       items: rows,
@@ -414,30 +484,38 @@ class InboxPageState extends State<InboxPage> {
                       },
                     )),
         ),
-        if (sync != null && (_filter == InboxFilter.all || _filter == InboxFilter.messages)) ...[
-          const SizedBox(height: Space.m),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('inboxComposer'),
-                  controller: _composer,
-                  enabled: !_sending,
-                  decoration: const InputDecoration(
-                    hintText: '写一条消息并同步…',
+        if (sync != null && (_filter == InboxFilter.all || _filter == InboxFilter.messages))
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.fill,
+              border: Border(top: BorderSide(color: colors.separator)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.s),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('inboxComposer'),
+                      controller: _composer,
+                      enabled: !_sending,
+                      decoration: const InputDecoration(
+                        hintText: '写一条消息并同步…',
+                        isDense: true,
+                      ),
+                      onSubmitted: (_) => _send(sync),
+                    ),
                   ),
-                  onSubmitted: (_) => _send(sync),
-                ),
+                  const SizedBox(width: Space.s),
+                  FilledButton(
+                    key: const Key('inboxSend'),
+                    onPressed: _sending ? null : () => _send(sync),
+                    child: const Text('发送'),
+                  ),
+                ],
               ),
-              const SizedBox(width: Space.s),
-              FilledButton(
-                key: const Key('inboxSend'),
-                onPressed: _sending ? null : () => _send(sync),
-                child: const Text('发送'),
-              ),
-            ],
+            ),
           ),
-        ],
       ],
     );
   }

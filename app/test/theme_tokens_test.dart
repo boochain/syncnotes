@@ -44,6 +44,12 @@ void main() {
     expect(contrast(AppColors.dark.text, AppColors.dark.background), greaterThanOrEqualTo(4.5));
     expect(contrast(AppColors.light.text, AppColors.light.elevated), greaterThanOrEqualTo(4.5));
     expect(contrast(AppColors.dark.text, AppColors.dark.elevated), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.light.text2, AppColors.light.background), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.light.text3, AppColors.light.background), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.light.text3, AppColors.light.fill), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.dark.text2, AppColors.dark.background), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.dark.text3, AppColors.dark.background), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.dark.text3, AppColors.dark.elevated), greaterThanOrEqualTo(4.5));
   });
 
   testWidgets('app theme uses the bundled family', (tester) async {
