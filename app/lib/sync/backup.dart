@@ -69,13 +69,15 @@ class BackupPack {
     required this.items,
     this.reads = const [],
     this.outbox = const [],
-    this.filesNote = '本备份不包含附件字节。文件项的元数据在 items.json 中。\n',
+    this.files = const {},
+    this.filesNote = 'files/{blob_id} 是附件原文（不加密）。文件名、MIME 与大小在 items.json。没有附件时这里只有本说明。\n',
   });
 
   final BackupManifest manifest;
   final List<Item> items;
   final List<dynamic> reads;
   final List<Change> outbox;
+  final Map<String, List<int>> files;
   final String filesNote;
 
   static BackupPack build({
@@ -85,6 +87,7 @@ class BackupPack {
     String? username,
     required String source,
     int? now,
+    Map<String, List<int>> files = const {},
   }) {
     return BackupPack(
       manifest: BackupManifest(
@@ -96,10 +99,11 @@ class BackupPack {
         username: username,
         source: source,
         itemCount: items.length,
-        note: '附件字节管道尚未接入，files/ 不含文件内容。',
+        note: files.isEmpty ? '本备份没有附件字节。' : '含 ${files.length} 个附件。',
       ),
       items: List.of(items),
       outbox: List.of(outbox),
+      files: Map.of(files),
     );
   }
 }
@@ -120,8 +124,14 @@ List<int> encodeBackupZip(BackupPack pack) {
   add('reads.json', utf8.encode(const JsonEncoder.withIndent('  ').convert(pack.reads)));
   add('outbox.json', utf8.encode(const JsonEncoder.withIndent('  ').convert(pack.outbox.map((c) => c.toJson()).toList())));
   add('files/README.txt', utf8.encode(pack.filesNote));
+  for (final entry in pack.files.entries) {
+    if (_safeBlobId(entry.key)) add('files/${entry.key}', entry.value);
+  }
   return ZipEncoder().encode(archive);
 }
+
+bool _safeBlobId(String id) =>
+    id.isNotEmpty && id.length <= 80 && RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id);
 
 BackupPack decodeBackupZip(List<int> bytes) {
   late Archive archive;
@@ -155,11 +165,21 @@ BackupPack decodeBackupZip(List<int> bytes) {
       if (e is Map) Change.fromJson(Map<String, dynamic>.from(e)),
   ];
   final filesNote = _optionalString(archive, '${prefix}files/README.txt');
+  final files = <String, List<int>>{};
+  for (final file in archive.files) {
+    final name = file.name.replaceAll('\\', '/');
+    final marker = '${prefix}files/';
+    if (!name.startsWith(marker)) continue;
+    final rest = name.substring(marker.length);
+    if (rest == 'README.txt' || rest.contains('/') || !_safeBlobId(rest)) continue;
+    files[rest] = List<int>.from(file.content);
+  }
   return BackupPack(
     manifest: manifest,
     items: items,
     reads: reads,
     outbox: outbox,
+    files: files,
     filesNote: filesNote ?? '',
   );
 }
@@ -170,6 +190,7 @@ BackupPack overlayLocal({
   required BackupPack server,
   required List<Item> localItems,
   required List<Change> outbox,
+  Map<String, List<int>> localFiles = const {},
 }) {
   final byId = {for (final item in server.items) item.id: item};
   for (final item in localItems) {
@@ -194,8 +215,29 @@ BackupPack overlayLocal({
     items: items,
     reads: server.reads,
     outbox: List.of(outbox),
+    files: {...server.files, ...localFiles},
     filesNote: server.filesNote,
   );
+}
+
+/// Manifest `format` of a zip, or null when it is not a SyncNotes backup.
+String? zipManifestFormat(List<int> bytes) {
+  try {
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final name = archive.files
+        .map((f) => f.name)
+        .cast<String?>()
+        .firstWhere(
+          (n) => n == 'manifest.json' || (n?.endsWith('/manifest.json') ?? false),
+          orElse: () => null,
+        );
+    if (name == null) return null;
+    final raw = archive.findFile(name)?.content;
+    if (raw == null) return null;
+    final decoded = jsonDecode(utf8.decode(raw));
+    if (decoded is Map) return decoded['format'] as String?;
+  } catch (_) {}
+  return null;
 }
 
 Map<String, dynamic> _jsonMap(List<int> bytes) {

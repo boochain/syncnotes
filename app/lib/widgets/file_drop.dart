@@ -10,7 +10,7 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 
-/// 桌面：把文件拖进窗口 → 创建文件条目（仅元数据，字节通道尚未接入）。
+/// 桌面：把文件拖进窗口 → 读取字节并排队上传。
 class FileDropZone extends StatefulWidget {
   const FileDropZone({super.key, required this.child, this.enabled, this.sync, this.onDropped});
 
@@ -50,12 +50,12 @@ class FileDropZoneState extends State<FileDropZone> {
       try {
         mime = f.mimeType;
       } catch (_) {}
-      await controller.createFile(name: f.name, size: len, mime: mime);
+      await controller.ingestLocalFile(name: f.name, path: f.path, size: len, mime: mime);
       count++;
     }
     if (mounted && count > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已添加 $count 个文件条目（仅元数据，字节通道尚未接入）')),
+        SnackBar(content: Text('已添加 $count 个文件，正在排队上传')),
       );
     }
     return count;
@@ -103,7 +103,7 @@ class FileDropZoneState extends State<FileDropZone> {
                       const SizedBox(height: Space.m),
                       Text('松开以添加文件', style: AppText.title.style.copyWith(color: colors.text)),
                       const SizedBox(height: Space.xs),
-                      Text('仅保存文件名与大小，内容稍后才能同步', style: AppText.caption.style.copyWith(color: colors.text3)),
+                      Text('文件内容会排队上传', style: AppText.caption.style.copyWith(color: colors.text3)),
                     ]),
                   ),
                 ),

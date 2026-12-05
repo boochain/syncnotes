@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../platform/discovery.dart';
 import '../sync/api.dart';
 import '../sync/controller.dart';
 import '../sync/transport.dart';
@@ -10,9 +11,12 @@ import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.controller});
+  const LoginPage({super.key, required this.controller, this.discover});
 
   final SyncController controller;
+
+  /// Override LAN discovery in tests. The real lookup never accepts a new fingerprint.
+  final Future<List<DiscoveredServer>> Function()? discover;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -58,6 +62,53 @@ class _LoginPageState extends State<LoginPage> {
       if (mounted) {
         setState(() => _error = e.message.isEmpty ? e.toString() : e.message);
       }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _discover() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final found = await (widget.discover ?? discoverLanServers)();
+      if (!mounted) return;
+      if (found.isEmpty) {
+        setState(() => _error = '局域网里没有找到 SyncNotes 服务器，仍可手动填写地址');
+        return;
+      }
+      if (found.length == 1) {
+        _server.text = found.single.url;
+        return;
+      }
+      final picked = await showOverlayCard<DiscoveredServer>(
+        context: context,
+        builder: (context) {
+          final colors = AppColors.ofContext(context);
+          return OverlayCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('局域网中的服务器', style: AppText.title.style.copyWith(color: colors.text)),
+                const SizedBox(height: Space.s),
+                for (final server in found)
+                  ListTile(
+                    key: Key('discovered-${server.url}'),
+                    title: Text(server.name),
+                    subtitle: Text(server.url),
+                    onTap: () => Navigator.pop(context, server),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+      if (picked != null) _server.text = picked.url;
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -198,9 +249,15 @@ class _LoginPageState extends State<LoginPage> {
               key: const Key('loginServer'),
               controller: _server,
               enabled: !_busy,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: '服务器',
                 hintText: 'http://127.0.0.1:7700',
+                suffixIcon: IconButton(
+                  key: const Key('discoverLan'),
+                  tooltip: '在局域网中查找服务器',
+                  onPressed: _busy ? null : _discover,
+                  icon: const Icon(Icons.wifi_find_outlined),
+                ),
               ),
               keyboardType: TextInputType.url,
               autofillHints: const [AutofillHints.url],

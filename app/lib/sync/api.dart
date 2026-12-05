@@ -175,6 +175,21 @@ class SyncApi {
       itemCount: (body['item_count'] as num?)?.toInt() ?? 0,
     );
   }
+
+  /// Opt-in import of a v0.8 `syncnotes-export` zip into the current account.
+  Future<({String cursor, int itemCount, int fileCount})> importV08({
+    required String access,
+    required List<int> bytes,
+  }) async {
+    final body = await _post('/v1/backup/import-v08', access: access, body: {
+      'archive': base64Encode(bytes),
+    });
+    return (
+      cursor: (body['cursor'] as String?) ?? 'r:0',
+      itemCount: (body['item_count'] as num?)?.toInt() ?? 0,
+      fileCount: (body['file_count'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 /// HTTP push/pull bodies are arrays of tagged server messages (same as WebSocket).

@@ -33,7 +33,7 @@ class ShareOut {
       return;
     }
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请使用「另存为」保存文件。文件字节通道尚未接入。')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('桌面没有系统分享面板。可在传输页用系统程序打开该文件。')));
     }
   }
 }

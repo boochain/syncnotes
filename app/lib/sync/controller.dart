@@ -7,9 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../platform/open_path.dart';
 import 'api.dart';
 import 'backup.dart';
 import 'backup_io.dart';
+import 'blobs.dart';
+import 'open_blob_store.dart';
+import 'transfers.dart';
 import 'settings_prefs.dart';
 import '../calendar/model.dart';
 import '../tasks/model.dart';
@@ -41,10 +45,13 @@ class SyncController extends ChangeNotifier {
     this.deviceName = 'Flutter',
     this.pollInterval = const Duration(seconds: 20),
     BackupIo? backupIo,
+    BlobStore? files,
   }) : _http = httpClient ?? http.Client(),
        _ownsHttp = httpClient == null,
        store = SessionStore(prefs),
-       backupIo = backupIo ?? const FileBackupIo();
+       backupIo = backupIo ?? const FileBackupIo() {
+    _files = files;
+  }
 
   final SharedPreferences prefs;
   final SessionStore store;
@@ -58,6 +65,9 @@ class SyncController extends ChangeNotifier {
   /// Background HTTP poll. Set to [Duration.zero] in tests so pumpAndSettle can finish.
   final Duration pollInterval;
   final _uuid = const Uuid();
+  final TransferQueue transfers = TransferQueue();
+  BlobStore? _files;
+  DateTime? _transferPaint;
 
   Session? session;
   Transport? transport;
@@ -438,6 +448,233 @@ class SyncController extends ChangeNotifier {
     );
   }
 
+  /// Copy a local file into the blob cache and queue an upload.
+  /// A missing path falls back to a metadata-only item.
+  Future<Item> ingestLocalFile({
+    required String name,
+    String? path,
+    List<int>? bytes,
+    int? size,
+    String? mime,
+    String? parentId,
+  }) async {
+    final store = await _fileStore();
+    final blobId = _uuid.v4();
+    final staged = await store.stage(id: blobId, path: path, bytes: bytes);
+    if (staged == null) {
+      return createFile(name: name, size: size, mime: mime, parentId: parentId);
+    }
+    if (staged > maxFileBytes) {
+      await store.delete(blobId);
+      throw StateError('文件超过 4 GB 上限');
+    }
+    final item = await enqueueRecord(
+      type: 'file',
+      parentId: parentId,
+      payload: {
+        'title': name,
+        'filename': name,
+        'name': name,
+        'size': staged,
+        'mime': ?mime,
+        'priority': 'default',
+        'done': false,
+      },
+    );
+    transfers.add(TransferJob(
+      id: _uuid.v4(),
+      direction: TransferDirection.upload,
+      name: name,
+      blobId: blobId,
+      itemId: item.id,
+      mime: mime,
+      total: staged,
+    ));
+    notifyListeners();
+    _kickTransfers();
+    return item;
+  }
+
+  Future<String?> openSavedFile(Item item) async {
+    final blob = item.payload['blob_id'];
+    if (blob is! String || blob.isEmpty) {
+      return '文件还在上传，或只有名称和大小';
+    }
+    final store = await _fileStore();
+    final size = item.fileSize ?? 0;
+    if (!store.hasComplete(blob, size)) {
+      _considerDownload(item);
+      return '已加入下载队列';
+    }
+    final path = store.filesystemPath(blob);
+    if (path == null) return '这个平台没有本地文件路径';
+    final mime = item.payload['mime'];
+    final ok = await openLocalPath(path, mime: mime is String ? mime : null);
+    return ok ? null : '没有找到可以打开这个文件的程序';
+  }
+
+  void retryTransfer(String id) {
+    if (transfers.retry(id)) {
+      notifyListeners();
+      _kickTransfers();
+    }
+  }
+
+  Future<BlobStore> _fileStore() async => _files ??= await openDefaultBlobStore();
+
+  @visibleForTesting
+  BlobStore? get debugFiles => _files;
+
+  Future<Map<String, List<int>>> _filesForBackup(Iterable<Item> rows) async {
+    final store = _files;
+    if (store == null) return {};
+    final out = <String, List<int>>{};
+    Future<void> take(String id, int size) async {
+      if (out.containsKey(id) || !store.hasComplete(id, size)) return;
+      out[id] = await store.readRange(id, 0, size);
+    }
+
+    for (final item in rows) {
+      final id = item.payload['blob_id'];
+      if (id is String && id.isNotEmpty) await take(id, item.fileSize ?? 0);
+    }
+    for (final job in transfers.jobs) {
+      if (job.direction == TransferDirection.upload) await take(job.blobId, job.total);
+    }
+    return out;
+  }
+
+  void _considerDownload(Item item) {
+    if (item.type != 'file' || item.lifecycle == Lifecycle.purged) return;
+    final blob = item.payload['blob_id'];
+    if (blob is! String || blob.isEmpty) return;
+    final size = item.fileSize ?? 0;
+    final store = _files;
+    if (store != null && store.hasComplete(blob, size)) return;
+    if (transfers.tracks(blob)) return;
+    transfers.add(TransferJob(
+      id: _uuid.v4(),
+      direction: TransferDirection.download,
+      name: item.fileName ?? item.displayTitle,
+      blobId: blob,
+      itemId: item.id,
+      mime: item.payload['mime'] is String ? item.payload['mime'] as String : null,
+      total: size,
+    ));
+    _paintTransfers(force: true);
+    _kickTransfers();
+  }
+
+  void _kickTransfers() {
+    if (_closed || transport == null || session == null) return;
+    final started = transfers.claim();
+    for (final job in started) {
+      unawaited(_runTransfer(job).whenComplete(_kickTransfers));
+    }
+  }
+
+  Future<void> _runTransfer(TransferJob job) async {
+    try {
+      final store = await _fileStore();
+      if (job.direction == TransferDirection.upload) {
+        await _upload(job, store);
+      } else {
+        await _download(job, store);
+      }
+      transfers.succeed(job);
+    } catch (e) {
+      transfers.fail(job, e.toString());
+    }
+    _paintTransfers(force: true);
+  }
+
+  Future<void> _upload(TransferJob job, BlobStore store) async {
+    final api = BlobApi(transport!);
+    await _blobAuthed((access) => api.create(
+          access: access,
+          id: job.blobId,
+          size: job.total,
+          filename: job.name,
+          contentType: job.mime,
+        ));
+    var offset = job.done;
+    while (offset < job.total) {
+      final end = offset + blobChunkSize < job.total ? offset + blobChunkSize : job.total;
+      final chunk = await store.readRange(job.blobId, offset, end);
+      final index = offset ~/ blobChunkSize;
+      await _blobAuthed((access) => api.putChunk(
+            access: access,
+            id: job.blobId,
+            index: index,
+            bytes: chunk,
+          ));
+      offset = end;
+      job.note(offset, DateTime.now());
+      _paintTransfers();
+    }
+    await _blobAuthed((access) => api.complete(access: access, id: job.blobId));
+    final itemId = job.itemId;
+    if (itemId != null && items.containsKey(itemId)) {
+      await enqueueUpdate(itemId, payload: {
+        'blob_id': job.blobId,
+        'size': job.total,
+      });
+    }
+  }
+
+  Future<void> _download(TransferJob job, BlobStore store) async {
+    final api = BlobApi(transport!);
+    if (job.total > 0 && store.hasComplete(job.blobId, job.total)) return;
+    var offset = job.done;
+    while (true) {
+      final end = offset + blobChunkSize - 1;
+      final part = await _blobAuthed((access) => api.download(
+            access: access,
+            id: job.blobId,
+            start: job.total == 0 ? null : offset,
+            endInclusive: job.total == 0 ? null : end,
+          ));
+      if (part.total == 0) {
+        await store.writeAt(job.blobId, 0, const []);
+        job.total = 0;
+        break;
+      }
+      job.total = part.total;
+      if (part.bytes.isEmpty) break;
+      await store.writeAt(job.blobId, part.start, part.bytes);
+      offset = part.start + part.bytes.length;
+      job.note(offset, DateTime.now());
+      _paintTransfers();
+      if (offset >= part.total) break;
+    }
+  }
+
+  Future<T> _blobAuthed<T>(Future<T> Function(String access) fn) async {
+    await _ensureAccess();
+    try {
+      return await fn(session!.accessToken);
+    } on BlobException catch (e) {
+      if (e.status == 401 && e.message.contains('会话') && transport != null) {
+        await transport!.open();
+        return fn(session!.accessToken);
+      }
+      if (e.status == 401) {
+        await refreshTokens();
+        return fn(session!.accessToken);
+      }
+      rethrow;
+    }
+  }
+
+  void _paintTransfers({bool force = false}) {
+    final now = DateTime.now();
+    if (!force && _transferPaint != null && now.difference(_transferPaint!) < const Duration(milliseconds: 100)) {
+      return;
+    }
+    _transferPaint = now;
+    notifyListeners();
+  }
+
   Future<void> moveTo(String id, String? folderId) async {
     if (wouldCycle(id: id, newParent: folderId, all: items)) {
       throw StateError('不能把文件夹移进自己的子文件夹');
@@ -667,6 +904,7 @@ class SyncController extends ChangeNotifier {
         server: server,
         localItems: items.values.toList(),
         outbox: List.of(outbox),
+        localFiles: await _filesForBackup(items.values),
       );
     } catch (_) {
       pack = BackupPack.build(
@@ -675,6 +913,7 @@ class SyncController extends ChangeNotifier {
         userId: session?.userId,
         username: session?.username,
         source: 'client',
+        files: await _filesForBackup(items.values),
       );
     }
     return (
@@ -690,6 +929,7 @@ class SyncController extends ChangeNotifier {
       userId: session?.userId,
       username: session?.username,
       source: 'export',
+      files: await _filesForBackup(items.values),
     );
     return (
       bytes: encodeBackupZip(pack),
@@ -699,6 +939,15 @@ class SyncController extends ChangeNotifier {
 
   Future<String?> savePack(List<int> bytes, String filename) {
     return backupIo.saveZip(suggestedName: filename, bytes: bytes);
+  }
+
+  Future<void> importV08Bytes(List<int> bytes) async {
+    if (api == null || session == null) {
+      throw StateError('导入需要已登录，并且能连接当前账号的服务器');
+    }
+    await _authed((access) => api!.importV08(access: access, bytes: bytes));
+    await clearCacheAndResync(keepOutbox: false);
+    _kickTransfers();
   }
 
   Future<void> restoreFromBytes(List<int> bytes) async {
@@ -792,6 +1041,7 @@ class SyncController extends ChangeNotifier {
     notifyListeners();
     await syncNow();
     _listenWs();
+    _kickTransfers();
   }
 
   Future<void> _connect({required bool acceptNewPin}) async {
@@ -981,6 +1231,7 @@ class SyncController extends ChangeNotifier {
     if (session != null && (cur == null || _rev(cur) < item.revision)) {
       session!.cursor = 'r:${item.revision}';
     }
+    _considerDownload(item);
   }
 
   /// Test hook: deliver a server snapshot the way pull / the websocket would.

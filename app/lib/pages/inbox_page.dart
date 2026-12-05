@@ -207,14 +207,33 @@ class InboxPageState extends State<InboxPage> {
                 '类型：文件',
                 if (size.isNotEmpty) '大小：$size',
                 if (item.payload['mime'] != null) 'MIME：${item.payload['mime']}',
-                '文件字节的分片上传与断点下载将在后续里程碑接入。当前只同步元数据，并可在文件夹之间移动。',
+                if (item.payload['blob_id'] != null) '文件内容已同步，可以用系统程序打开。' else '还没有文件内容。',
               ].join('\n'),
               style: AppText.body.style.copyWith(color: colors.text2),
             ),
             const SizedBox(height: Space.m),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (item.payload['blob_id'] != null)
+                    TextButton(
+                      key: const Key('fileOpenButton'),
+                      onPressed: () async {
+                        final sync = AppScope.maybeOf(context);
+                        final message = sync == null ? '未登录' : await sync.openSavedFile(item);
+                        if (!context.mounted) return;
+                        Navigator.pop(context);
+                        if (message != null) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+                        }
+                      },
+                      child: const Text('用系统程序打开'),
+                    ),
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
+                ],
+              ),
             ),
           ],
         ),

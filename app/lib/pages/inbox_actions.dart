@@ -260,7 +260,7 @@ Future<({String name, int? size})?> promptFileMeta(BuildContext context) async {
               Text('添加文件', style: AppText.title.style.copyWith(color: colors.text)),
               const SizedBox(height: Space.s),
               Text(
-                '先记录文件名与大小并归入文件夹。分片上传将在后续里程碑接入，这一步不会把文件字节传到服务器。',
+                '只填写名称时不会上传文件内容。要从本机选择文件，请使用收件箱的「添加文件」。',
                 style: AppText.caption.style.copyWith(color: colors.text2),
               ),
               const SizedBox(height: Space.m),

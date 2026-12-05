@@ -188,17 +188,60 @@ class Transport {
 
   Future<List<int>> openBytes(List<int> nonce, List<int> box) => _openBox(nonce, box);
 
-  Future<(List<int>, List<int>)> _seal(List<int> plaintext) async {
+  /// `nonce || ciphertext`, bound to [aad] so a blob chunk cannot be replayed
+  /// onto a different path.
+  Future<List<int>> sealRaw(List<int> plaintext, List<int> aad) async {
+    final (nonce, box) = await _seal(plaintext, aad: aad);
+    return <int>[...nonce, ...box];
+  }
+
+  Future<List<int>> openRaw(List<int> packed, List<int> aad) async {
+    if (packed.length < 12 + 16) throw StateError('密文过短');
+    return _openBox(packed.sublist(0, 12), packed.sublist(12), aad: aad);
+  }
+
+  /// Outer blob request. The body is sealed except for GET, which puts the
+  /// seal in `X-SyncNotes-Seal` and leaves the body empty.
+  Future<({int status, Map<String, String> headers, List<int> body})> exchange({
+    required String method,
+    required String path,
+    required List<int> plaintext,
+    Map<String, String> headers = const {},
+  }) async {
+    if (_sessionKey == null || sessionId == null) {
+      await open();
+    }
+    final aad = utf8.encode('$method $path');
+    final sealed = await sealRaw(plaintext, aad);
+    final req = http.Request(method, Uri.parse('$baseUrl$path'));
+    req.headers['X-SyncNotes-Session'] = sessionId!;
+    headers.forEach((k, v) => req.headers[k] = v);
+    if (method == 'GET') {
+      req.headers['X-SyncNotes-Seal'] = base64Encode(sealed);
+    } else {
+      req.bodyBytes = sealed;
+    }
+    final res = await _http.send(req);
+    final bytes = await res.stream.toBytes();
+    return (
+      status: res.statusCode,
+      headers: {for (final e in res.headers.entries) e.key.toLowerCase(): e.value},
+      body: bytes,
+    );
+  }
+
+  Future<(List<int>, List<int>)> _seal(List<int> plaintext, {List<int> aad = const []}) async {
     final nonce = _randomBytes(12);
     final box = await _aead.encrypt(
       plaintext,
       secretKey: _sessionKey!,
       nonce: nonce,
+      aad: aad,
     );
     return (nonce, [...box.cipherText, ...box.mac.bytes]);
   }
 
-  Future<List<int>> _openBox(List<int> nonce, List<int> box) async {
+  Future<List<int>> _openBox(List<int> nonce, List<int> box, {List<int> aad = const []}) async {
     if (box.length < 16) {
       throw StateError('密文过短');
     }
@@ -207,6 +250,7 @@ class Transport {
     return _aead.decrypt(
       SecretBox(ct, nonce: nonce, mac: mac),
       secretKey: _sessionKey!,
+      aad: aad,
     );
   }
 

@@ -44,6 +44,24 @@ void main() {
     expect(again.outbox.first.clientMutationId, 'm1');
   });
 
+  test('backup zip round-trips attachment bytes under files/{blob_id}', () {
+    final pack = BackupPack.build(
+      items: [
+        Item(
+          id: 'file-1',
+          type: 'file',
+          revision: 1,
+          payload: {'filename': 'a.txt', 'blob_id': 'blob-1', 'size': 5},
+        ),
+      ],
+      source: 'test',
+      files: {'blob-1': [104, 101, 108, 108, 111]},
+    );
+    final again = decodeBackupZip(encodeBackupZip(pack));
+    expect(again.files['blob-1'], [104, 101, 108, 108, 111]);
+    expect(again.items.single.payload['blob_id'], 'blob-1');
+  });
+
   test('decode rejects a foreign or invalid archive', () {
     expect(() => decodeBackupZip([1, 2, 3, 4]), throwsA(isA<BackupException>()));
     final bad = BackupPack(

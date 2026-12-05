@@ -56,7 +56,7 @@ class ShareReceiver {
   }
 }
 
-/// 保存分享进来的内容：文字 → 消息；文件 → 仅元数据条目（字节管道尚未接入）。
+/// 保存分享进来的内容：文字 → 消息；文件 → 读取缓存里的字节并排队上传。
 Future<int> saveShared(SyncController sync, SharedPayload p) async {
   var count = 0;
   final text = p.combinedText;
@@ -68,7 +68,7 @@ Future<int> saveShared(SyncController sync, SharedPayload p) async {
     count++;
   }
   for (final f in p.files) {
-    await sync.createFile(name: f.name, size: f.size, mime: f.mime);
+    await sync.ingestLocalFile(name: f.name, path: f.path, size: f.size, mime: f.mime);
     count++;
   }
   return count;

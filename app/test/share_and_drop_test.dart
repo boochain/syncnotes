@@ -6,14 +6,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:syncnotes/platform/share_out.dart';
 import 'package:syncnotes/platform/share_receive.dart';
+import 'package:syncnotes/sync/blob_store.dart';
+import 'package:syncnotes/sync/disk_blob_store.dart';
 import 'package:syncnotes/sync/controller.dart';
+import 'package:syncnotes/sync/transfers.dart';
 import 'package:syncnotes/sync/inbox.dart';
 import 'package:syncnotes/sync/session.dart';
 import 'package:syncnotes/widgets/file_drop.dart';
 
 
-SyncController testSync(SharedPreferences prefs) {
-  return SyncController(prefs: prefs, pollInterval: Duration.zero)
+SyncController testSync(SharedPreferences prefs, {BlobStore? files}) {
+  return SyncController(prefs: prefs, pollInterval: Duration.zero, files: files ?? MemoryBlobStore())
     ..ready = true
     ..session = Session(
       serverUrl: 'http://127.0.0.1:7700',
@@ -46,17 +49,23 @@ void main() {
     expect(p.files.first.size, 4);
   });
 
-  testWidgets('saveShared creates a message and metadata-only file items', (tester) async {
+  test('saveShared stores message text and queues real file bytes', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final sync = testSync(prefs);
+    final store = DiskBlobStore(Directory.systemTemp.createTempSync('sn-share-'));
+    final sync = testSync(prefs, files: store);
     addTearDown(sync.dispose);
+    final disk = File('${Directory.systemTemp.path}/syncnotes-share-${DateTime.now().microsecondsSinceEpoch}.txt')
+      ..writeAsStringSync('shared-bytes');
+    addTearDown(() {
+      if (disk.existsSync()) disk.deleteSync();
+    });
     final count = await saveShared(
       sync,
-      const SharedPayload(
+      SharedPayload(
         text: '从其它应用分享的一段话',
         subject: '主题',
-        files: [(name: 'photo.jpg', path: '/tmp/photo.jpg', size: 2048, mime: 'image/jpeg')],
+        files: [(name: 'photo.jpg', path: disk.path, size: disk.lengthSync(), mime: 'image/jpeg')],
       ),
     );
     expect(count, 2);
@@ -64,8 +73,30 @@ void main() {
     expect(items.any((i) => i.type == 'message' && i.bodyText.contains('从其它应用分享的一段话')), isTrue);
     final file = items.firstWhere((i) => i.type == 'file');
     expect(file.payload['filename'], 'photo.jpg');
-    expect(file.payload['size'], 2048);
+    expect(file.payload['size'], disk.lengthSync());
+    expect(file.payload['local_only_bytes'], isNot(true));
+    expect(sync.transfers.jobs, hasLength(1));
+    expect(sync.transfers.jobs.single.direction, TransferDirection.upload);
+    expect(sync.transfers.jobs.single.total, disk.lengthSync());
+    final stored = await sync.debugFiles!.readRange(sync.transfers.jobs.single.blobId, 0, disk.lengthSync());
+    expect(String.fromCharCodes(stored), 'shared-bytes');
+  });
+
+  testWidgets('saveShared keeps metadata when the shared path is missing', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final sync = testSync(prefs);
+    addTearDown(sync.dispose);
+    final count = await saveShared(
+      sync,
+      const SharedPayload(
+        files: [(name: 'missing.jpg', path: '/no/such/syncnotes-share.jpg', size: 4, mime: 'image/jpeg')],
+      ),
+    );
+    expect(count, 1);
+    final file = sync.items.values.single;
     expect(file.payload['local_only_bytes'], isTrue);
+    expect(sync.transfers.jobs, isEmpty);
   });
 
   test('dropped files become metadata-only file items', () async {
