@@ -11,7 +11,9 @@ fun envOr(name: String, fallback: String): String {
 
 android {
     namespace = "com.frec86.syncnotes"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications and androidx.core 1.19 need API 37.
+    // Keep Flutter's value when it moves past that. targetSdk stays on Flutter's.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

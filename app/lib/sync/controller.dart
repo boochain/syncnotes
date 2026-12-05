@@ -1,0 +1,1389 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../platform/open_path.dart';
+import 'api.dart';
+import 'backup.dart';
+import 'backup_io.dart';
+import 'blobs.dart';
+import 'open_blob_store.dart';
+import 'transfers.dart';
+import 'settings_prefs.dart';
+import '../calendar/model.dart';
+import '../tasks/model.dart';
+import 'inbox.dart';
+import 'local_store.dart';
+import 'models.dart';
+import 'session.dart';
+import 'transport.dart';
+import 'url.dart';
+
+enum SyncStatus { signedOut, connecting, online, offline, syncing }
+
+class SyncNowResult {
+  const SyncNowResult({
+    required this.ok,
+    required this.uploaded,
+    required this.message,
+  });
+  final bool ok;
+  final int uploaded;
+  final String message;
+}
+
+/// Session, transport, offline queue and first-class conflict copies.
+class SyncController extends ChangeNotifier {
+  SyncController({
+    required this.prefs,
+    http.Client? httpClient,
+    this.deviceName = 'Flutter',
+    this.pollInterval = const Duration(seconds: 20),
+    BackupIo? backupIo,
+    BlobStore? files,
+  }) : _http = httpClient ?? http.Client(),
+       _ownsHttp = httpClient == null,
+       store = SessionStore(prefs),
+       backupIo = backupIo ?? const FileBackupIo() {
+    _files = files;
+  }
+
+  final SharedPreferences prefs;
+  final SessionStore store;
+  final BackupIo backupIo;
+  late final AppSettings appSettings = AppSettings(prefs);
+  int trashRetentionDays = 30;
+  final http.Client _http;
+  final bool _ownsHttp;
+  final String deviceName;
+
+  /// Background HTTP poll. Set to [Duration.zero] in tests so pumpAndSettle can finish.
+  final Duration pollInterval;
+  final _uuid = const Uuid();
+  final TransferQueue transfers = TransferQueue();
+  BlobStore? _files;
+  DateTime? _transferPaint;
+
+  Session? session;
+  Transport? transport;
+  SyncApi? api;
+  LocalStore? local;
+  final Map<String, Item> items = {};
+  final List<Change> outbox = [];
+  SyncStatus status = SyncStatus.signedOut;
+  String? statusDetail;
+  String? lastError;
+  PinMismatch? pinChallenge;
+  bool ready = false;
+  String? pendingRecoveryCode;
+
+  WebSocketChannel? _ws;
+  StreamSubscription? _wsSub;
+  Timer? _poll;
+  bool _flushing = false;
+  bool _flushAgain = false;
+  bool _closed = false;
+
+  /// Mutation ids copied into the push that is currently on the wire.
+  /// A follow-up edit must not rewrite those rows; it queues a new change
+  /// that is rebased onto the ack.
+  final Set<String> _inFlight = {};
+
+  bool get signedIn => session != null && session!.refreshToken.isNotEmpty;
+
+  String get deviceId => store.deviceId();
+
+  List<Item> visible({String? type, InboxKind? kind}) {
+    var list = items.values
+        .where((i) => i.lifecycle == Lifecycle.active)
+        .toList();
+    if (type != null) {
+      list = list.where((i) => i.type == type).toList();
+    } else if (kind != null) {
+      list = list.where((i) => kind.matches(i.type)).toList();
+    }
+    list.sort((a, b) {
+      final at = a.updatedAt != 0 ? a.updatedAt : a.createdAt;
+      final bt = b.updatedAt != 0 ? b.updatedAt : b.createdAt;
+      return bt.compareTo(at);
+    });
+    return list;
+  }
+
+  Future<void> restore({bool acceptNewPin = false}) async {
+    final loaded = store.load();
+    ready = true;
+    if (loaded == null) {
+      status = SyncStatus.signedOut;
+      notifyListeners();
+      return;
+    }
+    session = loaded;
+    _bindLocal();
+    notifyListeners();
+    try {
+      pinChallenge = null;
+      await _connect(acceptNewPin: acceptNewPin);
+      if (!session!.accessValid) {
+        await refreshTokens();
+      }
+      await syncNow();
+      _listenWs();
+    } on PinMismatch catch (e) {
+      pinChallenge = e;
+      lastError = e.toString();
+      status = SyncStatus.offline;
+      statusDetail = '服务器公钥已变更，请在设置中确认后再同步';
+      notifyListeners();
+    } catch (e) {
+      lastError = e.toString();
+      status = SyncStatus.offline;
+      statusDetail = '离线，将使用本地队列';
+      notifyListeners();
+    }
+  }
+
+  Future<void> acceptNewPin() {
+    pinChallenge = null;
+    return restore(acceptNewPin: true);
+  }
+
+  Future<String> register({
+    required String server,
+    required String username,
+    required String password,
+    bool acceptNewPin = false,
+  }) async {
+    await _prepare(server, acceptNewPin: acceptNewPin);
+    final tokens = await api!.register(
+      username: username,
+      password: password,
+      deviceId: deviceId,
+      deviceName: deviceName,
+    );
+    await _signedIn(server, tokens);
+    return tokens.recoveryCode ?? '';
+  }
+
+  Future<void> login({
+    required String server,
+    required String username,
+    required String password,
+    bool acceptNewPin = false,
+  }) async {
+    await _prepare(server, acceptNewPin: acceptNewPin);
+    final tokens = await api!.login(
+      username: username,
+      password: password,
+      deviceId: deviceId,
+      deviceName: deviceName,
+    );
+    await _signedIn(server, tokens);
+  }
+
+  Future<void> recover({
+    required String server,
+    required String username,
+    required String recoveryCode,
+    required String newPassword,
+    bool acceptNewPin = false,
+  }) async {
+    await _prepare(server, acceptNewPin: acceptNewPin);
+    final tokens = await api!.recover(
+      username: username,
+      recoveryCode: recoveryCode,
+      newPassword: newPassword,
+      deviceId: deviceId,
+      deviceName: deviceName,
+    );
+    await _signedIn(server, tokens);
+  }
+
+  Future<void> refreshTokens() async {
+    final s = session;
+    if (s == null || api == null) {
+      throw StateError('未登录');
+    }
+    final tokens = await api!.refresh(
+      refreshToken: s.refreshToken,
+      deviceId: s.deviceId,
+    );
+    s.applyTokens(tokens);
+    await store.save(s);
+    notifyListeners();
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _ensureAccess();
+    final tokens = await api!.changePassword(
+      access: session!.accessToken,
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+      deviceId: session!.deviceId,
+    );
+    session!.applyTokens(tokens);
+    session!.mustChangePassword = false;
+    await store.save(session!);
+    notifyListeners();
+  }
+
+  Future<String> newRecoveryCode(String password) async {
+    await _ensureAccess();
+    return api!.newRecoveryCode(
+      access: session!.accessToken,
+      password: password,
+    );
+  }
+
+  Future<void> logout() async {
+    final s = session;
+    try {
+      if (s != null && api != null) {
+        await api!.logout(access: s.accessToken, refreshToken: s.refreshToken);
+      }
+    } catch (_) {
+      // Best-effort; local sign-out always proceeds.
+    }
+    await _tearDown(clearLocal: false);
+  }
+
+  /// Enqueue a new record and try to flush.
+  Future<Item> enqueueRecord({
+    String? text,
+    String type = 'message',
+    String? parentId,
+    String? id,
+    Map<String, dynamic>? payload,
+    bool flush = true,
+  }) async {
+    if (session == null) throw StateError('未登录');
+    final body = <String, dynamic>{...?payload};
+    if (text != null) body['text'] = text;
+    final change = Change(
+      id: id ?? _uuid.v4(),
+      type: type,
+      parentId: parentId,
+      baseRevision: 0,
+      clientMutationId: _uuid.v4(),
+      clientTime: DateTime.now().millisecondsSinceEpoch,
+      payload: body,
+    );
+    final item = Item(
+      id: change.id,
+      type: change.type,
+      parentId: change.parentId,
+      revision: 0,
+      payload: change.payload,
+      lastMutationId: change.clientMutationId,
+      updatedAt: change.clientTime ?? 0,
+      createdAt: change.clientTime ?? 0,
+      pending: true,
+    );
+    items[item.id] = item;
+    outbox.add(change);
+    await _persist();
+    notifyListeners();
+    if (flush) unawaited(syncNow());
+    return item;
+  }
+
+  /// Update an existing item; [baseRevision] is the local revision.
+  Future<Item> enqueueUpdate(
+    String id, {
+    Map<String, dynamic>? payload,
+    bool mergePayload = true,
+    String? parentId,
+    bool clearParent = false,
+    Lifecycle? lifecycle,
+    bool flush = true,
+  }) async {
+    final existing = items[id];
+    if (existing == null) throw StateError('找不到记录 $id');
+    final nextPayload = payload == null
+        ? existing.payload
+        : mergePayload
+        ? <String, dynamic>{...existing.payload, ...payload}
+        : payload;
+    final nextParent = clearParent ? null : (parentId ?? existing.parentId);
+    final nextLife = lifecycle ?? existing.lifecycle;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final queued = _indexOfQueued(id);
+    late final Change change;
+    if (queued >= 0) {
+      // Not on the wire yet: fold into the pending change and keep its base.
+      change = outbox[queued].copyWith(
+        parentId: nextParent,
+        clearParent: clearParent,
+        lifecycle: nextLife,
+        payload: nextPayload,
+        clientTime: now,
+      );
+      outbox[queued] = change;
+    } else {
+      change = Change(
+        id: id,
+        type: existing.type,
+        parentId: nextParent,
+        baseRevision: existing.revision,
+        clientMutationId: _uuid.v4(),
+        clientTime: now,
+        lifecycle: nextLife,
+        payload: nextPayload,
+      );
+      outbox.add(change);
+    }
+    items[id] = existing.copyWith(
+      parentId: nextParent,
+      clearParent: clearParent,
+      lifecycle: nextLife,
+      payload: nextPayload,
+      pending: true,
+      lastMutationId: change.clientMutationId,
+      updatedAt: change.clientTime,
+    );
+    await _persist();
+    notifyListeners();
+    if (flush) unawaited(syncNow());
+    return items[id]!;
+  }
+
+  Future<Item> createNote({
+    String title = '',
+    String body = '',
+    String type = 'page',
+    String? parentId,
+    ItemPriority priority = ItemPriority.standard,
+  }) {
+    return enqueueRecord(
+      type: type,
+      parentId: parentId,
+      payload: {
+        'title': title,
+        'body': body,
+        'text': title.isNotEmpty ? title : body,
+        'priority': priorityWire(priority),
+        'done': false,
+        'unread': false,
+      },
+    );
+  }
+
+  Future<Item> createTask({
+    String title = '',
+    String? parentId,
+    String? sourceBlockId,
+    Map<String, dynamic>? payload,
+  }) {
+    final record = TaskRecord(
+      id: 'pending',
+      parentId: parentId,
+      title: title,
+      sourceBlockId: sourceBlockId,
+    );
+    final body = {
+      ...record.toPayload(),
+      ...?payload,
+      'title': title,
+      'text': title,
+    };
+    return enqueueRecord(type: 'task', parentId: parentId, payload: body);
+  }
+
+  Future<Item> createCalendar({
+    required String title,
+    required CalendarRole role,
+    Map<String, dynamic>? payload,
+  }) {
+    final entry = CalendarEntry(id: 'pending', title: title, role: role);
+    final body = {
+      ...entry.toPayload(),
+      ...?payload,
+      'title': title,
+      'text': title,
+      'role': calendarRoleWire(role),
+    };
+    return enqueueRecord(type: calendarItemType, payload: body);
+  }
+
+  Future<Item> createFolder({required String name, String? parentId}) {
+    return enqueueRecord(
+      type: 'folder',
+      parentId: parentId,
+      payload: {
+        'title': name,
+        'name': name,
+        'priority': 'default',
+        'done': false,
+      },
+    );
+  }
+
+  Future<Item> createFile({
+    required String name,
+    int? size,
+    String? mime,
+    String? parentId,
+  }) {
+    return enqueueRecord(
+      type: 'file',
+      parentId: parentId,
+      payload: {
+        'title': name,
+        'filename': name,
+        'name': name,
+        'size': ?size,
+        'mime': ?mime,
+        'priority': 'default',
+        'done': false,
+        'local_only_bytes': true,
+      },
+    );
+  }
+
+  /// Copy a local file into the blob cache and queue an upload.
+  /// A missing path falls back to a metadata-only item.
+  Future<Item> ingestLocalFile({
+    required String name,
+    String? path,
+    List<int>? bytes,
+    int? size,
+    String? mime,
+    String? parentId,
+  }) async {
+    final store = await _fileStore();
+    final blobId = _uuid.v4();
+    final staged = await store.stage(id: blobId, path: path, bytes: bytes);
+    if (staged == null) {
+      return createFile(name: name, size: size, mime: mime, parentId: parentId);
+    }
+    if (staged > maxFileBytes) {
+      await store.delete(blobId);
+      throw StateError('文件超过 4 GB 上限');
+    }
+    final item = await enqueueRecord(
+      type: 'file',
+      parentId: parentId,
+      payload: {
+        'title': name,
+        'filename': name,
+        'name': name,
+        'size': staged,
+        'mime': ?mime,
+        'priority': 'default',
+        'done': false,
+      },
+    );
+    transfers.add(TransferJob(
+      id: _uuid.v4(),
+      direction: TransferDirection.upload,
+      name: name,
+      blobId: blobId,
+      itemId: item.id,
+      mime: mime,
+      total: staged,
+    ));
+    notifyListeners();
+    _kickTransfers();
+    return item;
+  }
+
+  Future<String?> openSavedFile(Item item) async {
+    final blob = item.payload['blob_id'];
+    if (blob is! String || blob.isEmpty) {
+      return '文件还在上传，或只有名称和大小';
+    }
+    final store = await _fileStore();
+    final size = item.fileSize ?? 0;
+    if (!store.hasComplete(blob, size)) {
+      _considerDownload(item);
+      return '已加入下载队列';
+    }
+    final path = store.filesystemPath(blob);
+    if (path == null) return '这个平台没有本地文件路径';
+    final mime = item.payload['mime'];
+    final ok = await openLocalPath(path, mime: mime is String ? mime : null);
+    return ok ? null : '没有找到可以打开这个文件的程序';
+  }
+
+  void retryTransfer(String id) {
+    if (transfers.retry(id)) {
+      notifyListeners();
+      _kickTransfers();
+    }
+  }
+
+  Future<BlobStore> _fileStore() async => _files ??= await openDefaultBlobStore();
+
+  @visibleForTesting
+  BlobStore? get debugFiles => _files;
+
+  Future<Map<String, List<int>>> _filesForBackup(Iterable<Item> rows) async {
+    final store = _files;
+    if (store == null) return {};
+    final out = <String, List<int>>{};
+    Future<void> take(String id, int size) async {
+      if (out.containsKey(id) || !store.hasComplete(id, size)) return;
+      out[id] = await store.readRange(id, 0, size);
+    }
+
+    for (final item in rows) {
+      final id = item.payload['blob_id'];
+      if (id is String && id.isNotEmpty) await take(id, item.fileSize ?? 0);
+    }
+    for (final job in transfers.jobs) {
+      if (job.direction == TransferDirection.upload) await take(job.blobId, job.total);
+    }
+    return out;
+  }
+
+  void _considerDownload(Item item) {
+    if (item.type != 'file' || item.lifecycle == Lifecycle.purged) return;
+    final blob = item.payload['blob_id'];
+    if (blob is! String || blob.isEmpty) return;
+    final size = item.fileSize ?? 0;
+    final store = _files;
+    if (store != null && store.hasComplete(blob, size)) return;
+    if (transfers.tracks(blob)) return;
+    transfers.add(TransferJob(
+      id: _uuid.v4(),
+      direction: TransferDirection.download,
+      name: item.fileName ?? item.displayTitle,
+      blobId: blob,
+      itemId: item.id,
+      mime: item.payload['mime'] is String ? item.payload['mime'] as String : null,
+      total: size,
+    ));
+    _paintTransfers(force: true);
+    _kickTransfers();
+  }
+
+  void _kickTransfers() {
+    if (_closed || transport == null || session == null) return;
+    final started = transfers.claim();
+    for (final job in started) {
+      unawaited(_runTransfer(job).whenComplete(_kickTransfers));
+    }
+  }
+
+  Future<void> _runTransfer(TransferJob job) async {
+    try {
+      final store = await _fileStore();
+      if (job.direction == TransferDirection.upload) {
+        await _upload(job, store);
+      } else {
+        await _download(job, store);
+      }
+      transfers.succeed(job);
+    } catch (e) {
+      transfers.fail(job, e.toString());
+    }
+    _paintTransfers(force: true);
+  }
+
+  Future<void> _upload(TransferJob job, BlobStore store) async {
+    final api = BlobApi(transport!);
+    await _blobAuthed((access) => api.create(
+          access: access,
+          id: job.blobId,
+          size: job.total,
+          filename: job.name,
+          contentType: job.mime,
+        ));
+    var offset = job.done;
+    while (offset < job.total) {
+      final end = offset + blobChunkSize < job.total ? offset + blobChunkSize : job.total;
+      final chunk = await store.readRange(job.blobId, offset, end);
+      final index = offset ~/ blobChunkSize;
+      await _blobAuthed((access) => api.putChunk(
+            access: access,
+            id: job.blobId,
+            index: index,
+            bytes: chunk,
+          ));
+      offset = end;
+      job.note(offset, DateTime.now());
+      _paintTransfers();
+    }
+    await _blobAuthed((access) => api.complete(access: access, id: job.blobId));
+    final itemId = job.itemId;
+    if (itemId != null && items.containsKey(itemId)) {
+      await enqueueUpdate(itemId, payload: {
+        'blob_id': job.blobId,
+        'size': job.total,
+      });
+    }
+  }
+
+  Future<void> _download(TransferJob job, BlobStore store) async {
+    final api = BlobApi(transport!);
+    if (job.total > 0 && store.hasComplete(job.blobId, job.total)) return;
+    var offset = job.done;
+    while (true) {
+      final end = offset + blobChunkSize - 1;
+      final part = await _blobAuthed((access) => api.download(
+            access: access,
+            id: job.blobId,
+            start: job.total == 0 ? null : offset,
+            endInclusive: job.total == 0 ? null : end,
+          ));
+      if (part.total == 0) {
+        await store.writeAt(job.blobId, 0, const []);
+        job.total = 0;
+        break;
+      }
+      job.total = part.total;
+      if (part.bytes.isEmpty) break;
+      await store.writeAt(job.blobId, part.start, part.bytes);
+      offset = part.start + part.bytes.length;
+      job.note(offset, DateTime.now());
+      _paintTransfers();
+      if (offset >= part.total) break;
+    }
+  }
+
+  Future<T> _blobAuthed<T>(Future<T> Function(String access) fn) async {
+    await _ensureAccess();
+    try {
+      return await fn(session!.accessToken);
+    } on BlobException catch (e) {
+      if (e.status == 401 && e.message.contains('会话') && transport != null) {
+        await transport!.open();
+        return fn(session!.accessToken);
+      }
+      if (e.status == 401) {
+        await refreshTokens();
+        return fn(session!.accessToken);
+      }
+      rethrow;
+    }
+  }
+
+  void _paintTransfers({bool force = false}) {
+    final now = DateTime.now();
+    if (!force && _transferPaint != null && now.difference(_transferPaint!) < const Duration(milliseconds: 100)) {
+      return;
+    }
+    _transferPaint = now;
+    notifyListeners();
+  }
+
+  Future<void> moveTo(String id, String? folderId) async {
+    if (wouldCycle(id: id, newParent: folderId, all: items)) {
+      throw StateError('不能把文件夹移进自己的子文件夹');
+    }
+    await enqueueUpdate(
+      id,
+      parentId: folderId,
+      clearParent: folderId == null || folderId.isEmpty,
+    );
+  }
+
+  Future<void> trashItem(String id) async {
+    final ids = [id, ...descendantIds(id, items)];
+    for (var i = 0; i < ids.length; i++) {
+      await enqueueUpdate(
+        ids[i],
+        lifecycle: Lifecycle.trashed,
+        flush: i == ids.length - 1,
+      );
+    }
+  }
+
+  List<Item> inboxItems({
+    InboxKind kind = InboxKind.all,
+    String? folderId,
+    String query = '',
+  }) {
+    return selectInboxItems(
+      items: items,
+      kindMatches: kind.matches,
+      folderId: folderId,
+      query: query,
+    );
+  }
+
+  List<Item> folders({String? excludeId}) {
+    return items.values
+        .where(
+          (i) =>
+              i.isFolder &&
+              i.lifecycle == Lifecycle.active &&
+              i.id != excludeId,
+        )
+        .where(
+          (i) =>
+              excludeId == null ||
+              !wouldCycle(id: excludeId, newParent: i.id, all: items),
+        )
+        .toList()
+      ..sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
+  }
+
+  Future<SyncNowResult> syncNow() async {
+    if (session == null || api == null) {
+      return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+    }
+    if (_flushing) {
+      _flushAgain = true;
+      return const SyncNowResult(ok: true, uploaded: 0, message: '正在同步');
+    }
+    _flushing = true;
+    status = SyncStatus.syncing;
+    notifyListeners();
+    final pending = outbox.length;
+    try {
+      await _ensureAccess();
+      if (outbox.isNotEmpty) {
+        _coalesceOutbox();
+        final batch = List.of(outbox);
+        _inFlight.addAll(batch.map((c) => c.clientMutationId));
+        try {
+          final result = await _authed(
+            (access) => api!.push(access: access, changes: batch),
+          );
+          _applyPushResult(result);
+          await _persist();
+        } finally {
+          _inFlight.removeAll(batch.map((c) => c.clientMutationId));
+        }
+      }
+      final pulled = await _authed(
+        (access) => api!.pull(access: access, cursor: session!.cursor),
+      );
+      for (final item in pulled.items) {
+        _upsert(item);
+      }
+      if (pulled.cursor.isNotEmpty) {
+        session!.cursor = pulled.cursor;
+      }
+      final health = transport?.lastHealth;
+      if (health != null) {
+        trashRetentionDays = health.trashRetentionDays;
+      }
+      await store.save(session!);
+      await _persist();
+      status = SyncStatus.online;
+      lastError = null;
+      final uploaded = pending;
+      final message = uploaded == 0 ? '没有尚未同步的修改' : '已上传 $uploaded 条尚未同步的修改';
+      statusDetail = message;
+      return SyncNowResult(ok: true, uploaded: uploaded, message: message);
+    } catch (e) {
+      lastError = e.toString();
+      status = SyncStatus.offline;
+      statusDetail = '离线：已保留本地队列（${outbox.length}）';
+      return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
+    } finally {
+      _flushing = false;
+      notifyListeners();
+      if (_flushAgain && !_closed) {
+        _flushAgain = false;
+        unawaited(syncNow());
+      }
+    }
+  }
+
+  List<Item> trashItems({String query = ''}) =>
+      selectTrashItems(items: items.values, query: query);
+
+  bool itemAppearsUnread(Item item) =>
+      appSettings.appearsUnread(item, userId: session?.userId);
+
+  Future<void> markItemRead(Item item, {required bool unread}) async {
+    if (appSettings.globalRead) {
+      await enqueueUpdate(item.id, payload: {'unread': unread});
+      return;
+    }
+    final userId = session?.userId;
+    if (userId == null) return;
+    if (unread) {
+      await appSettings.markUnreadLocal(userId, item.id);
+    } else {
+      await appSettings.markReadLocal(userId, item.id);
+    }
+    notifyListeners();
+  }
+
+  Future<void> restoreItems(Iterable<String> ids) async {
+    final all = <String>{};
+    for (final id in ids) {
+      all.add(id);
+      for (final child in descendantIds(id, items)) {
+        if (items[child]?.lifecycle == Lifecycle.trashed) all.add(child);
+      }
+    }
+    final list = all.toList();
+    for (var i = 0; i < list.length; i++) {
+      final item = items[list[i]];
+      if (item == null || item.lifecycle != Lifecycle.trashed) continue;
+      await enqueueUpdate(
+        list[i],
+        lifecycle: Lifecycle.active,
+        flush: i == list.length - 1,
+      );
+    }
+  }
+
+  Future<void> purgeItems(Iterable<String> ids) async {
+    final all = <String>{};
+    for (final id in ids) {
+      all.add(id);
+      all.addAll(descendantIds(id, items));
+    }
+    final list = all.where((id) {
+      final item = items[id];
+      return item != null && item.lifecycle != Lifecycle.purged;
+    }).toList();
+    for (var i = 0; i < list.length; i++) {
+      await enqueueUpdate(
+        list[i],
+        lifecycle: Lifecycle.purged,
+        flush: i == list.length - 1,
+      );
+    }
+  }
+
+  Future<void> emptyTrash() async {
+    await purgeItems(
+      items.values
+          .where((i) => i.lifecycle == Lifecycle.trashed)
+          .map((i) => i.id),
+    );
+  }
+
+  Future<void> clearServerPin() async {
+    final base = session?.serverUrl;
+    if (base != null) {
+      await prefs.remove('syncnotes9.pin.$base');
+    }
+    if (session != null) {
+      session!.transportPin = null;
+      await store.save(session!);
+    }
+    transport?.pinnedPin = null;
+    pinChallenge = null;
+    notifyListeners();
+    await restore(acceptNewPin: true);
+  }
+
+  Future<void> clearCacheAndResync({bool keepOutbox = true}) async {
+    items.clear();
+    if (!keepOutbox) outbox.clear();
+    if (session != null) {
+      session!.cursor = 'r:0';
+    }
+    await _persist();
+    notifyListeners();
+    await syncNow();
+  }
+
+  Future<({List<int> bytes, String filename})> createBackup({
+    bool syncFirst = true,
+  }) async {
+    if (syncFirst && session != null && api != null) {
+      await syncNow();
+    }
+    BackupPack pack;
+    try {
+      if (api == null || session == null) {
+        throw StateError('offline');
+      }
+      final downloaded = await _authed(
+        (access) => api!.downloadBackup(access: access),
+      );
+      final server = decodeBackupZip(downloaded.bytes);
+      pack = overlayLocal(
+        server: server,
+        localItems: items.values.toList(),
+        outbox: List.of(outbox),
+        localFiles: await _filesForBackup(items.values),
+      );
+    } catch (_) {
+      pack = BackupPack.build(
+        items: items.values.toList(),
+        outbox: List.of(outbox),
+        userId: session?.userId,
+        username: session?.username,
+        source: 'client',
+        files: await _filesForBackup(items.values),
+      );
+    }
+    return (
+      bytes: encodeBackupZip(pack),
+      filename: suggestedBackupName(session?.username),
+    );
+  }
+
+  Future<({List<int> bytes, String filename})> createExport() async {
+    final pack = BackupPack.build(
+      items: items.values.toList(),
+      outbox: List.of(outbox),
+      userId: session?.userId,
+      username: session?.username,
+      source: 'export',
+      files: await _filesForBackup(items.values),
+    );
+    return (
+      bytes: encodeBackupZip(pack),
+      filename: suggestedBackupName(session?.username),
+    );
+  }
+
+  Future<String?> savePack(List<int> bytes, String filename) {
+    return backupIo.saveZip(suggestedName: filename, bytes: bytes);
+  }
+
+  Future<void> importV08Bytes(List<int> bytes) async {
+    if (api == null || session == null) {
+      throw StateError('导入需要已登录，并且能连接当前账号的服务器');
+    }
+    await _authed((access) => api!.importV08(access: access, bytes: bytes));
+    await clearCacheAndResync(keepOutbox: false);
+    _kickTransfers();
+  }
+
+  Future<void> restoreFromBytes(List<int> bytes) async {
+    decodeBackupZip(bytes);
+    if (api == null || session == null) {
+      throw StateError('恢复需要已登录，并且能连接当前账号的服务器');
+    }
+    await _authed((access) => api!.restoreBackup(access: access, bytes: bytes));
+    await clearCacheAndResync(keepOutbox: false);
+  }
+
+  /// Test helper: apply a conflict as the server would report it.
+  Change takeConflict(Change rejected, Item server) {
+    items[server.id] = server;
+    outbox.removeWhere((c) => c.clientMutationId == rejected.clientMutationId);
+    final copy = conflictCopy(
+      rejected,
+      server,
+      newId: _uuid.v4(),
+      mutationId: _uuid.v4(),
+    );
+    items[copy.id] = Item(
+      id: copy.id,
+      type: copy.type,
+      parentId: copy.parentId,
+      revision: 0,
+      payload: copy.payload,
+      lastMutationId: copy.clientMutationId,
+      updatedAt: copy.clientTime ?? 0,
+      createdAt: copy.clientTime ?? 0,
+      pending: true,
+      conflict: true,
+    );
+    outbox.add(copy);
+    return copy;
+  }
+
+  Future<void> disposeController() async {
+    _closed = true;
+    _poll?.cancel();
+    await _wsSub?.cancel();
+    await _ws?.sink.close();
+    transport?.close();
+    if (_ownsHttp) _http.close();
+  }
+
+  @override
+  void dispose() {
+    unawaited(disposeController());
+    super.dispose();
+  }
+
+  Future<void> _prepare(String server, {required bool acceptNewPin}) async {
+    final base = normalizeServer(server);
+    if (base.isEmpty) throw ArgumentError('请填写服务器地址');
+    transport?.close();
+    final pin = session?.serverUrl == base
+        ? session?.transportPin
+        : store.load()?.transportPin;
+    // Prefer a pin previously saved for this exact server, even if logged out.
+    final savedPin = prefs.getString('syncnotes9.pin.$base') ?? pin;
+    transport = Transport(
+      baseUrl: base,
+      httpClient: _http,
+      pinnedPin: savedPin,
+    );
+    api = SyncApi(transport!);
+    status = SyncStatus.connecting;
+    notifyListeners();
+    await transport!.open(acceptNewPin: acceptNewPin);
+    final health = transport!.lastHealth;
+    if (health != null) trashRetentionDays = health.trashRetentionDays;
+    if (transport!.pinnedPin != null) {
+      await prefs.setString('syncnotes9.pin.$base', transport!.pinnedPin!);
+    }
+  }
+
+  Future<void> _signedIn(String server, AuthTokens tokens) async {
+    session = Session.fromTokens(
+      serverUrl: normalizeServer(server),
+      tokens: tokens,
+      deviceId: deviceId,
+      deviceName: deviceName,
+      transportPin: transport?.pinnedPin,
+    );
+    pendingRecoveryCode = tokens.recoveryCode;
+    _bindLocal();
+    await store.save(session!);
+    status = SyncStatus.online;
+    ready = true;
+    notifyListeners();
+    await syncNow();
+    _listenWs();
+    _kickTransfers();
+  }
+
+  Future<void> _connect({required bool acceptNewPin}) async {
+    final s = session!;
+    status = SyncStatus.connecting;
+    notifyListeners();
+    transport = Transport(
+      baseUrl: s.serverUrl,
+      httpClient: _http,
+      pinnedPin:
+          s.transportPin ?? prefs.getString('syncnotes9.pin.${s.serverUrl}'),
+    );
+    api = SyncApi(transport!);
+    await transport!.open(acceptNewPin: acceptNewPin);
+    final health = transport!.lastHealth;
+    if (health != null) trashRetentionDays = health.trashRetentionDays;
+    s.transportPin = transport!.pinnedPin;
+    await store.save(s);
+    if (s.transportPin != null) {
+      await prefs.setString('syncnotes9.pin.${s.serverUrl}', s.transportPin!);
+    }
+  }
+
+  void _bindLocal() {
+    final s = session!;
+    local = LocalStore(
+      prefs,
+      namespace: LocalStore.namespaceFor(
+        serverUrl: s.serverUrl,
+        userId: s.userId,
+      ),
+    );
+    items
+      ..clear()
+      ..addAll(local!.loadItems());
+    outbox
+      ..clear()
+      ..addAll(local!.loadOutbox());
+    final cursor = local!.loadCursor();
+    if (cursor != null && (s.cursor == null || s.cursor!.isEmpty)) {
+      s.cursor = cursor;
+    }
+  }
+
+  Future<void> _tearDown({required bool clearLocal}) async {
+    _poll?.cancel();
+    _poll = null;
+    await _wsSub?.cancel();
+    _wsSub = null;
+    try {
+      await _ws?.sink.close();
+    } catch (_) {}
+    _ws = null;
+    if (clearLocal) await local?.clear();
+    await store.clear();
+    session = null;
+    items.clear();
+    outbox.clear();
+    status = SyncStatus.signedOut;
+    statusDetail = null;
+    lastError = null;
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    final s = session;
+    if (s == null || local == null) return;
+    await local!.save(items: items, outbox: outbox, cursor: s.cursor);
+  }
+
+  Future<void> _ensureAccess() async {
+    if (session == null) throw StateError('未登录');
+    if (!session!.accessValid) {
+      await refreshTokens();
+    }
+  }
+
+  Future<T> _authed<T>(Future<T> Function(String access) fn) async {
+    await _ensureAccess();
+    try {
+      return await fn(session!.accessToken);
+    } on ApiError catch (e) {
+      if (e.status == 401) {
+        await refreshTokens();
+        return fn(session!.accessToken);
+      }
+      rethrow;
+    }
+  }
+
+  void _applyPushResult(List<Map<String, dynamic>> messages) {
+    for (final msg in messages) {
+      switch (msg['type']) {
+        case 'apply':
+          if (msg['item'] is Map) {
+            _upsert(
+              Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)),
+            );
+          }
+        case 'conflict':
+          final serverRaw = msg['server'];
+          final changeRaw = msg['rejected'] ?? msg['change'];
+          if (serverRaw is Map && changeRaw is Map) {
+            takeConflict(
+              Change.fromJson(Map<String, dynamic>.from(changeRaw)),
+              Item.fromJson(Map<String, dynamic>.from(serverRaw)),
+            );
+          }
+      }
+    }
+  }
+
+  /// Index of a not-yet-sent change for [id], or -1 when the only pending
+  /// change is already on the wire (or there is none).
+  int _indexOfQueued(String id) {
+    for (var i = outbox.length - 1; i >= 0; i--) {
+      final c = outbox[i];
+      if (c.id == id && !_inFlight.contains(c.clientMutationId)) return i;
+    }
+    return -1;
+  }
+
+  /// One pending change per item. Keeps the oldest base revision and the
+  /// newest payload, so a create plus an edit before the first ack is one push.
+  void _coalesceOutbox() {
+    final latest = <String, Change>{};
+    final order = <String>[];
+    for (final c in outbox) {
+      final prev = latest[c.id];
+      if (prev == null) {
+        order.add(c.id);
+        latest[c.id] = c;
+      } else {
+        latest[c.id] = c.copyWith(baseRevision: prev.baseRevision);
+      }
+    }
+    if (latest.length == outbox.length) return;
+    outbox
+      ..clear()
+      ..addAll(order.map((id) => latest[id]!));
+  }
+
+  void _upsert(Item item) {
+    final pending = [
+      for (final c in outbox)
+        if (c.id == item.id) c,
+    ];
+    final ackId = item.lastMutationId;
+    final acked =
+        ackId != null && pending.any((c) => c.clientMutationId == ackId);
+
+    if (acked) {
+      outbox.removeWhere((c) => c.clientMutationId == ackId);
+      final still = outbox.where((c) => c.id == item.id).toList();
+      if (still.isNotEmpty) {
+        for (var i = 0; i < outbox.length; i++) {
+          final c = outbox[i];
+          if (c.id == item.id && c.baseRevision != item.revision) {
+            outbox[i] = c.copyWith(baseRevision: item.revision);
+          }
+        }
+        final existing = items[item.id];
+        if (existing != null) {
+          items[item.id] = existing.copyWith(
+            revision: item.revision,
+            pending: true,
+          );
+        }
+      } else {
+        final existing = items[item.id];
+        if (existing == null || existing.revision <= item.revision) {
+          items[item.id] = item.copyWith(pending: false);
+        }
+      }
+    } else if (pending.isNotEmpty) {
+      // Another device (or an older snapshot) arrived while local edits are
+      // still queued. Keep them; the next push conflicts instead of dropping
+      // the local text or silently overwriting the server.
+    } else {
+      final existing = items[item.id];
+      if (existing == null || existing.revision <= item.revision) {
+        items[item.id] = item.copyWith(pending: false);
+      }
+    }
+
+    final cur = session?.cursor;
+    if (session != null && (cur == null || _rev(cur) < item.revision)) {
+      session!.cursor = 'r:${item.revision}';
+    }
+    _considerDownload(item);
+  }
+
+  /// Test hook: deliver a server snapshot the way pull / the websocket would.
+  @visibleForTesting
+  void debugApplyServerItem(Item item) => _upsert(item);
+
+  /// Test hook: pretend [ids] are inside the push currently on the wire.
+  @visibleForTesting
+  void debugSetInFlight(Iterable<String> ids) {
+    _inFlight
+      ..clear()
+      ..addAll(ids);
+  }
+
+  int _rev(String cursor) {
+    if (cursor.startsWith('r:')) {
+      return int.tryParse(cursor.substring(2)) ?? 0;
+    }
+    return int.tryParse(cursor) ?? 0;
+  }
+
+  void _listenWs() {
+    final s = session;
+    final t = transport;
+    if (s == null || t == null || t.sessionId == null || _closed) return;
+    _poll?.cancel();
+    if (pollInterval > Duration.zero) {
+      _poll = Timer.periodic(pollInterval, (_) {
+        if (!_flushing && !_closed) unawaited(syncNow());
+      });
+    }
+    unawaited(_openWs());
+  }
+
+  Future<void> _openWs() async {
+    final s = session;
+    final t = transport;
+    if (s == null || t == null || t.sessionId == null || _closed) return;
+    try {
+      await _ensureAccess();
+      final hello = jsonEncode({
+        'type': 'hello',
+        'access_token': s.accessToken,
+        'device_id': s.deviceId,
+      });
+      final (nonce, box) = await t.sealBytes(utf8.encode(hello));
+      final ch = WebSocketChannel.connect(Uri.parse(syncWsUrl(s.serverUrl)));
+      _ws = ch;
+      ch.sink.add(
+        jsonEncode({
+          'session_id': t.sessionId,
+          'nonce': base64Encode(nonce),
+          'ciphertext': base64Encode(box),
+        }),
+      );
+      await _wsSub?.cancel();
+      _wsSub = ch.stream.listen(
+        (raw) => unawaited(_onWsFrame(raw)),
+        onError: (Object e) {
+          lastError = e.toString();
+          status = SyncStatus.offline;
+          notifyListeners();
+        },
+        onDone: () {
+          if (!_closed && signedIn) {
+            status = SyncStatus.offline;
+            notifyListeners();
+          }
+        },
+      );
+    } catch (e) {
+      // HTTP poll remains the fallback.
+      lastError = e.toString();
+    }
+  }
+
+  Future<void> _onWsFrame(dynamic raw) async {
+    final t = transport;
+    if (t == null) return;
+    try {
+      final text = raw is String
+          ? raw
+          : (raw is List<int> ? utf8.decode(raw) : raw.toString());
+      final j = jsonDecode(text);
+      if (j is! Map) return;
+      final map = Map<String, dynamic>.from(j);
+      final opened = await t.openBytes(
+        base64Decode(map['nonce'] as String),
+        base64Decode(map['ciphertext'] as String),
+      );
+      final msg = jsonDecode(utf8.decode(opened));
+      if (msg is! Map) return;
+      switch (msg['type']) {
+        case 'hello_ok':
+          status = SyncStatus.online;
+          notifyListeners();
+          if (session?.cursor != null) {
+            final (n, b) = await t.sealBytes(
+              utf8.encode(
+                jsonEncode({'type': 'pull', 'cursor': session!.cursor}),
+              ),
+            );
+            _ws?.sink.add(
+              jsonEncode({
+                'session_id': t.sessionId,
+                'nonce': base64Encode(n),
+                'ciphertext': base64Encode(b),
+              }),
+            );
+          }
+        case 'apply':
+          if (msg['item'] is Map) {
+            _upsert(
+              Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)),
+            );
+            await _persist();
+            notifyListeners();
+          }
+        case 'conflict':
+          final serverRaw = msg['server'];
+          final changeRaw = msg['rejected'] ?? msg['change'];
+          if (serverRaw is Map && changeRaw is Map) {
+            takeConflict(
+              Change.fromJson(Map<String, dynamic>.from(changeRaw)),
+              Item.fromJson(Map<String, dynamic>.from(serverRaw)),
+            );
+            await _persist();
+            notifyListeners();
+            unawaited(syncNow());
+          }
+        case 'pull_complete':
+          final cursor = msg['cursor'] as String?;
+          if (cursor != null && session != null) {
+            session!.cursor = cursor;
+            await _persist();
+          }
+        case 'resync':
+          unawaited(clearCacheAndResync(keepOutbox: true));
+      }
+    } catch (_) {
+      // Ignore a single bad frame; the next poll will catch up.
+    }
+  }
+}
+
+enum InboxKind { all, messages, notes, files }
+
+extension InboxKindMatch on InboxKind {
+  bool matches(String type) => switch (this) {
+    InboxKind.all => !isCalendarType(type),
+    InboxKind.messages => type == 'message',
+    InboxKind.notes => isNoteType(type),
+    InboxKind.files => isFileType(type),
+  };
+}

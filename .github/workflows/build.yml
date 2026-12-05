@@ -51,7 +51,34 @@ jobs:
 
   app-test:
     name: App analyze & tests
-    needs: server-test
+    needs: [server-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-bin-for-e2e
+          path: server-bin
+      - name: Make server binary executable
+        run: chmod +x server-bin/syncnotes-server
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Analyze
+        working-directory: app
+        run: flutter analyze
+      - name: Test (unit, widget, auth/sync e2e)
+        working-directory: app
+        env:
+          SYNCNOTES_SERVER_BIN: ${{ github.workspace }}/server-bin/syncnotes-server
+        run: flutter test
+
+
+  flutter-web:
+    name: Flutter web (Wasm)
+    needs: version-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,73 +87,18 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: server-bin-for-e2e
-          path: bin
-      - run: chmod +x bin/syncnotes-server
-      - name: Analyze
+      - name: Build Flutter web (Wasm)
         working-directory: app
-        run: flutter analyze
-      - name: Test (unit + widget + e2e against real server)
-        working-directory: app
-        env:
-          SYNCNOTES_SERVER_BIN: ${{ github.workspace }}/bin/syncnotes-server
-        run: flutter test
-      - name: Test date math under a DST timezone
-        working-directory: app
-        env:
-          TZ: America/New_York
-        run: flutter test test/civil_date_dst_test.dart test/calendar_test.dart
-
-
-  web-test:
-    name: Web client tests
-    needs: version-check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Install, test, build
-        working-directory: web
         run: |
-          npm ci
-          npm test
-          npm run build
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
-      - name: End-to-end (real server + Chromium)
-        run: |
-          (cd server && cargo build --release)
-          cd web
-          npx playwright install --with-deps chromium
-          npm run e2e
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-          retention-days: 14
-      - name: Package static site (release asset)
-        run: |
-          VER="${GITHUB_REF_NAME}"
-          case "$VER" in v*) ;; *) VER="v$(node -p "require('./web/package.json').version")" ;; esac
-          mkdir -p web-pkg/syncnotes-web
-          cp -r web/dist/. web-pkg/syncnotes-web/
-          rm -f web-pkg/syncnotes-web/assets/*.map
-          cp web/README.md web-pkg/syncnotes-web/README-web.md
-          cp -r web/deploy web-pkg/syncnotes-web/deploy
-          (cd web-pkg && zip -qr "SyncNotes-web-${VER}.zip" syncnotes-web)
-          ls -l web-pkg
+          flutter pub get
+          flutter build web --wasm --release
+      - name: Package static site
+        run: bash scripts/package-web.sh
       - uses: actions/upload-artifact@v4
         with:
           name: app-web
-          path: web-pkg/*.zip
+          path: dist/SyncNotes-web-*.zip
+          retention-days: 14
 
   server-build:
     name: Server ${{ matrix.name }}
@@ -300,7 +272,7 @@ jobs:
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [server-build, app-linux, app-windows, app-android, web-test]
+    needs: [server-build, app-linux, app-windows, app-android, flutter-web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

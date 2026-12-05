@@ -9,5 +9,7 @@ services:
     volumes:
       - ./data:/data
     environment:
+      SYNCNOTES_DATA: /data
       # 创建好账号后改为 false 以关闭注册
       SYNCNOTES_ALLOW_REGISTER: "true"
+      SYNCNOTES_TRASH_DAYS: "30"

@@ -17,9 +17,9 @@
 #   list-users       列出用户
 #   reset-password <用户名> [--password X]  重置密码为默认 syncnotes123456（或 X / $SYNCNOTES_RESCUE_PASSWORD），
 #                    登录后强制修改；先自动备份数据库，所有设备退出，数据不变
-#   export <用户名> [输出.zip]  导出用户全部数据（含回收站和附件）
-#   restore <用户名> <备份.zip>  把备份还原到该用户（先自动备份当前数据；密码不变）
-#   backup           在线备份数据库（服务运行中也安全）
+#   export <用户名> [输出.zip]  导出用户数据为 syncnotes-backup-9（含回收站；附件字节尚未包含）
+#   restore <用户名> <备份.zip>  把 syncnotes-backup-9 还原到该用户（先写保险备份；用户名和密码不变）
+#   backup           在线备份 v0.9 数据库（服务运行中也安全；按用户导出请用 export）
 #   proxy [域名]     打印 Caddy / Nginx 反代配置（不安装、不改防火墙）
 # 选项：
 #   -y, --yes        全部使用默认值 / 上次保存的配置，不再提问（适合脚本调用）
@@ -49,7 +49,9 @@ DEFAULT_RESCUE_PASSWORD="syncnotes123456"
 CFG_DIR="/opt/syncnotes"
 CFG_ADDR="0.0.0.0"
 CFG_PORT="7700"
+CFG_DATA=""
 CFG_DB=""
+CFG_TRASH_DAYS="30"
 CFG_FILES=""
 CFG_REGISTER="true"
 CFG_MDNS="true"
@@ -125,9 +127,11 @@ load_config() {
     case "$k" in
       SYNCNOTES_INSTALL_DIR) CFG_DIR=$v ;;
       SYNCNOTES_BIND) if [[ "$v" =~ ^(.*):([0-9]+)$ ]]; then CFG_ADDR=${BASH_REMATCH[1]}; CFG_PORT=${BASH_REMATCH[2]}; CFG_ADDR=${CFG_ADDR#[}; CFG_ADDR=${CFG_ADDR%]}; fi ;;
-      SYNCNOTES_DB) CFG_DB=$v ;;
-      SYNCNOTES_FILES) CFG_FILES=$v ;;
+      SYNCNOTES_DATA) CFG_DATA=$v ;;
+      SYNCNOTES_DB) : ;; # v0.8 路径，忽略，绝不作为 v0.9 数据目录
+      SYNCNOTES_FILES) : ;;
       SYNCNOTES_ALLOW_REGISTER) CFG_REGISTER=$v ;;
+      SYNCNOTES_TRASH_DAYS) CFG_TRASH_DAYS=$v ;;
       SYNCNOTES_MDNS) CFG_MDNS=$v ;;
       SYNCNOTES_MDNS_NAME) CFG_MDNS_NAME=$v ;;
     esac
@@ -135,8 +139,9 @@ load_config() {
   derive_paths
 }
 derive_paths() {
-  [ -n "$CFG_DB" ] || CFG_DB="$CFG_DIR/data/syncnotes.db"
-  [ -n "$CFG_FILES" ] || CFG_FILES="$CFG_DIR/data/syncnotes-files"
+  # v0.9 数据目录与 v0.8 的 $CFG_DIR/data 分开，避免打开或改写旧库。
+  [ -n "$CFG_DATA" ] || CFG_DATA="$CFG_DIR/syncnotes-9"
+  CFG_DB="$CFG_DATA/syncnotes.db"
   BIN="$CFG_DIR/$BIN_NAME"
   PIDFILE="$CFG_DIR/syncnotes.pid"
   LOGFILE="$CFG_DIR/syncnotes.log"
@@ -151,8 +156,8 @@ save_config() {
     echo "# 修改后执行：sudo $SCRIPT_PATH install 或 systemctl restart $UNIT_NAME"
     echo "SYNCNOTES_INSTALL_DIR=\"$CFG_DIR\""
     echo "SYNCNOTES_BIND=\"$(bind_value)\""
-    echo "SYNCNOTES_DB=\"$CFG_DB\""
-    echo "SYNCNOTES_FILES=\"$CFG_FILES\""
+    echo "SYNCNOTES_DATA=\"$CFG_DATA\""
+    echo "SYNCNOTES_TRASH_DAYS=\"$CFG_TRASH_DAYS\""
     echo "SYNCNOTES_ALLOW_REGISTER=\"$CFG_REGISTER\""
     echo "SYNCNOTES_MDNS=\"$CFG_MDNS\""
     echo "SYNCNOTES_MDNS_NAME=\"$CFG_MDNS_NAME\""
@@ -192,13 +197,13 @@ proc_data_paths() { # pid → 输出两行：db、files
   local pid=$1 cwd db="" files="" a prev=""
   cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null) || cwd="/"
   while IFS= read -r -d '' a; do
-    case "$prev" in --db) db=$a ;; --files-dir) files=$a ;; esac
-    case "$a" in --db=*) db=${a#--db=} ;; --files-dir=*) files=${a#--files-dir=} ;; esac
+    case "$prev" in --data-dir) db=$a/syncnotes.db; files=$a ;; --db) db=$a ;; --files-dir) files=$a ;; esac
+    case "$a" in --data-dir=*) db=${a#--data-dir=}/syncnotes.db; files=${a#--data-dir=} ;; --db=*) db=${a#--db=} ;; --files-dir=*) files=${a#--files-dir=} ;; esac
     prev=$a
   done < "/proc/$pid/cmdline"
   if [ -z "$db" ] || [ -z "$files" ]; then
     while IFS= read -r -d '' a; do
-      case "$a" in SYNCNOTES_DB=*) [ -n "$db" ] || db=${a#SYNCNOTES_DB=} ;; SYNCNOTES_FILES=*) [ -n "$files" ] || files=${a#SYNCNOTES_FILES=} ;; esac
+      case "$a" in SYNCNOTES_DATA=*) [ -n "$db" ] || { db=${a#SYNCNOTES_DATA=}/syncnotes.db; files=${a#SYNCNOTES_DATA=}; } ;; SYNCNOTES_DB=*) [ -n "$db" ] || db=${a#SYNCNOTES_DB=} ;; SYNCNOTES_FILES=*) [ -n "$files" ] || files=${a#SYNCNOTES_FILES=} ;; esac
     done < "/proc/$pid/environ" 2>/dev/null
   fi
   db=${db:-syncnotes.db}; files=${files:-syncnotes-files}
@@ -350,26 +355,16 @@ backup_db() {
     n=$((n + 1)); [ "$n" -gt 5 ] && rm -f "$old" "$old-wal"
   done < <(find "$(dirname "$1")" -maxdepth 1 -name "$(basename "$1").bak-*" -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)
 }
-# 把旧的临时目录中的数据迁移到安装目录（只在新位置还没有数据库时）
+# v0.9 不会打开或迁移 v0.8 数据库。只提示发现的旧路径。
 migrate_old_data() {
   local e odb ofiles
   for e in "${OLD_DATA[@]+"${OLD_DATA[@]}"}"; do
     odb=${e%%|*}; ofiles=${e#*|}
     [ -f "$odb" ] || continue
-    [ "$(readlink -f "$odb")" = "$(readlink -f "$CFG_DB" 2>/dev/null || echo "$CFG_DB")" ] && continue
-    backup_db "$odb"
-    if [ -f "$CFG_DB" ]; then
-      warn "新位置 $CFG_DB 已有数据库，不会覆盖；旧数据库仍在 $odb"
+    if [ "$(readlink -f "$odb" 2>/dev/null || echo "$odb")" = "$(readlink -f "$CFG_DB" 2>/dev/null || echo "$CFG_DB")" ]; then
       continue
     fi
-    if ask_yn "把旧数据 $odb（及文件目录 $ofiles）迁移到 $CFG_DB ？" y; then
-      mkdir -p "$(dirname "$CFG_DB")" "$CFG_FILES"
-      cp -a "$odb" "$CFG_DB"
-      [ -f "$odb-wal" ] && cp -a "$odb-wal" "$CFG_DB-wal"
-      [ -f "$odb-shm" ] && cp -a "$odb-shm" "$CFG_DB-shm"
-      if [ -d "$ofiles" ]; then cp -a "$ofiles/." "$CFG_FILES/"; fi
-      info "已迁移（旧数据保留在原处，确认无误后可自行删除）"
-    fi
+    warn "发现可能是旧版（v0.8）的数据：$odb（文件目录 $ofiles）。v0.9 不会迁移或打开它，请继续使用单独的数据目录 $CFG_DATA。"
   done
 }
 ensure_user() {
@@ -383,10 +378,9 @@ ensure_user() {
 }
 prepare_dirs() {
   ensure_user
-  mkdir -p "$CFG_DIR" "$(dirname "$CFG_DB")" "$CFG_FILES"
+  mkdir -p "$CFG_DIR" "$CFG_DATA"
   touch "$LOGFILE"
-  chown "$SVC_USER" "$LOGFILE" "$(dirname "$CFG_DB")" 2>/dev/null || true
-  chown -R "$SVC_USER" "$CFG_FILES" 2>/dev/null || true
+  chown "$SVC_USER" "$LOGFILE" "$CFG_DATA" 2>/dev/null || true
   local f; for f in "$CFG_DB" "$CFG_DB-wal" "$CFG_DB-shm"; do [ -e "$f" ] && chown "$SVC_USER" "$f"; done
   return 0
 }
@@ -423,21 +417,20 @@ configure() {
     err "请输入绝对路径，只能包含字母、数字和 . _ - /"; [ "$ASSUME_YES" = 1 ] && exit 1
   done
   if [ "$CFG_DIR" != "$old_dir" ]; then
-    [ "$CFG_DB" = "$old_dir/data/syncnotes.db" ] && CFG_DB="$CFG_DIR/data/syncnotes.db"
-    [ "$CFG_FILES" = "$old_dir/data/syncnotes-files" ] && CFG_FILES="$CFG_DIR/data/syncnotes-files"
+    [ "$CFG_DATA" = "$old_dir/syncnotes-9" ] && CFG_DATA="$CFG_DIR/syncnotes-9"
   fi
-  while true; do ask v "数据库文件" "$CFG_DB"; case "$v" in /*) safe_value "$v" && { CFG_DB=$v; break; } ;; esac; err "请输入绝对路径"; [ "$ASSUME_YES" = 1 ] && exit 1; done
-  while true; do ask v "上传文件目录" "$CFG_FILES"; case "$v" in /*) safe_value "$v" && { CFG_FILES=${v%/}; break; } ;; esac; err "请输入绝对路径"; [ "$ASSUME_YES" = 1 ] && exit 1; done
+  while true; do ask v "v0.9 数据目录（不要指向 v0.8 的 data 目录）" "${CFG_DATA:-$CFG_DIR/syncnotes-9}"; case "$v" in /*) safe_value "$v" && { CFG_DATA=${v%/}; break; } ;; esac; err "请输入绝对路径"; [ "$ASSUME_YES" = 1 ] && exit 1; done
+  while true; do
+    ask v "回收站自动清理天数（0 = 不自动清理）" "$CFG_TRASH_DAYS"
+    if [[ "$v" =~ ^[0-9]+$ ]]; then CFG_TRASH_DAYS=$v; break; fi
+    err "请输入非负整数"; [ "$ASSUME_YES" = 1 ] && exit 1
+  done
   [ "$ASSUME_YES" = 1 ] || echo "提示：创建好自己的账号后，建议关闭注册，防止陌生人注册（再次运行本脚本即可修改）"
   if ask_yn "允许新用户注册？" "$([ "$CFG_REGISTER" = true ] && echo y || echo n)"; then CFG_REGISTER=true; else CFG_REGISTER=false; fi
-  if ask_yn "开启局域网自动发现（mDNS）？" "$([ "$CFG_MDNS" = true ] && echo y || echo n)"; then
-    CFG_MDNS=true
-    while true; do ask v "局域网显示名称" "$CFG_MDNS_NAME"; [ -n "$v" ] && safe_value "$v" && { CFG_MDNS_NAME=$v; break; }; err "名称只能包含字母、数字、空格和 . _ -"; [ "$ASSUME_YES" = 1 ] && exit 1; done
-  else CFG_MDNS=false; fi
   derive_paths
   title "确认配置"
-  printf '  监听：%s\n  安装目录：%s\n  数据库：%s\n  文件目录：%s\n  允许注册：%s\n  mDNS：%s（%s）\n' \
-    "$(bind_value)" "$CFG_DIR" "$CFG_DB" "$CFG_FILES" "$CFG_REGISTER" "$CFG_MDNS" "$CFG_MDNS_NAME"
+  printf '  监听：%s\n  安装目录：%s\n  数据目录：%s\n  允许注册：%s\n  回收站保留：%s 天\n' \
+    "$(bind_value)" "$CFG_DIR" "$CFG_DATA" "$CFG_REGISTER" "$CFG_TRASH_DAYS"
   ask_yn "确认以上配置？" y || die "已取消"
   save_config
 }
@@ -691,14 +684,14 @@ cmd_disable() {
     systemctl daemon-reload 2>/dev/null || true
     [ "$any" = 1 ] || info "没有安装开机自启的服务"
   else explain_no_systemd; fi
-  info "数据保留在 $CFG_DB 和 $CFG_FILES；需要时可以用「持久运行」或「临时运行」再次启动"
+  info "数据保留在 $CFG_DATA；需要时可以用「持久运行」或「临时运行」再次启动"
 }
 cmd_stop() { load_config; stop_all; }
 cmd_status() {
   load_config
   title "状态"
   if [ -f "$ENV_FILE" ]; then
-    printf '  配置文件：%s\n  监听：%s\n  程序：%s\n  数据库：%s\n  允许注册：%s\n' "$ENV_FILE" "$(bind_value)" "$BIN" "$CFG_DB" "$CFG_REGISTER"
+    printf '  配置文件：%s\n  监听：%s\n  程序：%s\n  数据目录：%s\n  允许注册：%s\n' "$ENV_FILE" "$(bind_value)" "$BIN" "$CFG_DATA" "$CFG_REGISTER"
     [ -x "$BIN" ] && printf '  版本：%s\n' "$(bin_version "$BIN")"
   else echo "  尚未安装（没有 $ENV_FILE）"; fi
   if has_systemd && [ -f "$UNIT_FILE" ]; then
@@ -725,14 +718,14 @@ cmd_uninstall() {
   if has_systemd; then cmd_disable >/dev/null; fi
   rm -f "$BIN" "$BIN.old" "$BIN.new" "$PIDFILE"
   firewall_cleanup
-  if ask_yn "同时删除数据（数据库 $CFG_DB 和文件目录 $CFG_FILES）？此操作不可恢复" n; then
+  if ask_yn "同时删除 v0.9 数据目录 $CFG_DATA ？此操作不可恢复（不会删除可能存在的 v0.8 数据）" n; then
     backup_db "$CFG_DB" >/dev/null 2>&1 || true
-    rm -rf "$CFG_FILES" "$CFG_DB" "$CFG_DB-wal" "$CFG_DB-shm" "$LOGFILE"
+    rm -rf "$CFG_DATA" "$LOGFILE"
     rm -rf "$CFG_DIR"
     rm -f "$ENV_FILE"; rmdir "$ENV_DIR" 2>/dev/null || true
     info "已删除程序、数据和配置"
   else
-    info "已卸载程序，数据保留在 $CFG_DB、$CFG_FILES，配置保留在 $ENV_FILE（重新安装时会自动使用）"
+    info "已卸载程序，数据保留在 $CFG_DATA，配置保留在 $ENV_FILE（重新安装时会自动使用）"
   fi
 }
 # ---------------------------------------------------------------- 忘记密码 / 数据救援
@@ -743,18 +736,17 @@ rescue_bin() { # 结果放到 RESCUE_BIN；需要支持 admin 子命令的新版
   elif command -v "$BIN_NAME" >/dev/null 2>&1; then RESCUE_BIN=$(command -v "$BIN_NAME")
   else die "没有找到 $BIN_NAME（$BIN）。请先安装服务器"; fi
   "$RESCUE_BIN" admin --help >/dev/null 2>&1 || die "$RESCUE_BIN 版本过旧，不支持救援功能，请先「更新 / 替换为新版」"
-  [ -f "$CFG_DB" ] || die "数据库不存在：$CFG_DB（检查 $ENV_FILE 中的 SYNCNOTES_DB）"
+  [ -d "$CFG_DATA" ] || die "数据目录不存在：$CFG_DATA（检查 $ENV_FILE 中的 SYNCNOTES_DATA）"
 }
 rescue_admin() { # 以服务用户运行 admin 子命令，避免生成 root 所有的 -wal/-shm 文件
-  as_user "$RESCUE_BIN" admin "$@" --db "$CFG_DB" --files-dir "$CFG_FILES"
+  as_user "$RESCUE_BIN" admin --data-dir "$CFG_DATA" "$@"
 }
 valid_username() { [[ "$1" =~ ^[[:alnum:]_-]{1,32}$ ]]; }
 cmd_list_users() { rescue_bin; title "用户列表"; rescue_admin list-users; }
 cmd_backup() {
-  rescue_bin
-  local dst; dst="$CFG_DB.bak-$(date +%Y%m%d-%H%M%S)"
-  rescue_admin backup "$dst" || die "备份失败"
-  info "已备份数据库：$dst（服务运行中也是一致的快照）"
+  load_config
+  [ -f "$CFG_DB" ] || die "数据库不存在：$CFG_DB（检查 $ENV_FILE 中的 SYNCNOTES_DATA）"
+  backup_db "$CFG_DB"
 }
 cmd_reset_password() { # reset-password <用户名> [--password X]；也可用环境变量 SYNCNOTES_RESCUE_PASSWORD
   local user="" pw=${SYNCNOTES_RESCUE_PASSWORD-} a
@@ -782,14 +774,14 @@ cmd_reset_password() { # reset-password <用户名> [--password X]；也可用�
       read -r -s -p "新密码（直接回车使用默认 $DEFAULT_RESCUE_PASSWORD）: " pw || pw=""; echo
       [ -z "$pw" ] && break
       read -r -s -p "再输入一次: " p2 || p2=""; echo
-      [ "${#pw}" -ge 4 ] && [ "$pw" = "$p2" ] && break
-      err "两次输入不一致或少于 4 位"
+      [ "${#pw}" -ge 8 ] && [ "$pw" = "$p2" ] && break
+      err "两次输入不一致或少于 8 位"
     done
   fi
   [ -n "$pw" ] || pw=$DEFAULT_RESCUE_PASSWORD
-  [ "${#pw}" -ge 4 ] || die "密码至少 4 位"
+  [ "${#pw}" -ge 8 ] || die "密码至少 8 位"
   cmd_backup
-  printf '%s\n' "$pw" | rescue_admin reset-password "$user" --password-stdin || die "重置失败"
+  rescue_admin reset-password --username "$user" --password "$pw" --must-change true || die "重置失败"
   title "新密码"
   printf '  用户名：%s\n  密码：  %s\n' "$user" "${C_B}$pw${C_0}"
   [ "$pw" = "$DEFAULT_RESCUE_PASSWORD" ] && echo "  （这是默认密码，请尽快让用户登录修改）"
@@ -808,11 +800,11 @@ cmd_export() {
   [ -e "$out" ] && die "文件已存在：$out"
   local tmp; tmp=$(mktemp -d); TMP_DIRS+=("$tmp")
   [ "$(id -u)" -eq 0 ] && [ "$SVC_USER" != root ] && id "$SVC_USER" >/dev/null 2>&1 && chown "$SVC_USER" "$tmp"
-  rescue_admin export "$user" "$tmp/export.zip" || die "导出失败"
+  rescue_admin export --username "$user" --output "$tmp/export.zip" || die "导出失败"
   mv -f "$tmp/export.zip" "$out" || die "无法写入 $out"
   chmod 600 "$out"
   [ -n "${SUDO_USER-}" ] && chown "$SUDO_USER" "$out" 2>/dev/null
-  info "已导出到 $out（含 JSON、Markdown、附件；可用任何解压软件打开）"
+  info "已导出到 $out（syncnotes-backup-9，含条目和回收站；附件字节尚未包含）"
 }
 cmd_restore() {
   local user=${1-} zip=${2-}
@@ -828,8 +820,8 @@ cmd_restore() {
   [ -n "$zip" ] || die "请指定备份 zip 路径"
   case "$zip" in /*) ;; *) zip="$PWD/$zip" ;; esac
   [ -f "$zip" ] || die "找不到备份文件：$zip"
-  info "将把 $zip 还原到用户 $user。还原前会自动备份当前数据。密码和登录状态不变。"
-  rescue_admin restore "$user" "$zip" || die "还原失败"
+  info "将把 $zip 还原到用户 $user。还原前服务会写一份保险备份。用户名和密码不变。"
+  rescue_admin restore --username "$user" --input "$zip" || die "还原失败"
 }
 rescue_menu() {
   while true; do
@@ -837,8 +829,8 @@ rescue_menu() {
     cat <<MENU
   1) 列出用户
   2) 重置用户密码（数据不变）
-  3) 导出用户全部数据（zip：JSON + Markdown + 附件，含回收站）
-  4) 把备份 zip 还原到指定用户（先自动备份当前数据）
+  3) 导出用户数据（syncnotes-backup-9，含回收站）
+  4) 把 syncnotes-backup-9 还原到指定用户（先写保险备份）
   5) 备份数据库
   0) 返回
 MENU

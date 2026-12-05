@@ -18,7 +18,9 @@ fi
 chmod +x "$BUNDLE/syncnotes"
 mkdir -p dist
 tar -C app/build/linux/x64/release -czf dist/SyncNotes-linux-x64.tar.gz --transform 's/^bundle/SyncNotes/' bundle
-tar -tvzf dist/SyncNotes-linux-x64.tar.gz | grep -E ' SyncNotes/syncnotes$' | grep -q '^-rwx' || {
+# Avoid `tar | grep -q` under pipefail: grep can exit before tar finishes.
+listing="$(tar -tvzf dist/SyncNotes-linux-x64.tar.gz)"
+grep -Eq -- '^-rwx.* SyncNotes/syncnotes$' <<<"$listing" || {
   echo "launcher not executable" >&2
   exit 1
 }

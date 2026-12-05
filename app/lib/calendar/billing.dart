@@ -1,0 +1,140 @@
+/// Same-currency subscription totals. No automatic FX conversion.
+library;
+
+import 'dates.dart';
+import 'model.dart';
+import 'recurrence.dart';
+
+class CurrencyTotal {
+  const CurrencyTotal({
+    required this.currency,
+    required this.thisMonthDue,
+    required this.monthlyAverage,
+    required this.yearlyAverage,
+    required this.count,
+  });
+
+  final String currency;
+  final double thisMonthDue;
+  final double monthlyAverage;
+  final double yearlyAverage;
+  final int count;
+}
+
+DateTime? subscriptionAnchor(CalendarEntry entry) {
+  return entry.billing?.lastPaid ?? entry.startDate;
+}
+
+DateTime? subscriptionNextCharge(CalendarEntry entry, DateTime today) {
+  final billing = entry.billing;
+  final anchor = subscriptionAnchor(entry);
+  if (billing == null || anchor == null) return null;
+  return nextBillingDate(anchor: anchor, billing: billing, from: dateOnly(today), inclusive: true);
+}
+
+BillingStatus subscriptionStatus(CalendarEntry entry, DateTime today) {
+  final billing = entry.billing;
+  if (billing == null) return BillingStatus.active;
+  return derivedBillingStatus(
+    billing: billing,
+    startDate: entry.startDate,
+    endDate: entry.endDate,
+    today: today,
+    nextCharge: subscriptionNextCharge(entry, today),
+  );
+}
+
+/// Subscriptions that still contribute to 本月应付 / 月均 / 年均.
+bool countsTowardTotals(CalendarEntry entry, DateTime today) {
+  if (entry.role != CalendarRole.subscription) return false;
+  final status = subscriptionStatus(entry, today);
+  return status == BillingStatus.active || status == BillingStatus.trial || status == BillingStatus.pending;
+}
+
+/// Monthly equivalent of a paid amount on [cycle].
+double monthlyEquivalent({
+  required double amount,
+  required BillingCycle cycle,
+  int interval = 1,
+  IntervalUnit unit = IntervalUnit.month,
+}) {
+  final n = interval <= 0 ? 1 : interval;
+  return switch (cycle) {
+    BillingCycle.weekly => amount * (52 / 12) / n,
+    BillingCycle.monthly => amount / n,
+    BillingCycle.quarterly => amount / (3 * n),
+    BillingCycle.yearly => amount / (12 * n),
+    BillingCycle.once => 0,
+    BillingCycle.custom => switch (unit) {
+        IntervalUnit.day => amount * (365.25 / 12) / n,
+        IntervalUnit.week => amount * (52 / 12) / n,
+        IntervalUnit.month => amount / n,
+        IntervalUnit.year => amount / (12 * n),
+      },
+  };
+}
+
+List<CurrencyTotal> subscriptionTotals(Iterable<CalendarEntry> entries, DateTime today) {
+  final day = dateOnly(today);
+  final monthStart = startOfMonth(day);
+  final monthEnd = endOfMonth(day);
+  final buckets = <String, _Acc>{};
+  for (final entry in entries) {
+    if (entry.role != CalendarRole.subscription) continue;
+    if (!countsTowardTotals(entry, day)) continue;
+    final billing = entry.billing;
+    if (billing == null) continue;
+    final amount = billing.amount;
+    if (amount == null) continue; // free-type allowed; omitted from money totals
+    final currency = (billing.currency == null || billing.currency!.isEmpty) ? '—' : billing.currency!;
+    final acc = buckets.putIfAbsent(currency, _Acc.new);
+    acc.count++;
+    final monthly = monthlyEquivalent(
+      amount: amount,
+      cycle: billing.cycle,
+      interval: billing.interval,
+      unit: billing.intervalUnit,
+    );
+    acc.monthly += monthly;
+    acc.yearly += monthly * 12;
+    final anchor = subscriptionAnchor(entry);
+    if (anchor != null) {
+      final dates = billingDatesInRange(
+        anchor: anchor,
+        billing: billing,
+        start: monthStart,
+        end: monthEnd,
+      );
+      acc.thisMonth += amount * dates.length;
+    }
+  }
+  final keys = buckets.keys.toList()..sort();
+  return [
+    for (final k in keys)
+      CurrencyTotal(
+        currency: k,
+        thisMonthDue: buckets[k]!.thisMonth,
+        monthlyAverage: buckets[k]!.monthly,
+        yearlyAverage: buckets[k]!.yearly,
+        count: buckets[k]!.count,
+      ),
+  ];
+}
+
+class _Acc {
+  double thisMonth = 0;
+  double monthly = 0;
+  double yearly = 0;
+  int count = 0;
+}
+
+String formatMoney(double amount, String currency) {
+  final body = _formatAmount(amount);
+  if (currency == '—') return body;
+  return '$currency $body';
+}
+
+String _formatAmount(double amount) {
+  if (amount == amount.roundToDouble()) return amount.toStringAsFixed(0);
+  return amount.toStringAsFixed(2);
+}

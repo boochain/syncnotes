@@ -1,10 +1,14 @@
-import 'dart:async';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:syncnotes/ui/glass.dart';
-
-/// 测试关掉液态玻璃着色器，pumpAndSettle 可以结束。
-Future<void> testExecutable(FutureOr<void> Function() testMain) async {
-  Glass.useShader = false;
-  Glass.enabled.value = false;
+Future<void> testExecutable(Future<void> Function() testMain) async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final loader = FontLoader('Noto Sans SC');
+  loader.addFont(rootBundle.load('assets/fonts/NotoSansSC-Regular.ttf'));
+  loader.addFont(rootBundle.load('assets/fonts/NotoSansSC-Medium.ttf'));
+  loader.addFont(rootBundle.load('assets/fonts/NotoSansSC-SemiBold.ttf'));
+  await loader.load();
+  SharedPreferences.setMockInitialValues({});
   await testMain();
 }

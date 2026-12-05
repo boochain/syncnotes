@@ -17,11 +17,14 @@ fi
 
 mkdir -p dist
 cp "$APK" dist/SyncNotes-android.apk
-unzip -l dist/SyncNotes-android.apk | grep -q 'lib/arm64-v8a/libapp.so' || {
+# Write the listing first. `unzip | grep -q` under `pipefail` fails when grep
+# exits early and unzip receives SIGPIPE, even if the library is present.
+listing="$(unzip -l dist/SyncNotes-android.apk)"
+grep -q 'lib/arm64-v8a/libapp.so' <<<"$listing" || {
   echo "APK missing arm64 code" >&2
   exit 1
 }
-unzip -l dist/SyncNotes-android.apk | grep -E 'META-INF/.*\.(SF|RSA|EC|DSA)$' >/dev/null || {
+grep -E 'META-INF/.*\.(SF|RSA|EC|DSA)$' <<<"$listing" >/dev/null || {
   echo "APK missing v1 signature" >&2
   exit 1
 }
