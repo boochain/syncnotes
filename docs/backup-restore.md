@@ -1,6 +1,6 @@
 # 立即同步、备份与恢复（v0.9）
 
-SyncNotes v0.9 在设置里提供：立即同步、清缓存重同步、备份、导出、恢复。备份与导出使用同一格式 `syncnotes-backup-9`（版本化 zip 目录包：`manifest.json`、`items.json`、可选 `reads.json` / `outbox.json`、`files/`）。不读写 v0.8 的 `syncnotes-export` zip。文件字节管道尚未接入，所以 `files/` 通常只有说明，文件元数据在 `items.json`。
+SyncNotes v0.9 在设置里提供：立即同步、清缓存重同步、备份、导出、恢复，以及可选的「导入 0.8 备份」。备份与导出使用同一格式 `syncnotes-backup-9`（版本化 zip 目录包：`manifest.json`、`items.json`、可选 `reads.json` / `outbox.json`、`files/{blob_id}`）。已完成的附件字节写在 `files/` 里，文件名和 MIME 仍在 `items.json`。不会自动打开 v0.8 的数据库。用户明确选择时，可以把 v0.8 的 `syncnotes-export` zip 转成当前账号的数据；新备份不必能被 0.8 读取。
 
 数据在服务器硬盘上仍然是明文，不会用密码加密存储。线路走 `syncnotes-9-transport`，不是 seal-v1。
 
@@ -32,7 +32,7 @@ SyncNotes v0.9 在设置里提供：立即同步、清缓存重同步、备份�
 2. 选择 `syncnotes-backup-9` zip。服务器会再在数据目录的 `safety/` 里写一份保险副本，然后用备份替换该账号数据（备份中没有的条目写成 `purged` 墓碑）。
 3. 成功后已连接设备会收到 `resync` 并重新拉取。
 
-过程有确认、进度和失败说明。不支持把备份恢复到另一个用户，也不打开 v0.8 zip。
+过程有确认、进度和失败说明。不支持把备份恢复到另一个用户。v0.9 的 zip 用「恢复」。v0.8 的 `syncnotes-export` zip 用设置里的「导入 0.8 备份」，这是单独的一步，不会在服务启动时发生。
 
 ## 管理命令
 

@@ -9,6 +9,7 @@ import '../sync/models.dart';
 import '../tasks/actions.dart';
 import '../tasks/lists.dart';
 import '../tasks/model.dart';
+import '../tasks/plan.dart';
 import '../tasks/progress.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
@@ -30,6 +31,7 @@ class TasksPage extends StatefulWidget {
 
 class TasksPageState extends State<TasksPage> {
   SmartList _list = SmartList.overview;
+  String _board = 'list';
   TaskSort _sort = TaskSort.importance;
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
@@ -247,6 +249,31 @@ class TasksPageState extends State<TasksPage> {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.s),
+          child: Wrap(
+            spacing: Space.s,
+            children: [
+              for (final board in const [('list', '列表'), ('gantt', '甘特'), ('burndown', '燃尽')])
+                ChoiceChip(
+                  key: Key('taskBoard-${board.$1}'),
+                  label: Text(board.$2),
+                  selected: _board == board.$1,
+                  onSelected: (_) => setState(() => _board = board.$1),
+                ),
+            ],
+          ),
+        ),
+        if (_board == 'gantt')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.s),
+            child: _gantt(colors, rows),
+          ),
+        if (_board == 'burndown')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.s),
+            child: _burndown(colors, byId),
+          ),
         if (_list == SmartList.overview && sync != null) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.m, Space.s),
@@ -401,5 +428,60 @@ class TasksPageState extends State<TasksPage> {
   String _shortDate(int ms) {
     final t = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${t.month}/${t.day}';
+  }
+
+  Widget _gantt(AppColors colors, List<TaskRecord> rows) {
+    final bars = ganttBars(rows);
+    if (bars.isEmpty) {
+      return Text('这些任务还没有开始或截止日期，甘特图是空的。', style: AppText.caption.style.copyWith(color: colors.text3));
+    }
+    final start = ganttWindowStart(bars);
+    final end = ganttWindowEnd(bars);
+    return Column(
+      key: const Key('taskGantt'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final bar in bars.take(8))
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.xs),
+            child: Row(
+              children: [
+                SizedBox(width: 96, child: Text(bar.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.style.copyWith(color: colors.text))),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final left = bar.spanStart(start, end) * constraints.maxWidth;
+                      final right = bar.spanEnd(start, end) * constraints.maxWidth;
+                      final width = (right - left).clamp(4.0, constraints.maxWidth);
+                      return Stack(
+                        children: [
+                          Container(height: 8, color: colors.fill),
+                          Positioned(
+                            left: left,
+                            width: width,
+                            child: Container(height: 8, color: bar.done ? colors.text3 : colors.accent),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _burndown(AppColors colors, Map<String, TaskRecord> byId) {
+    final open = byId.values.where((task) => task.isOpen).length;
+    final minutes = byId.values.where((task) => task.isOpen).fold<int>(0, (sum, task) => sum + workMinutes(task));
+    final history = recordBurndown(const [], day: DateTime.now(), openCount: open, remainingMinutes: minutes);
+    final point = history.last;
+    return Text(
+      '未完成 ${point.openCount} 项，已记工时还剩 ${point.remainingMinutes} 分钟。历史点按天保留在本机。',
+      key: const Key('taskBurndown'),
+      style: AppText.caption.style.copyWith(color: colors.text2),
+    );
   }
 }

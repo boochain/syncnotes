@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,8 +12,12 @@ import '../calendar/billing.dart';
 import '../calendar/colors.dart';
 import '../calendar/countdown.dart';
 import '../calendar/dates.dart';
+import '../calendar/ics.dart';
 import '../calendar/lunar.dart';
 import '../calendar/model.dart';
+import '../calendar/natural.dart';
+import '../calendar/widget_publish.dart';
+import '../calendar/widget_snapshot.dart';
 import '../calendar/occurrences.dart';
 import '../calendar/reminders.dart';
 import '../calendar/scheduler.dart';
@@ -214,6 +220,30 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                       title: calendarRoleLabel(r),
                       onTap: () => Navigator.pop(context, r),
                     ),
+                  _MenuRow(
+                    key: const Key('calendarNatural'),
+                    title: '用一句话新建',
+                    onTap: () {
+                      Navigator.pop(context);
+                      unawaited(_createFromSentence(day: day));
+                    },
+                  ),
+                  _MenuRow(
+                    key: const Key('calendarImportIcs'),
+                    title: '导入 ICS',
+                    onTap: () {
+                      Navigator.pop(context);
+                      unawaited(_importIcs());
+                    },
+                  ),
+                  _MenuRow(
+                    key: const Key('calendarExportIcs'),
+                    title: '导出 ICS',
+                    onTap: () {
+                      Navigator.pop(context);
+                      unawaited(_exportIcs());
+                    },
+                  ),
                 ],
               ),
             );
@@ -251,6 +281,123 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       _openCalendarId = item.id;
     });
     unawaited(_reschedule());
+    unawaited(_publishWidget());
+  }
+
+  Future<void> _createFromSentence({DateTime? day}) async {
+    final sync = _listening;
+    if (sync == null) return;
+    final text = TextEditingController();
+    final sentence = await showOverlayCard<String>(
+      context: context,
+      builder: (context) {
+        final colors = AppColors.ofContext(context);
+        return OverlayCard(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('用一句话新建', style: AppText.title.style.copyWith(color: colors.text)),
+              const SizedBox(height: Space.s),
+              TextField(
+                key: const Key('calendarSentence'),
+                controller: text,
+                autofocus: true,
+                decoration: const InputDecoration(hintText: '下周五网飞续费'),
+                onSubmitted: (value) => Navigator.pop(context, value.trim()),
+              ),
+              const SizedBox(height: Space.m),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  key: const Key('calendarSentenceSubmit'),
+                  onPressed: () => Navigator.pop(context, text.text.trim()),
+                  child: const Text('创建'),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    text.dispose();
+    if (sentence == null || sentence.isEmpty || !mounted) return;
+    final parsed = parseNaturalEvent(sentence, today: day ?? DateTime.now());
+    if (parsed == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('没有认出日期。可以写「明天下午3点开会」或「下周五网飞续费」。')));
+      return;
+    }
+    final payload = <String, dynamic>{
+      'start_date': formatIsoDate(parsed.date),
+      'end_date': formatIsoDate(parsed.date),
+      'all_day': parsed.time == null,
+      if (parsed.time != null) 'start_time': parsed.time,
+      'timezone': CalendarEntry.defaultTimezone,
+      'reminders': const [0, 1, 7],
+      if (parsed.recur.isRecurring) 'recur': parsed.recur.toJson(),
+      if (parsed.role == CalendarRole.subscription)
+        'billing': BillingInfo(
+          cycle: parsed.recur.freq == RecurFreq.monthly ? BillingCycle.monthly : BillingCycle.monthly,
+          amount: parsed.amount,
+          currency: parsed.currency ?? 'CNY',
+        ).toJson(),
+    };
+    await sync.createCalendar(title: parsed.title, role: parsed.role, payload: payload);
+    if (!mounted) return;
+    setState(() {
+      _selected = parsed.date;
+      _focus = parsed.date;
+    });
+  }
+
+  Future<void> _importIcs() async {
+    final sync = _listening;
+    if (sync == null) return;
+    final file = await openFile(
+      acceptedTypeGroups: const [XTypeGroup(label: 'iCalendar', extensions: ['ics'], mimeTypes: ['text/calendar'])],
+    );
+    if (file == null) return;
+    final drafts = importIcs(await file.readAsString());
+    for (final draft in drafts) {
+      await sync.createCalendar(
+        title: draft.title,
+        role: CalendarRole.event,
+        payload: {
+          'start_date': formatIsoDate(draft.start),
+          if (draft.end != null) 'end_date': formatIsoDate(draft.end!),
+          'all_day': draft.allDay,
+          if (draft.startTime.isNotEmpty) 'start_time': draft.startTime,
+          if (draft.endTime.isNotEmpty) 'end_time': draft.endTime,
+          if (draft.notes.isNotEmpty) 'notes': draft.notes,
+          'timezone': CalendarEntry.defaultTimezone,
+          if (draft.recur.isRecurring || draft.recur.lunar) 'recur': draft.recur.toJson(),
+        },
+      );
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('已导入 ${drafts.length} 条日程')));
+  }
+
+  Future<void> _exportIcs() async {
+    final sync = _listening;
+    if (sync == null) return;
+    final entries = [
+      for (final item in sync.items.values)
+        if (item.lifecycle == Lifecycle.active && isCalendarType(item.type))
+          if (CalendarEntry.fromItem(item) != null) CalendarEntry.fromItem(item)!,
+    ];
+    final location = await getSaveLocation(suggestedName: 'syncnotes.ics', acceptedTypeGroups: const [
+      XTypeGroup(label: 'iCalendar', extensions: ['ics']),
+    ]);
+    if (location == null) return;
+    await XFile.fromData(utf8.encode(exportIcs(entries)), name: 'syncnotes.ics', mimeType: 'text/calendar').saveTo(location.path);
+  }
+
+  Future<void> _publishWidget() async {
+    final sync = _listening;
+    if (sync == null) return;
+    final snapshot = buildWidgetSnapshot(items: sync.items.values);
+    await publishWidgetSnapshot(snapshot.text);
   }
 
   void _goToday() {

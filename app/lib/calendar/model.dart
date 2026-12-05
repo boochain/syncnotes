@@ -134,21 +134,26 @@ String countModeWire(CountMode mode) => switch (mode) {
     };
 
 class RecurRule {
-  const RecurRule({this.freq = RecurFreq.none, this.interval = 1, this.until});
+  const RecurRule({this.freq = RecurFreq.none, this.interval = 1, this.until, this.lunar = false});
 
   final RecurFreq freq;
   final int interval;
   final DateTime? until;
+
+  /// Yearly repeat follows the lunar month and day (农历生日), not the Gregorian date.
+  final bool lunar;
 
   bool get isRecurring => freq != RecurFreq.none;
 
   static RecurRule fromJson(Object? raw) {
     if (raw is! Map) return const RecurRule();
     final map = raw.cast<String, dynamic>();
+    final calendar = (map['calendar'] ?? '').toString();
     return RecurRule(
       freq: parseRecurFreq(map['freq'] as String?),
       interval: _positiveInt(map['interval']) ?? 1,
       until: parseIsoDate(map['until'] as String?),
+      lunar: map['lunar'] == true || calendar == 'lunar',
     );
   }
 
@@ -156,6 +161,7 @@ class RecurRule {
         'freq': recurFreqWire(freq),
         'interval': interval <= 0 ? 1 : interval,
         if (until != null) 'until': formatIsoDate(until!),
+        if (lunar) 'calendar': 'lunar',
       };
 }
 

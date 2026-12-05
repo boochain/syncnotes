@@ -1,3 +1,4 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
@@ -35,11 +36,49 @@ class SettingsPageState extends State<SettingsPage> {
         children: [
               _sectionLabel(colors, '外观'),
               Text(
-                '材质使用毛玻璃，不再提供液态玻璃或流体背景选项。',
+                '材质只用普通毛玻璃。可以换一张壁纸，没有液态玻璃、流体背景或折射。',
                 style: AppText.caption.style.copyWith(color: colors.text2),
               ),
               const SizedBox(height: Space.s),
               _themeRow(context, app, colors),
+              if (sync != null) ...[
+                const SizedBox(height: Space.s),
+                Wrap(
+                  spacing: Space.s,
+                  children: [
+                    OutlinedButton(
+                      key: const Key('settingsWallpaper'),
+                      onPressed: () async {
+                        final file = await openFile(
+                          acceptedTypeGroups: const [
+                            XTypeGroup(label: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp']),
+                          ],
+                        );
+                        if (file == null) return;
+                        await sync.appSettings.setWallpaper(file.path);
+                        if (context.mounted) setState(() {});
+                      },
+                      child: const Text('自定义壁纸'),
+                    ),
+                    TextButton(
+                      key: const Key('settingsWallpaperClear'),
+                      onPressed: () async {
+                        await sync.appSettings.setWallpaper(null);
+                        if (context.mounted) setState(() {});
+                      },
+                      child: const Text('去掉壁纸'),
+                    ),
+                  ],
+                ),
+                if (sync.appSettings.wallpaperPath != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.xs),
+                    child: Text(
+                      '壁纸只作背景。毛玻璃仍是普通模糊，Windows 上不使用背景模糊。',
+                      style: AppText.caption.style.copyWith(color: colors.text3),
+                    ),
+                  ),
+              ],
               if (sync != null) ...[
                 const SizedBox(height: Space.l),
                 Text('通知与已读', style: AppText.title.style.copyWith(color: colors.text)),
@@ -94,6 +133,7 @@ class SettingsPageState extends State<SettingsPage> {
                   _action(colors, const Key('settingsBackup'), '备份', () => _backup(context, sync)),
                   _action(colors, const Key('settingsExport'), '导出', () => _export(context, sync)),
                   _action(colors, const Key('settingsRestore'), '恢复', () => _restore(context, sync)),
+                  _action(colors, const Key('settingsImportV08'), '导入 0.8 备份', () => _importV08(context, sync)),
                   _action(colors, const Key('settingsClearCache'), '清缓存重同步', () => _clearCache(context, sync)),
                   _action(colors, const Key('settingsChangePassword'), '修改密码', () => _promptChangePassword(context, sync)),
                   _action(colors, const Key('settingsNewRecovery'), '重新生成恢复码', () => _promptNewRecovery(context, sync)),
@@ -399,6 +439,43 @@ class SettingsPageState extends State<SettingsPage> {
         report('正在上传并替换当前账号…');
         await sync.restoreFromBytes(picked.bytes);
         return '已恢复 ${pack.items.length} 条，正在同步到这台设备。';
+      },
+    );
+  }
+
+  Future<void> _importV08(BuildContext context, SyncController sync) async {
+    final ok = await showConfirmCard(
+      context: context,
+      anchor: globalRectOf(context),
+      title: '导入 0.8 备份',
+      body: '这会把一份 v0.8 的 syncnotes-export zip 转成当前账号的数据。不会自动迁移，也不会打开 v0.8 的数据目录。v0.9 备份请用「恢复」。',
+      confirmLabel: '选择 zip',
+      confirmKey: 'settingsImportV08Confirm',
+    );
+    if (!ok || !context.mounted) return;
+    final picked = await sync.backupIo.pickZip();
+    if (picked == null) return;
+    final format = zipManifestFormat(picked.bytes);
+    if (format == backupFormat) {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('这是 v0.9 备份，请使用「恢复」')));
+      }
+      return;
+    }
+    if (format != 'syncnotes-export' && format != 'syncnotes-backup') {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('不是 v0.8 的备份 zip')));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    await showWorkCard(
+      context: context,
+      title: '导入 0.8 备份',
+      work: (report) async {
+        report('正在导入…');
+        await sync.importV08Bytes(picked.bytes);
+        return '已导入到当前账号，正在重新同步。';
       },
     );
   }

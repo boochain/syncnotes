@@ -7,6 +7,7 @@ import '../sync/controller.dart';
 import '../sync/models.dart';
 import '../tasks/actions.dart';
 import '../tasks/model.dart';
+import 'task_plan_dialog.dart';
 import '../tasks/progress.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
@@ -209,6 +210,18 @@ class TaskEditorState extends State<TaskEditor> {
                   hintText: '备注',
                   hintStyle: AppText.body.style.copyWith(color: colors.text3),
                   border: InputBorder.none,
+                ),
+              ),
+              const SizedBox(height: Space.s),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const Key('taskPlan'),
+                  onPressed: () async {
+                    final changed = await editTaskPlan(context, _task);
+                    if (changed) _schedule();
+                  },
+                  child: Text(planLabel(_task)),
                 ),
               ),
               const SizedBox(height: Space.s),

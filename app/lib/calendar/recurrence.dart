@@ -2,6 +2,7 @@
 library;
 
 import 'dates.dart';
+import 'lunar.dart';
 import 'model.dart';
 
 /// Next billing date after [from] (exclusive unless [from] equals an exact
@@ -156,6 +157,17 @@ List<DateTime> expandRecurrence({
 
 DateTime _advanceRecur(DateTime d, RecurRule rule) {
   final n = _n(rule.interval);
+  if (rule.lunar && rule.freq == RecurFreq.yearly) {
+    final lunar = lunarOf(d);
+    if (lunar == null) return addCalendarYears(d, n);
+    var cursor = d;
+    for (var i = 0; i < n; i++) {
+      final next = nextLunarDate(month: lunar.month, day: lunar.day, leap: lunar.leap, after: cursor);
+      if (next == null) return addCalendarYears(cursor, 1);
+      cursor = next;
+    }
+    return cursor;
+  }
   return switch (rule.freq) {
     RecurFreq.none => d,
     RecurFreq.daily => d.add(Duration(days: n)),

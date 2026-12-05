@@ -240,7 +240,7 @@ class CalendarEditorState extends State<CalendarEditor> {
       lastDate: DateTime(2100),
     );
     if (date == null || !mounted) return;
-    setState(() => _entry = _entry.copyWith(recur: RecurRule(freq: _entry.recur.freq, interval: _entry.recur.interval, until: dateOnly(date))));
+    setState(() => _entry = _entry.copyWith(recur: RecurRule(freq: _entry.recur.freq, interval: _entry.recur.interval, until: dateOnly(date), lunar: _entry.recur.lunar)));
     unawaited(flush());
   }
 
@@ -462,12 +462,31 @@ class CalendarEditorState extends State<CalendarEditor> {
                 }),
                 selected: _entry.recur.freq == freq,
                 onSelected: (_) {
-                  setState(() => _entry = _entry.copyWith(recur: RecurRule(freq: freq, interval: _entry.recur.interval, until: _entry.recur.until)));
+                  setState(() => _entry = _entry.copyWith(recur: RecurRule(freq: freq, interval: _entry.recur.interval, until: _entry.recur.until, lunar: freq == RecurFreq.yearly && _entry.recur.lunar)));
                   unawaited(flush());
                 },
               ),
           ],
         ),
+        if (_entry.recur.freq == RecurFreq.yearly)
+          SwitchListTile(
+            key: const Key('calendarLunarBirthday'),
+            contentPadding: EdgeInsets.zero,
+            title: Text('按农历重复', style: AppText.body.style.copyWith(color: colors.text)),
+            subtitle: Text('生日按农历月日计算，不是公历每年同一天', style: AppText.caption.style.copyWith(color: colors.text3)),
+            value: _entry.recur.lunar,
+            onChanged: (value) {
+              setState(() => _entry = _entry.copyWith(
+                    recur: RecurRule(
+                      freq: _entry.recur.freq,
+                      interval: _entry.recur.interval,
+                      until: _entry.recur.until,
+                      lunar: value,
+                    ),
+                  ));
+              unawaited(flush());
+            },
+          ),
         if (_entry.recur.isRecurring)
           _actionRow(
             colors,

@@ -17,6 +17,7 @@ import '../tasks/model.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
 import '../theme/colors.dart';
+import 'wallpaper.dart';
 import '../theme/motion.dart';
 import '../theme/typography.dart';
 import '../calendar/notifications.dart';
@@ -142,7 +143,7 @@ class AppShellState extends State<AppShell>
     final files = payload.files.isNotEmpty;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(files ? '已保存分享的内容。文件只记下名称与大小，字节通道尚未接入。' : '已保存分享的内容'),
+        content: Text(files ? '已保存分享的内容，文件正在排队上传。' : '已保存分享的内容'),
       ),
     );
   }
@@ -341,7 +342,8 @@ class AppShellState extends State<AppShell>
           : null,
     );
 
-    final content = ColoredBox(
+    final content = WallpaperLayer(
+      path: sync?.appSettings.wallpaperPath,
       color: colors.sidebar,
       child: SharedAxisSwitcher(
         child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),

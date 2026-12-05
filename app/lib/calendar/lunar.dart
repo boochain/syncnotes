@@ -1,6 +1,4 @@
-/// Gregorian-to-lunar conversion for display only (1900–2100).
-///
-/// Recurring birthdays by lunar date are intentionally not implemented.
+/// Gregorian ↔ lunar conversion for 1900–2100, including yearly lunar birthdays.
 library;
 
 import 'dates.dart';
@@ -69,6 +67,39 @@ LunarDate? lunarOf(DateTime solar) {
 }
 
 String? lunarCellLabel(DateTime solar) => lunarOf(solar)?.cellLabel;
+
+/// Gregorian date of a lunar month/day in [year], or null when that day does not exist.
+DateTime? solarOfLunar({
+  required int year,
+  required int month,
+  required int day,
+  bool leap = false,
+}) {
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 30) return null;
+  final start = DateTime(year, 1, 1);
+  final end = DateTime(year, 12, 31);
+  for (var cursor = start; !cursor.isAfter(end); cursor = cursor.add(const Duration(days: 1))) {
+    final lunar = lunarOf(cursor);
+    if (lunar == null) continue;
+    if (lunar.month == month && lunar.day == day && lunar.leap == leap) return cursor;
+  }
+  return null;
+}
+
+/// The next lunar anniversary strictly after [after].
+DateTime? nextLunarDate({
+  required int month,
+  required int day,
+  required bool leap,
+  required DateTime after,
+}) {
+  final start = dateOnly(after).add(const Duration(days: 1));
+  for (var year = start.year; year <= 2100; year++) {
+    final hit = solarOfLunar(year: year, month: month, day: day, leap: leap);
+    if (hit != null && !hit.isBefore(start)) return hit;
+  }
+  return null;
+}
 
 // 1900-01-31 is 农历一九〇〇年正月初一.
 final _base = DateTime(1900, 1, 31);

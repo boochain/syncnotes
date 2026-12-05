@@ -9,6 +9,7 @@ class AppSettings {
   final SharedPreferences prefs;
 
   static const themeKey = 'settings.theme_mode';
+  static const wallpaperKey = 'settings.wallpaper';
   static const notificationsKey = 'settings.notifications';
   static const globalReadKey = 'settings.global_read';
 
@@ -18,6 +19,17 @@ class AppSettings {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+  }
+
+  String? get wallpaperPath {
+    final value = prefs.getString(wallpaperKey);
+    if (value == null || value.isEmpty) return null;
+    return value;
+  }
+
+  Future<void> setWallpaper(String? path) {
+    if (path == null || path.isEmpty) return prefs.remove(wallpaperKey);
+    return prefs.setString(wallpaperKey, path);
   }
 
   Future<void> setThemeMode(ThemeMode mode) {
