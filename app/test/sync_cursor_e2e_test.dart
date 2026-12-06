@@ -57,4 +57,34 @@ void main() {
     await a.syncNow();
     expect(a.items.containsKey(fromB.id), isTrue, reason: 'cursor=${a.session?.cursor}');
   });
+
+  test('a refused push still lets the device pull', () async {
+    SharedPreferences.setMockInitialValues({});
+    final a = SyncController(
+      prefs: await SharedPreferences.getInstance(),
+      httpClient: ioClient,
+      pollInterval: Duration.zero,
+      liveUpdates: false,
+    );
+    addTearDown(a.dispose);
+    await a.register(server: server.baseUrl, username: 'refuseduser', password: 'password1');
+    SharedPreferences.setMockInitialValues({});
+    final b = SyncController(
+      prefs: await SharedPreferences.getInstance(),
+      httpClient: ioClient,
+      pollInterval: Duration.zero,
+      liveUpdates: false,
+    );
+    addTearDown(b.dispose);
+    await b.login(server: server.baseUrl, username: 'refuseduser', password: 'password1');
+    final fromB = await b.enqueueRecord(text: 'from B');
+    await waitFor(() => b.outbox.isEmpty);
+
+    // An empty type is refused with 400 by the server.
+    await a.enqueueRecord(text: 'bad', type: '', flush: false);
+    final result = await a.syncNow();
+    expect(result.ok, isFalse);
+    expect(a.outbox, hasLength(1), reason: 'the refused change stays queued');
+    expect(a.items.containsKey(fromB.id), isTrue, reason: 'pull still ran');
+  });
 }

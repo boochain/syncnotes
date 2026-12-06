@@ -820,6 +820,7 @@ class SyncController extends ChangeNotifier {
     status = SyncStatus.syncing;
     notifyListeners();
     final pending = outbox.length;
+    ApiError? rejected;
     try {
       await _ensureAccess();
       if (outbox.isNotEmpty) {
@@ -832,6 +833,12 @@ class SyncController extends ChangeNotifier {
           );
           _applyPushResult(result);
           await _persist();
+        } on ApiError catch (e) {
+          // The server refused the batch (4xx). Keep the queue, but still
+          // pull: otherwise one bad change stops this device from receiving
+          // anything until it is fixed.
+          if (e.status < 400 || e.status >= 500) rethrow;
+          rejected = e;
         } finally {
           _inFlight.removeAll(batch.map((c) => c.clientMutationId));
         }
@@ -852,6 +859,11 @@ class SyncController extends ChangeNotifier {
       await store.save(session!);
       await _persist();
       status = SyncStatus.online;
+      if (rejected != null) {
+        lastError = rejected.toString();
+        statusDetail = '服务器拒绝了尚未同步的修改：${rejected.message}';
+        return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
+      }
       lastError = null;
       final uploaded = pending;
       final message = uploaded == 0 ? '没有尚未同步的修改' : '已上传 $uploaded 条尚未同步的修改';
