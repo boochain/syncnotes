@@ -92,13 +92,14 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
     };
 
     loop {
-        let incoming: Option<String> = if pending.is_some() {
-            pending.take()
+        // `(frame, already_opened)`: only the opener's payload was unsealed above.
+        let incoming: Option<(String, bool)> = if let Some(p) = pending.take() {
+            Some((p, true))
         } else {
             tokio::select! {
                 incoming = stream.next() => {
                     match incoming {
-                        Some(Ok(Message::Text(t))) => Some(t),
+                        Some(Ok(Message::Text(t))) => Some((t, false)),
                         Some(Ok(Message::Ping(p))) => {
                             let _ = sink.send(Message::Pong(p)).await;
                             continue;
@@ -122,8 +123,10 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
             }
         };
 
-        let Some(frame) = incoming else { break };
-        let plain = if frame.contains("\"ciphertext\"") {
+        let Some((frame, already_opened)) = incoming else { break };
+        let plain = if already_opened {
+            frame.into_bytes()
+        } else {
             let sealed: Sealed = match serde_json::from_str(&frame) {
                 Ok(s) => s,
                 Err(_) => {
@@ -142,9 +145,6 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
                     break;
                 }
             }
-        } else {
-            // The first pending already decrypted; later frames must be sealed.
-            frame.into_bytes()
         };
 
         let msg: ClientMessage = match serde_json::from_slice(&plain) {
@@ -309,18 +309,28 @@ pub fn pull_http(state: &AppState, user_id: &str, cursor: Option<&str>) -> Resul
     Ok(serde_json::to_value(msgs).unwrap())
 }
 
-pub fn push_http(state: &AppState, user_id: &str, changes: Vec<Change>) -> Result<Value, ApiError> {
+/// Apply an HTTP push. Returns the reply and the freshly applied items that
+/// still need to be fanned out to the user's other WebSockets.
+pub fn push_http(
+    state: &AppState,
+    user_id: &str,
+    changes: Vec<Change>,
+) -> Result<(Value, Vec<ServerMessage>), ApiError> {
     let mut out = Vec::new();
+    let mut fanout = Vec::new();
     for change in changes {
         match apply_one(state, user_id, &change)? {
-            ApplyResult::Applied(item) | ApplyResult::Idempotent(item) => {
-                out.push(ServerMessage::Apply { item });
+            ApplyResult::Applied(item) => {
+                let msg = ServerMessage::Apply { item };
+                fanout.push(msg.clone());
+                out.push(msg);
             }
+            ApplyResult::Idempotent(item) => out.push(ServerMessage::Apply { item }),
             ApplyResult::Conflict(server) => out.push(ServerMessage::Conflict {
                 server,
                 rejected: change,
             }),
         }
     }
-    Ok(serde_json::to_value(out).unwrap())
+    Ok((serde_json::to_value(out).unwrap(), fanout))
 }

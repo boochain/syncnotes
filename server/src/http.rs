@@ -12,7 +12,7 @@ use std::net::SocketAddr;
 use crate::auth;
 use crate::backup;
 use crate::error::ApiError;
-use crate::protocol::Change;
+use crate::protocol::{Change, ServerMessage};
 use crate::state::AppState;
 use crate::sync;
 use crate::transport::{self, CallEnvelope, CallResult, InnerRequest, InnerResponse, OpenRequest};
@@ -53,7 +53,13 @@ pub async fn call(
     let ip = peer
         .map(|ConnectInfo(a)| a.ip().to_string())
         .unwrap_or_else(|| "unknown".into());
-    let (status, body) = dispatch(&state, &req, &ip);
+    let mut fanout: Vec<(String, ServerMessage)> = Vec::new();
+    let (status, body) = dispatch(&state, &req, &ip, &mut fanout);
+    // Changes pushed over HTTP must reach this user's other open WebSockets,
+    // exactly like a push over `/v1/sync` does.
+    for (user_id, msg) in fanout {
+        state.hub().publish(&user_id, msg).await;
+    }
     let inner = InnerResponse {
         status: status.as_u16(),
         body,
@@ -70,7 +76,12 @@ pub async fn call(
     }
 }
 
-fn dispatch(state: &AppState, req: &InnerRequest, ip: &str) -> (StatusCode, Value) {
+fn dispatch(
+    state: &AppState,
+    req: &InnerRequest,
+    ip: &str,
+    fanout: &mut Vec<(String, ServerMessage)>,
+) -> (StatusCode, Value) {
     let method = req.method.to_uppercase();
     let path = req.path.trim_end_matches('/').to_string();
     let result = match (method.as_str(), path.as_str()) {
@@ -88,7 +99,7 @@ fn dispatch(state: &AppState, req: &InnerRequest, ip: &str) -> (StatusCode, Valu
             auth::new_recovery_code(state, b, req.authorization.as_deref())
         }),
         ("POST", "/v1/sync/pull") => authenticated_pull(state, req),
-        ("POST", "/v1/sync/push") => authenticated_push(state, req),
+        ("POST", "/v1/sync/push") => authenticated_push(state, req, fanout),
         ("GET", "/v1/backup") | ("POST", "/v1/backup") => backup::download(state, req.authorization.as_deref()),
         ("POST", "/v1/backup/restore") => backup::restore_http(state, req.authorization.as_deref(), req.body.clone()),
         ("POST", "/v1/backup/import-v08") => {
@@ -123,7 +134,11 @@ fn authenticated_pull(state: &AppState, req: &InnerRequest) -> Result<Value, Api
     sync::pull_http(state, &access.user_id, body.cursor.as_deref())
 }
 
-fn authenticated_push(state: &AppState, req: &InnerRequest) -> Result<Value, ApiError> {
+fn authenticated_push(
+    state: &AppState,
+    req: &InnerRequest,
+    fanout: &mut Vec<(String, ServerMessage)>,
+) -> Result<Value, ApiError> {
     let access = auth::require_user(state, req.authorization.as_deref())?;
     #[derive(serde::Deserialize)]
     struct Body {
@@ -131,5 +146,7 @@ fn authenticated_push(state: &AppState, req: &InnerRequest) -> Result<Value, Api
     }
     let body: Body = serde_json::from_value(req.body.clone())
         .map_err(|e| ApiError::bad(format!("请求格式不正确: {e}")))?;
-    sync::push_http(state, &access.user_id, body.changes)
+    let (value, applied) = sync::push_http(state, &access.user_id, body.changes)?;
+    fanout.extend(applied.into_iter().map(|msg| (access.user_id.clone(), msg)));
+    Ok(value)
 }

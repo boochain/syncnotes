@@ -552,3 +552,90 @@ async fn websocket_hello_push_and_pull() {
     assert_eq!(msg["item"]["payload"]["text"], "from-ws");
 }
 
+#[tokio::test]
+async fn http_push_fans_out_to_websocket_and_plain_frames_are_refused() {
+    use futures::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (router, state) = build_test_app(dir.path()).unwrap();
+    let pub_b64 = state.identity().public_b64();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
+            .await
+            .unwrap();
+    });
+    let app = build_router(state.clone());
+    let (app, session) = open_session_on(app, &pub_b64).await;
+    let (_, body) = call(
+        &app,
+        &session,
+        "POST",
+        "/v1/auth/register",
+        None,
+        json!({ "username": "fanout", "password": "password1", "device_id": "d1" }),
+    )
+    .await;
+    let token = body["access_token"].as_str().unwrap().to_string();
+
+    let open_frame = |text: &str| -> Value {
+        let env: Value = serde_json::from_str(text).unwrap();
+        let plain = transport::open(
+            &session.key,
+            env["nonce"].as_str().unwrap(),
+            env["ciphertext"].as_str().unwrap(),
+        )
+        .unwrap();
+        serde_json::from_slice(&plain).unwrap()
+    };
+
+    let url = format!("ws://{addr}/v1/sync");
+    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.expect("ws connect");
+    let hello = json!({ "type": "hello", "access_token": token, "device_id": "d2" });
+    let sealed = transport::seal(&session.key, &serde_json::to_vec(&hello).unwrap()).unwrap();
+    let opener = json!({
+        "session_id": session.session_id,
+        "nonce": sealed.nonce,
+        "ciphertext": sealed.ciphertext,
+    });
+    ws.send(Message::Text(opener.to_string())).await.unwrap();
+    let Message::Text(text) = ws.next().await.unwrap().unwrap() else { panic!("expected text") };
+    assert_eq!(open_frame(&text)["type"], "hello_ok");
+
+    // Another device pushes over sealed HTTP; this socket must hear it live.
+    let (status, _) = call(
+        &app,
+        &session,
+        "POST",
+        "/v1/sync/push",
+        Some(&format!("Bearer {token}")),
+        json!({ "changes": [{
+            "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            "type": "message",
+            "base_revision": 0,
+            "client_mutation_id": "http-1",
+            "lifecycle": "active",
+            "payload": { "text": "from-http" }
+        }]}),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    let next = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+        .await
+        .expect("fan-out within 5s")
+        .unwrap()
+        .unwrap();
+    let Message::Text(text) = next else { panic!("expected text") };
+    let msg = open_frame(&text);
+    assert_eq!(msg["type"], "apply");
+    assert_eq!(msg["item"]["payload"]["text"], "from-http");
+
+    // After the opener every frame must be sealed; a cleartext push is refused.
+    let plain_push = json!({ "type": "pull", "cursor": "r:0" });
+    ws.send(Message::Text(plain_push.to_string())).await.unwrap();
+    let reply = ws.next().await.unwrap().unwrap();
+    let Message::Text(text) = reply else { panic!("expected text") };
+    assert!(text.contains("error"), "plain frame must be rejected, got {text}");
+}
