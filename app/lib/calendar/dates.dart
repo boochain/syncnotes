@@ -86,8 +86,10 @@ DateTime addCalendarYears(DateTime d, int years) =>
 DateTime addInterval(DateTime d, int interval, IntervalUnit unit) {
   final n = interval <= 0 ? 1 : interval;
   return switch (unit) {
-    IntervalUnit.day => d.add(Duration(days: n)),
-    IntervalUnit.week => d.add(Duration(days: 7 * n)),
+    // Calendar days, not 24-hour durations: across a DST change `add` lands
+    // on 23:00 or 01:00 and can repeat or skip a day.
+    IntervalUnit.day => DateTime(d.year, d.month, d.day + n),
+    IntervalUnit.week => DateTime(d.year, d.month, d.day + 7 * n),
     IntervalUnit.month => addCalendarMonths(d, n),
     IntervalUnit.year => addCalendarYears(d, n),
   };

@@ -22,27 +22,64 @@ DateTime? nextBillingDate({
     if (inclusive ? !a.isBefore(f) : a.isAfter(f)) return a;
     return null;
   }
-  var cursor = dateOnly(anchor);
+  final first = dateOnly(anchor);
   final start = dateOnly(from);
+  final step = _billingStepDays(billing);
+  var k = _startIndex(first, start, step);
   const guard = 2400;
-  var hops = 0;
-  while (inclusive ? cursor.isBefore(start) : !cursor.isAfter(start)) {
-    cursor = _advanceBilling(cursor, billing);
-    hops++;
-    if (hops > guard) return null;
+  for (var hops = 0; hops <= guard; hops++, k++) {
+    final cursor = _billingAt(first, billing, k);
+    if (inclusive ? !cursor.isBefore(start) : cursor.isAfter(start)) return cursor;
   }
-  return cursor;
+  return null;
 }
 
-DateTime _advanceBilling(DateTime d, BillingInfo billing) {
+/// The [k]-th billing date, always measured from [first] so a 31st or Feb 29
+/// anchor does not drift to the 28th after one short month.
+DateTime _billingAt(DateTime first, BillingInfo billing, int k) {
+  final n = _n(billing.interval);
   return switch (billing.cycle) {
-    BillingCycle.weekly => d.add(Duration(days: 7 * _n(billing.interval))),
-    BillingCycle.monthly => addCalendarMonths(d, _n(billing.interval)),
-    BillingCycle.quarterly => addCalendarMonths(d, 3 * _n(billing.interval)),
-    BillingCycle.yearly => addCalendarYears(d, _n(billing.interval)),
-    BillingCycle.custom => addInterval(d, _n(billing.interval), billing.intervalUnit),
-    BillingCycle.once => d,
+    BillingCycle.weekly => DateTime(first.year, first.month, first.day + 7 * n * k),
+    BillingCycle.monthly => addCalendarMonths(first, n * k),
+    BillingCycle.quarterly => addCalendarMonths(first, 3 * n * k),
+    BillingCycle.yearly => addCalendarYears(first, n * k),
+    BillingCycle.custom => switch (billing.intervalUnit) {
+        IntervalUnit.day => DateTime(first.year, first.month, first.day + n * k),
+        IntervalUnit.week => DateTime(first.year, first.month, first.day + 7 * n * k),
+        IntervalUnit.month => addCalendarMonths(first, n * k),
+        IntervalUnit.year => addCalendarYears(first, n * k),
+      },
+    BillingCycle.once => first,
   };
+}
+
+double _billingStepDays(BillingInfo billing) {
+  final n = _n(billing.interval);
+  return switch (billing.cycle) {
+    BillingCycle.weekly => 7.0 * n,
+    BillingCycle.monthly => 31.0 * n,
+    BillingCycle.quarterly => 92.0 * n,
+    BillingCycle.yearly => 366.0 * n,
+    BillingCycle.custom => switch (billing.intervalUnit) {
+        IntervalUnit.day => 1.0 * n,
+        IntervalUnit.week => 7.0 * n,
+        IntervalUnit.month => 31.0 * n,
+        IntervalUnit.year => 366.0 * n,
+      },
+    BillingCycle.once => 1,
+  };
+}
+
+/// A step index at or before the first occurrence on/after [from], so old
+/// daily rules do not exhaust the hop guard. [maxStepDays] must be at least
+/// the longest real step; then step k lies no later than k * maxStepDays.
+int _startIndex(DateTime first, DateTime from, double maxStepDays) {
+  final days = DateTime.utc(from.year, from.month, from.day)
+      .difference(DateTime.utc(first.year, first.month, first.day))
+      .inDays;
+  if (days <= 0 || maxStepDays <= 0) return 0;
+  final k = (days / maxStepDays).floor() - 1;
+  return k < 0 ? 0 : k;
 }
 
 int _n(int interval) => interval <= 0 ? 1 : interval;
@@ -63,22 +100,13 @@ List<DateTime> billingDatesInRange({
     if (dateInRange(a, rangeStart, rangeEnd)) out.add(a);
     return out;
   }
-  var cursor = dateOnly(anchor);
+  final first = dateOnly(anchor);
+  var k = _startIndex(first, rangeStart, _billingStepDays(billing));
   const guard = 2400;
-  var hops = 0;
-  while (cursor.isBefore(rangeStart)) {
-    cursor = _advanceBilling(cursor, billing);
-    hops++;
-    if (hops > guard) return out;
-  }
-  hops = 0;
-  while (!cursor.isAfter(rangeEnd)) {
-    out.add(cursor);
-    final next = _advanceBilling(cursor, billing);
-    if (!next.isAfter(cursor)) break;
-    cursor = next;
-    hops++;
-    if (hops > guard) break;
+  for (var hops = 0; hops <= guard; hops++, k++) {
+    final cursor = _billingAt(first, billing, k);
+    if (cursor.isAfter(rangeEnd)) break;
+    if (!cursor.isBefore(rangeStart)) out.add(cursor);
   }
   return out;
 }
@@ -135,45 +163,47 @@ List<DateTime> expandRecurrence({
     return dateInRange(first, from, last) ? [first] : const [];
   }
   final out = <DateTime>[];
-  var cursor = first;
+  final lunar = rule.lunar && rule.freq == RecurFreq.yearly ? lunarOf(first) : null;
+  var k = _startIndex(first, from, _recurStepDays(rule));
   const guard = 2400;
-  var hops = 0;
-  while (cursor.isBefore(from)) {
-    cursor = _advanceRecur(cursor, rule);
-    hops++;
-    if (hops > guard || !cursor.isAfter(first) && hops > 1) return out;
-  }
-  hops = 0;
-  while (!cursor.isAfter(last)) {
+  DateTime? previous;
+  for (var hops = 0; hops <= guard; hops++, k++) {
+    final cursor = _recurAt(first, rule, k, lunar);
+    if (cursor == null || cursor.isAfter(last)) break;
+    if (previous != null && !cursor.isAfter(previous)) break;
+    previous = cursor;
     if (!cursor.isBefore(from)) out.add(cursor);
-    final next = _advanceRecur(cursor, rule);
-    if (!next.isAfter(cursor)) break;
-    cursor = next;
-    hops++;
-    if (hops > guard) break;
   }
   return out;
 }
 
-DateTime _advanceRecur(DateTime d, RecurRule rule) {
+/// The [k]-th occurrence, measured from [first] every time. Stepping from the
+/// previous hit made a 31st-of-the-month rule stick to the 28th after
+/// February, and a lunar 三十 rule drift to 廿九.
+DateTime? _recurAt(DateTime first, RecurRule rule, int k, LunarDate? lunar) {
   final n = _n(rule.interval);
   if (rule.lunar && rule.freq == RecurFreq.yearly) {
-    final lunar = lunarOf(d);
-    if (lunar == null) return addCalendarYears(d, n);
-    var cursor = d;
-    for (var i = 0; i < n; i++) {
-      final next = nextLunarDate(month: lunar.month, day: lunar.day, leap: lunar.leap, after: cursor);
-      if (next == null) return addCalendarYears(cursor, 1);
-      cursor = next;
-    }
-    return cursor;
+    if (lunar == null) return addCalendarYears(first, n * k);
+    return solarForLunarYear(lunar.year + n * k, lunar.month, lunar.day, leap: lunar.leap);
   }
   return switch (rule.freq) {
-    RecurFreq.none => d,
-    RecurFreq.daily => d.add(Duration(days: n)),
-    RecurFreq.weekly => d.add(Duration(days: 7 * n)),
-    RecurFreq.monthly => addCalendarMonths(d, n),
-    RecurFreq.yearly => addCalendarYears(d, n),
+    RecurFreq.none => k == 0 ? first : null,
+    RecurFreq.daily => DateTime(first.year, first.month, first.day + n * k),
+    RecurFreq.weekly => DateTime(first.year, first.month, first.day + 7 * n * k),
+    RecurFreq.monthly => addCalendarMonths(first, n * k),
+    RecurFreq.yearly => addCalendarYears(first, n * k),
+  };
+}
+
+double _recurStepDays(RecurRule rule) {
+  final n = _n(rule.interval);
+  if (rule.lunar && rule.freq == RecurFreq.yearly) return 385.0 * n;
+  return switch (rule.freq) {
+    RecurFreq.none => 0,
+    RecurFreq.daily => 1.0 * n,
+    RecurFreq.weekly => 7.0 * n,
+    RecurFreq.monthly => 31.0 * n,
+    RecurFreq.yearly => 366.0 * n,
   };
 }
 

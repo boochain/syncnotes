@@ -38,7 +38,7 @@ class LunarDate {
 LunarDate? lunarOf(DateTime solar) {
   final d = dateOnly(solar);
   if (d.isBefore(_base) || d.isAfter(_end)) return null;
-  var offset = d.difference(_base).inDays;
+  var offset = _dayIndex(d);
   var lunarYear = 1900;
   for (; lunarYear <= 2100; lunarYear++) {
     final size = _yearDays(lunarYear);
@@ -46,24 +46,21 @@ LunarDate? lunarOf(DateTime solar) {
     offset -= size;
   }
   if (lunarYear > 2100) return null;
+  // Walk the months in order; a leap month follows the ordinary month of the
+  // same number. The previous loop cleared its leap flag one month too early
+  // and re-entered the leap month, so every date after a 闰月 was mislabelled.
   final leap = _leapMonth(lunarYear);
-  var lunarMonth = 1;
-  var isLeap = false;
-  for (; lunarMonth <= 12; lunarMonth++) {
-    if (leap > 0 && lunarMonth == leap + 1 && !isLeap) {
-      lunarMonth--;
-      isLeap = true;
-      final size = _leapDays(lunarYear);
-      if (offset < size) break;
-      offset -= size;
-    } else {
-      final size = _monthDays(lunarYear, lunarMonth);
-      if (offset < size) break;
-      offset -= size;
+  for (var month = 1; month <= 12; month++) {
+    final size = _monthDays(lunarYear, month);
+    if (offset < size) return LunarDate(year: lunarYear, month: month, day: offset + 1, leap: false);
+    offset -= size;
+    if (leap == month) {
+      final leapSize = _leapDays(lunarYear);
+      if (offset < leapSize) return LunarDate(year: lunarYear, month: month, day: offset + 1, leap: true);
+      offset -= leapSize;
     }
-    if (isLeap && lunarMonth == leap) isLeap = false;
   }
-  return LunarDate(year: lunarYear, month: lunarMonth, day: offset + 1, leap: isLeap);
+  return null;
 }
 
 String? lunarCellLabel(DateTime solar) => lunarOf(solar)?.cellLabel;
@@ -86,20 +83,58 @@ DateTime? solarOfLunar({
   return null;
 }
 
-/// The next lunar anniversary strictly after [after].
+/// The next lunar anniversary strictly after [after]. See [solarForLunarYear]
+/// for how a leap-month or day-30 anniversary falls back in other years.
 DateTime? nextLunarDate({
   required int month,
   required int day,
   required bool leap,
   required DateTime after,
 }) {
-  final start = dateOnly(after).add(const Duration(days: 1));
-  for (var year = start.year; year <= 2100; year++) {
-    final hit = solarOfLunar(year: year, month: month, day: day, leap: leap);
-    if (hit != null && !hit.isBefore(start)) return hit;
+  final start = dateOnly(after);
+  final from = lunarOf(start)?.year ?? (start.year < 1900 ? 1900 : 2101);
+  for (var year = from - 1; year <= 2100; year++) {
+    final hit = solarForLunarYear(year, month, day, leap: leap);
+    if (hit != null && hit.isAfter(start)) return hit;
   }
   return null;
 }
+
+/// Gregorian date of lunar [month]/[day] in lunar year [lunarYear]
+/// (1900–2100), computed directly from the table.
+///
+/// Anniversaries follow the usual convention: a birthday in a leap month is
+/// kept in the ordinary month of years without that leap month, and day 30
+/// becomes the month's last day (29) when that month is short. Without this a
+/// 闰月 birthday showed up about once every 19 years and a 三十 birthday
+/// skipped every short year.
+DateTime? solarForLunarYear(int lunarYear, int month, int day, {bool leap = false}) {
+  if (lunarYear < 1900 || lunarYear > 2100 || month < 1 || month > 12 || day < 1 || day > 30) return null;
+  var offset = 0;
+  for (var y = 1900; y < lunarYear; y++) {
+    offset += _yearDays(y);
+  }
+  final leapMonth = _leapMonth(lunarYear);
+  for (var m = 1; m < month; m++) {
+    offset += _monthDays(lunarYear, m);
+    if (leapMonth == m) offset += _leapDays(lunarYear);
+  }
+  int length;
+  if (leap && leapMonth == month) {
+    offset += _monthDays(lunarYear, month);
+    length = _leapDays(lunarYear);
+  } else {
+    length = _monthDays(lunarYear, month);
+  }
+  final d = day > length ? length : day;
+  final hit = DateTime(_base.year, _base.month, _base.day + offset + d - 1);
+  return hit.isAfter(_end) ? null : hit;
+}
+
+/// Whole days from 1900-01-31, counted on UTC dates so a DST change in the
+/// device's zone cannot shorten a day and shift every lunar date by one.
+int _dayIndex(DateTime d) =>
+    DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(1900, 1, 31)).inDays;
 
 // 1900-01-31 is 农历一九〇〇年正月初一.
 final _base = DateTime(1900, 1, 31);
