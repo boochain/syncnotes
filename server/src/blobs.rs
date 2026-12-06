@@ -229,17 +229,34 @@ fn create_plain(state: &AppState, plain: &[u8]) -> Result<Value, ApiError> {
         if existing.user_id != access.user_id {
             return Err(ApiError::forbidden("无权使用这个文件"));
         }
-        if existing.complete {
-            return Err(ApiError::conflict("文件已经上传完成"));
-        }
         if existing.size != body.size as i64 {
             return Err(ApiError::conflict("续传的大小与最初声明不一致"));
         }
+        if existing.complete {
+            // A retry after the `complete` response was lost: report it done
+            // so the client can attach the blob instead of failing forever.
+            return Ok(json!({
+                "id": existing.id,
+                "chunk_size": existing.chunk_size,
+                "size": existing.size,
+                "complete": true,
+                "sha256": existing.sha256,
+                "chunks": [],
+            }));
+        }
+        let received: Vec<u32> = state
+            .db()
+            .blob_chunks(&existing.id)?
+            .into_iter()
+            .filter(|c| expected_chunk_len(body.size, existing.chunk_size as u64, c.index) == Some(c.size as u64))
+            .map(|c| c.index)
+            .collect();
         return Ok(json!({
             "id": existing.id,
             "chunk_size": existing.chunk_size,
             "size": existing.size,
             "complete": false,
+            "chunks": received,
         }));
     }
     let now = now_ms();
@@ -263,6 +280,7 @@ fn create_plain(state: &AppState, plain: &[u8]) -> Result<Value, ApiError> {
         "chunk_size": CHUNK_SIZE,
         "size": body.size,
         "complete": false,
+        "chunks": [],
     }))
 }
 

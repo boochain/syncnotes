@@ -71,27 +71,19 @@ class DiskBlobStore implements BlobStore {
 
   @override
   Future<void> writeAt(String id, int offset, List<int> bytes) async {
+    if (offset < 0) throw ArgumentError.value(offset, 'offset');
     await root.create(recursive: true);
     final file = _file(id);
-    final length = await file.exists() ? await file.length() : 0;
-    if (offset == length) {
-      final raf = await file.open(mode: FileMode.append);
-      try {
-        await raf.writeFrom(bytes);
-      } finally {
-        await raf.close();
-      }
-      return;
+    // Seek and write in place. Reading the whole file back to patch one
+    // range made every resumed chunk of a large download cost O(file size).
+    final raf = await file.open(mode: FileMode.append);
+    try {
+      await raf.setPosition(offset);
+      await raf.writeFrom(bytes);
+      await raf.flush();
+    } finally {
+      await raf.close();
     }
-    final existing = length == 0 ? const <int>[] : await file.readAsBytes();
-    final next = List<int>.filled(offset + bytes.length > existing.length ? offset + bytes.length : existing.length, 0);
-    for (var i = 0; i < existing.length && i < next.length; i++) {
-      next[i] = existing[i];
-    }
-    for (var i = 0; i < bytes.length; i++) {
-      next[offset + i] = bytes[i];
-    }
-    await file.writeAsBytes(next, flush: true);
   }
 
   @override

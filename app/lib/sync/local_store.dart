@@ -14,6 +14,7 @@ class LocalStore {
   String get _itemsKey => 'syncnotes9.$namespace.items';
   String get _outboxKey => 'syncnotes9.$namespace.outbox';
   String get _cursorKey => 'syncnotes9.$namespace.cursor';
+  String get _uploadsKey => 'syncnotes9.$namespace.uploads';
 
   Map<String, Item> loadItems() {
     final raw = prefs.getString(_itemsKey);
@@ -49,6 +50,30 @@ class LocalStore {
 
   String? loadCursor() => prefs.getString(_cursorKey);
 
+  /// Uploads that were staged but not yet attached to their item. Kept so a
+  /// restart resumes them instead of leaving a file entry without bytes.
+  List<Map<String, dynamic>> loadUploads() {
+    final raw = prefs.getString(_uploadsKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return [
+        for (final e in list)
+          if (e is Map) Map<String, dynamic>.from(e),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveUploads(List<Map<String, dynamic>> uploads) async {
+    if (uploads.isEmpty) {
+      await prefs.remove(_uploadsKey);
+    } else {
+      await prefs.setString(_uploadsKey, jsonEncode(uploads));
+    }
+  }
+
   Future<void> save({
     required Map<String, Item> items,
     required List<Change> outbox,
@@ -71,6 +96,7 @@ class LocalStore {
     await prefs.remove(_itemsKey);
     await prefs.remove(_outboxKey);
     await prefs.remove(_cursorKey);
+    await prefs.remove(_uploadsKey);
   }
 
   static String namespaceFor({required String serverUrl, required String userId}) =>

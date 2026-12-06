@@ -125,6 +125,7 @@ class SyncController extends ChangeNotifier {
     }
     session = loaded;
     _bindLocal();
+    await _resumeUploads();
     notifyListeners();
     try {
       pinChallenge = null;
@@ -134,6 +135,7 @@ class SyncController extends ChangeNotifier {
       }
       await syncNow();
       _listenWs();
+      _kickTransfers();
     } on PinMismatch catch (e) {
       pinChallenge = e;
       lastError = e.toString();
@@ -490,9 +492,56 @@ class SyncController extends ChangeNotifier {
       mime: mime,
       total: staged,
     ));
+    await _saveUploads();
     notifyListeners();
     _kickTransfers();
     return item;
+  }
+
+  /// Persist uploads that have not been attached yet, so a restart resumes
+  /// them. Without this, quitting mid-upload left a file entry whose bytes
+  /// never reached the server.
+  Future<void> _saveUploads() async {
+    if (session == null || local == null) return;
+    await local!.saveUploads([
+      for (final job in transfers.jobs)
+        if (job.direction == TransferDirection.upload && job.phase != TransferPhase.done)
+          {
+            'id': job.id,
+            'blob_id': job.blobId,
+            'item_id': ?job.itemId,
+            'name': job.name,
+            'mime': ?job.mime,
+            'total': job.total,
+          },
+    ]);
+  }
+
+  /// Re-queue uploads saved by [_saveUploads] whose staged bytes still exist.
+  Future<void> _resumeUploads() async {
+    final saved = local?.loadUploads() ?? const [];
+    if (saved.isEmpty) return;
+    final store = await _fileStore();
+    for (final row in saved) {
+      final blobId = row['blob_id'];
+      final total = row['total'];
+      final itemId = row['item_id'];
+      if (blobId is! String || total is! int || transfers.tracks(blobId)) continue;
+      final item = itemId is String ? items[itemId] : null;
+      if (item != null && item.payload['blob_id'] == blobId) continue;
+      if (!store.hasComplete(blobId, total)) continue;
+      transfers.add(TransferJob(
+        id: row['id'] is String ? row['id'] as String : _uuid.v4(),
+        direction: TransferDirection.upload,
+        name: row['name'] is String ? row['name'] as String : blobId,
+        blobId: blobId,
+        itemId: itemId is String ? itemId : null,
+        mime: row['mime'] is String ? row['mime'] as String : null,
+        total: total,
+      ));
+    }
+    await _saveUploads();
+    notifyListeners();
   }
 
   Future<String?> openSavedFile(Item item) async {
@@ -515,6 +564,7 @@ class SyncController extends ChangeNotifier {
 
   void retryTransfer(String id) {
     if (transfers.retry(id)) {
+      unawaited(_saveUploads());
       notifyListeners();
       _kickTransfers();
     }
@@ -585,34 +635,52 @@ class SyncController extends ChangeNotifier {
     } catch (e) {
       transfers.fail(job, e.toString());
     }
+    if (job.direction == TransferDirection.upload && transfers.jobs.contains(job)) {
+      await _saveUploads();
+    }
     _paintTransfers(force: true);
   }
 
   Future<void> _upload(TransferJob job, BlobStore store) async {
     final api = BlobApi(transport!);
-    await _blobAuthed((access) => api.create(
+    final created = await _blobAuthed((access) => api.create(
           access: access,
           id: job.blobId,
           size: job.total,
           filename: job.name,
           contentType: job.mime,
         ));
-    var offset = job.done;
+    // The server lists chunks it already holds, and reports `complete` when
+    // only the reply to a previous `complete` was lost.
+    final finished = created['complete'] == true;
+    final have = <int>{
+      if (created['chunks'] is List)
+        for (final c in created['chunks'] as List)
+          if (c is int) c,
+    };
+    var offset = finished ? job.total : 0;
     while (offset < job.total) {
       final end = offset + blobChunkSize < job.total ? offset + blobChunkSize : job.total;
-      final chunk = await store.readRange(job.blobId, offset, end);
       final index = offset ~/ blobChunkSize;
-      await _blobAuthed((access) => api.putChunk(
-            access: access,
-            id: job.blobId,
-            index: index,
-            bytes: chunk,
-          ));
+      if (!have.contains(index)) {
+        final chunk = await store.readRange(job.blobId, offset, end);
+        if (chunk.length != end - offset) {
+          throw StateError('本地暂存的文件不完整，请重新添加');
+        }
+        await _blobAuthed((access) => api.putChunk(
+              access: access,
+              id: job.blobId,
+              index: index,
+              bytes: chunk,
+            ));
+      }
       offset = end;
       job.note(offset, DateTime.now());
       _paintTransfers();
     }
-    await _blobAuthed((access) => api.complete(access: access, id: job.blobId));
+    if (!finished) {
+      await _blobAuthed((access) => api.complete(access: access, id: job.blobId));
+    }
     final itemId = job.itemId;
     if (itemId != null && items.containsKey(itemId)) {
       await enqueueUpdate(itemId, payload: {
@@ -625,14 +693,20 @@ class SyncController extends ChangeNotifier {
   Future<void> _download(TransferJob job, BlobStore store) async {
     final api = BlobApi(transport!);
     if (job.total > 0 && store.hasComplete(job.blobId, job.total)) return;
-    var offset = job.done;
+    // Resume from what is already on disk (a previous run or a retry).
+    var offset = await store.lengthOf(job.blobId);
+    if (job.total <= 0 || offset > job.total) {
+      // Size unknown or the local copy is longer than the blob: start over.
+      if (offset > 0) await store.delete(job.blobId);
+      offset = 0;
+    }
     while (true) {
       final end = offset + blobChunkSize - 1;
       final part = await _blobAuthed((access) => api.download(
             access: access,
             id: job.blobId,
-            start: job.total == 0 ? null : offset,
-            endInclusive: job.total == 0 ? null : end,
+            start: offset,
+            endInclusive: end,
           ));
       if (part.total == 0) {
         await store.writeAt(job.blobId, 0, const []);
@@ -640,7 +714,9 @@ class SyncController extends ChangeNotifier {
         break;
       }
       job.total = part.total;
-      if (part.bytes.isEmpty) break;
+      if (part.start != offset || part.bytes.length != part.end - part.start + 1) {
+        throw StateError('下载范围与请求不一致');
+      }
       await store.writeAt(job.blobId, part.start, part.bytes);
       offset = part.start + part.bytes.length;
       job.note(offset, DateTime.now());
@@ -1035,6 +1111,7 @@ class SyncController extends ChangeNotifier {
     );
     pendingRecoveryCode = tokens.recoveryCode;
     _bindLocal();
+    await _resumeUploads();
     await store.save(session!);
     status = SyncStatus.online;
     ready = true;
@@ -1098,6 +1175,10 @@ class SyncController extends ChangeNotifier {
     if (clearLocal) await local?.clear();
     await store.clear();
     session = null;
+    local = null;
+    // Jobs belong to the account that queued them. Pending uploads stay in
+    // that account's local store and resume on its next sign-in.
+    transfers.jobs.clear();
     items.clear();
     outbox.clear();
     status = SyncStatus.signedOut;

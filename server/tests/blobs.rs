@@ -271,6 +271,21 @@ async fn upload_is_resumable_and_download_honors_range() {
     .await;
     assert_eq!(status, axum::http::StatusCode::OK);
 
+    // Re-creating after a dropped connection reports which chunks already landed.
+    let (status, _, body) = blob_req(
+        &app,
+        &session,
+        "POST",
+        "/v1/blobs",
+        create.to_string().as_bytes(),
+        &[],
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    let resumed = open_json(&session, "POST", "/v1/blobs", &body);
+    assert_eq!(resumed["chunks"], json!([0]));
+    assert_eq!(resumed["complete"], false);
+
     let complete_path = "/v1/blobs/blob-hello/complete";
     let (status, _, body) = blob_req(
         &app,
@@ -286,6 +301,21 @@ async fn upload_is_resumable_and_download_honors_range() {
     assert_eq!(done["complete"], true);
     assert_eq!(done["size"], 11);
     assert!(done["sha256"].as_str().unwrap().len() == 64);
+
+    // A retry after the `complete` reply was lost must not fail forever.
+    let (status, _, body) = blob_req(
+        &app,
+        &session,
+        "POST",
+        "/v1/blobs",
+        create.to_string().as_bytes(),
+        &[],
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let again = open_json(&session, "POST", "/v1/blobs", &body);
+    assert_eq!(again["complete"], true);
+    assert_eq!(again["sha256"], done["sha256"]);
 
     let get_path = "/v1/blobs/blob-hello";
     let (status, headers, body) = blob_req(
