@@ -180,7 +180,11 @@ async fn recv_fanout(
     match rx.as_mut() {
         Some(rx) => match rx.recv().await {
             Ok(m) => Some(m),
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+            // Fan-out overflowed (a large batch elsewhere). Some items were
+            // skipped, so ask the client to pull from its own cursor.
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                Some(ServerMessage::Resync { cursor: None })
+            }
             Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                 std::future::pending::<()>().await;
                 None

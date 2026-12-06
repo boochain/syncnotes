@@ -46,6 +46,7 @@ class SyncController extends ChangeNotifier {
     this.pollInterval = const Duration(seconds: 20),
     BackupIo? backupIo,
     BlobStore? files,
+    this.liveUpdates = true,
   }) : _http = httpClient ?? http.Client(),
        _ownsHttp = httpClient == null,
        store = SessionStore(prefs),
@@ -64,6 +65,10 @@ class SyncController extends ChangeNotifier {
 
   /// Background HTTP poll. Set to [Duration.zero] in tests so pumpAndSettle can finish.
   final Duration pollInterval;
+
+  /// Open the `/v1/sync` WebSocket. Tests turn it off to observe pull-only
+  /// behavior deterministically.
+  final bool liveUpdates;
   final _uuid = const Uuid();
   final TransferQueue transfers = TransferQueue();
   BlobStore? _files;
@@ -1218,8 +1223,11 @@ class SyncController extends ChangeNotifier {
       switch (msg['type']) {
         case 'apply':
           if (msg['item'] is Map) {
+            // A push reply must not move the cursor: another device may hold
+            // a lower revision this client has not pulled yet.
             _upsert(
               Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)),
+              advanceCursor: false,
             );
           }
         case 'conflict':
@@ -1265,7 +1273,9 @@ class SyncController extends ChangeNotifier {
       ..addAll(order.map((id) => latest[id]!));
   }
 
-  void _upsert(Item item) {
+  /// [advanceCursor] is false for live WebSocket fan-out: those frames can be
+  /// dropped under load, so only a pull may move the cursor past a revision.
+  void _upsert(Item item, {bool advanceCursor = true}) {
     final pending = [
       for (final c in outbox)
         if (c.id == item.id) c,
@@ -1309,7 +1319,7 @@ class SyncController extends ChangeNotifier {
     }
 
     final cur = session?.cursor;
-    if (session != null && (cur == null || _rev(cur) < item.revision)) {
+    if (advanceCursor && session != null && (cur == null || _rev(cur) < item.revision)) {
       session!.cursor = 'r:${item.revision}';
     }
     _considerDownload(item);
@@ -1317,7 +1327,8 @@ class SyncController extends ChangeNotifier {
 
   /// Test hook: deliver a server snapshot the way pull / the websocket would.
   @visibleForTesting
-  void debugApplyServerItem(Item item) => _upsert(item);
+  void debugApplyServerItem(Item item, {bool live = false}) =>
+      _upsert(item, advanceCursor: !live);
 
   /// Test hook: pretend [ids] are inside the push currently on the wire.
   @visibleForTesting
@@ -1350,7 +1361,7 @@ class SyncController extends ChangeNotifier {
   Future<void> _openWs() async {
     final s = session;
     final t = transport;
-    if (s == null || t == null || t.sessionId == null || _closed) return;
+    if (s == null || t == null || t.sessionId == null || _closed || !liveUpdates) return;
     try {
       await _ensureAccess();
       final hello = jsonEncode({
@@ -1427,6 +1438,7 @@ class SyncController extends ChangeNotifier {
           if (msg['item'] is Map) {
             _upsert(
               Item.fromJson(Map<String, dynamic>.from(msg['item'] as Map)),
+              advanceCursor: false,
             );
             await _persist();
             notifyListeners();
@@ -1450,7 +1462,13 @@ class SyncController extends ChangeNotifier {
             await _persist();
           }
         case 'resync':
-          unawaited(clearCacheAndResync(keepOutbox: true));
+          // `r:0` means the server replaced this account (restore / import).
+          // No cursor means live frames were dropped: a normal pull catches up.
+          if (msg['cursor'] == null) {
+            unawaited(syncNow());
+          } else {
+            unawaited(clearCacheAndResync(keepOutbox: true));
+          }
       }
     } catch (_) {
       // Ignore a single bad frame; the next poll will catch up.
