@@ -1,3 +1,4 @@
+import '../calendar/dates.dart';
 import 'model.dart';
 import 'progress.dart';
 
@@ -37,14 +38,14 @@ class OverviewCounts {
 DateTime weekStartMonday(DateTime now) {
   final day = DateTime(now.year, now.month, now.day);
   final fromMonday = (day.weekday + 6) % 7; // Mon=0
-  return day.subtract(Duration(days: fromMonday));
+  return addDays(day, -fromMonday);
 }
 
 bool inCurrentWeek(int? millis, DateTime now) {
   if (millis == null) return false;
   final t = DateTime.fromMillisecondsSinceEpoch(millis);
   final start = weekStartMonday(now);
-  final end = start.add(const Duration(days: 7));
+  final end = addDays(start, 7);
   return !t.isBefore(start) && t.isBefore(end);
 }
 
@@ -99,7 +100,7 @@ bool _inUpcoming(TaskRecord task, DateTime now) {
   if (isDueOnDay(task, now) || isOverdue(task, now)) return false;
   final dueDay = localDay(DateTime.fromMillisecondsSinceEpoch(task.dueAt!));
   final today = localDay(now);
-  final last = today.add(const Duration(days: 7));
+  final last = addDays(today, 7);
   return dueDay.isAfter(today) && !dueDay.isAfter(last);
 }
 

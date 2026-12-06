@@ -6,6 +6,12 @@ library;
 
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// [d] moved by [days] calendar days, keeping the wall-clock time.
+/// `d.add(Duration(days: n))` adds 24-hour blocks, so across a DST change it
+/// lands on 23:00 the day before (a month grid then repeats a date) or 01:00.
+DateTime addDays(DateTime d, int days) =>
+    DateTime(d.year, d.month, d.day + days, d.hour, d.minute, d.second, d.millisecond, d.microsecond);
+
 DateTime today([DateTime Function()? now]) => dateOnly((now ?? DateTime.now)());
 
 String formatIsoDate(DateTime d) {
@@ -49,10 +55,10 @@ String formatHm(int hour, int minute) {
 /// Monday of the week that contains [d].
 DateTime startOfWeek(DateTime d) {
   final day = dateOnly(d);
-  return day.subtract(Duration(days: (day.weekday + 6) % 7));
+  return addDays(day, -((day.weekday + 6) % 7));
 }
 
-DateTime endOfWeek(DateTime d) => startOfWeek(d).add(const Duration(days: 6));
+DateTime endOfWeek(DateTime d) => addDays(startOfWeek(d), 6);
 
 DateTime startOfMonth(DateTime d) => DateTime(d.year, d.month, 1);
 
@@ -61,7 +67,7 @@ DateTime endOfMonth(DateTime d) => DateTime(d.year, d.month + 1, 0);
 /// Six Monday-aligned weeks that fill a month grid (42 days).
 List<DateTime> monthGrid(DateTime month) {
   final start = startOfWeek(startOfMonth(month));
-  return List.generate(42, (i) => start.add(Duration(days: i)));
+  return List.generate(42, (i) => addDays(start, i));
 }
 
 int daysInMonth(int year, int month) => DateTime(year, month + 1, 0).day;

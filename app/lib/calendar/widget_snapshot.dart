@@ -1,5 +1,6 @@
 import '../sync/models.dart';
 import '../tasks/model.dart';
+import 'dates.dart';
 import 'model.dart';
 
 /// Text a home-screen or desktop widget can show. No system calendar access.
@@ -26,7 +27,7 @@ WidgetSnapshot buildWidgetSnapshot({
       final due = task.dueAt;
       if (due == null) continue;
       final dueDay = DateTime.fromMillisecondsSinceEpoch(due);
-      if (DateTime(dueDay.year, dueDay.month, dueDay.day).isAfter(day.add(const Duration(days: 1)))) continue;
+      if (DateTime(dueDay.year, dueDay.month, dueDay.day).isAfter(addDays(day, 1))) continue;
       lines.add(dueDay.isBefore(day) ? '逾期 ${task.title}' : '任务 ${task.title}');
     } else if (item.type == 'calendar') {
       final entry = CalendarEntry.fromItem(item);

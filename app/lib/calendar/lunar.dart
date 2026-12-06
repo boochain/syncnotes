@@ -75,7 +75,7 @@ DateTime? solarOfLunar({
   if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 30) return null;
   final start = DateTime(year, 1, 1);
   final end = DateTime(year, 12, 31);
-  for (var cursor = start; !cursor.isAfter(end); cursor = cursor.add(const Duration(days: 1))) {
+  for (var cursor = start; !cursor.isAfter(end); cursor = addDays(cursor, 1)) {
     final lunar = lunarOf(cursor);
     if (lunar == null) continue;
     if (lunar.month == month && lunar.day == day && lunar.leap == leap) return cursor;

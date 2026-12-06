@@ -138,4 +138,15 @@ void main() {
     expect(label(DateTime(2020, 6, 21)), '五月初一'); // after 闰四月
     expect(label(DateTime(2026, 2, 17)), '正月初一');
   });
+
+  test('month grids stay on midnight across a DST change (run with TZ=America/New_York)', () {
+    for (final month in [DateTime(2026, 3), DateTime(2026, 11), DateTime(2026, 10)]) {
+      final grid = monthGrid(month);
+      for (var i = 1; i < grid.length; i++) {
+        expect(grid[i].hour, 0, reason: '${grid[i]}');
+        expect(grid[i], DateTime(grid[0].year, grid[0].month, grid[0].day + i));
+      }
+    }
+    expect(addDays(DateTime(2026, 11, 1, 9, 30), 1), DateTime(2026, 11, 2, 9, 30));
+  });
 }

@@ -36,12 +36,12 @@ ParsedEvent? parseNaturalEvent(String input, {DateTime? today}) {
   final relative = RegExp(r'^(今天|明天|后天|大后天)');
   final relativeHit = relative.firstMatch(rest);
   if (relativeHit != null) {
-    date = now.add(Duration(days: switch (relativeHit.group(1)) {
+    date = addDays(now, switch (relativeHit.group(1)) {
       '明天' => 1,
       '后天' => 2,
       '大后天' => 3,
       _ => 0,
-    }));
+    });
     rest = rest.substring(relativeHit.end);
   }
 
@@ -50,9 +50,9 @@ ParsedEvent? parseNaturalEvent(String input, {DateTime? today}) {
   if (weekHit != null) {
     final prefix = weekHit.group(1) ?? '';
     final weekday = _weekdays[weekHit.group(3)]!;
-    final monday = now.subtract(Duration(days: now.weekday - 1));
-    final base = prefix.startsWith('下') ? monday.add(const Duration(days: 7)) : monday;
-    date = base.add(Duration(days: weekday - 1));
+    final monday = addDays(now, -(now.weekday - 1));
+    final base = prefix.startsWith('下') ? addDays(monday, 7) : monday;
+    date = addDays(base, weekday - 1);
     rest = rest.substring(weekHit.end);
   }
 

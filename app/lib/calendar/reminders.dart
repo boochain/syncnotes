@@ -40,7 +40,7 @@ List<LocalReminder> planReminders({
   int horizon = 90,
 }) {
   final today = dateOnly(now);
-  final end = today.add(Duration(days: horizon));
+  final end = addDays(today, horizon);
   final out = <LocalReminder>[];
   for (final item in items) {
     if (item.lifecycle != Lifecycle.active) continue;
@@ -120,7 +120,7 @@ LocalReminder? _build(
   String? bodyOverride,
   String? idSuffix,
 }) {
-  final fireDay = dateOnly(date).subtract(Duration(days: daysBefore));
+  final fireDay = addDays(dateOnly(date), -daysBefore);
   var hour = 9;
   var minute = 0;
   if (!entry.allDay && daysBefore == 0 && entry.startTime != null) {

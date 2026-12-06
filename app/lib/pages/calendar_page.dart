@@ -450,7 +450,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   }
 
   void _moveSelected(int days) {
-    final next = dateOnly(_selected.add(Duration(days: days)));
+    final next = dateOnly(addDays(_selected, days));
     setState(() {
       _selected = next;
       if (_view == CalendarViewKind.month && next.month != _focus.month) _focus = next;
@@ -463,8 +463,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     setState(() {
       _focus = switch (_view) {
         CalendarViewKind.year => DateTime(_focus.year - 1, _focus.month, 1),
-        CalendarViewKind.week => _focus.subtract(const Duration(days: 7)),
-        CalendarViewKind.agenda => _focus.subtract(const Duration(days: 30)),
+        CalendarViewKind.week => addDays(_focus, -7),
+        CalendarViewKind.agenda => addDays(_focus, -30),
         _ => addCalendarMonths(_focus, -1),
       };
       if (_view == CalendarViewKind.week) _selected = startOfWeek(_focus);
@@ -475,8 +475,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     setState(() {
       _focus = switch (_view) {
         CalendarViewKind.year => DateTime(_focus.year + 1, _focus.month, 1),
-        CalendarViewKind.week => _focus.add(const Duration(days: 7)),
-        CalendarViewKind.agenda => _focus.add(const Duration(days: 30)),
+        CalendarViewKind.week => addDays(_focus, 7),
+        CalendarViewKind.agenda => addDays(_focus, 30),
         _ => addCalendarMonths(_focus, 1),
       };
       if (_view == CalendarViewKind.week) _selected = startOfWeek(_focus);
@@ -1018,7 +1018,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   Widget _week(AppColors colors, Iterable<Item> items) {
     final start = startOfWeek(_focus);
-    final days = List.generate(7, (i) => start.add(Duration(days: i)));
+    final days = List.generate(7, (i) => addDays(start, i));
     final occ = occurrencesInRange(items: items, start: days.first, end: days.last, today: DateTime.now());
     return Column(
       key: const Key('calendarWeekView'),
@@ -1156,7 +1156,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   Widget _agenda(AppColors colors, Iterable<Item> items, {required DateTime start, required int days}) {
     final from = dateOnly(start);
-    final to = from.add(Duration(days: days - 1));
+    final to = addDays(from, days - 1);
     final occ = occurrencesInRange(items: items, start: from, end: to, today: DateTime.now());
     final groups = <String, List<CalendarOccurrence>>{};
     for (final o in occ) {

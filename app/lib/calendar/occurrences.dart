@@ -98,7 +98,7 @@ List<CalendarOccurrence> _fromEntry(CalendarEntry entry, DateTime from, DateTime
   final span = _spanDays(entry);
   final out = <CalendarOccurrence>[];
   for (final date in dates) {
-    final end = span <= 0 ? date : date.add(Duration(days: span));
+    final end = span <= 0 ? date : addDays(date, span);
     // Multi-day timed or all-day events: also paint days after the start if they overlap the range.
     var cursor = date;
     final last = end;
@@ -106,7 +106,7 @@ List<CalendarOccurrence> _fromEntry(CalendarEntry entry, DateTime from, DateTime
       if (!cursor.isBefore(from)) {
         out.add(_occurrence(entry, cursor, end));
       }
-      cursor = cursor.add(const Duration(days: 1));
+      cursor = addDays(cursor, 1);
     }
   }
   return out;
