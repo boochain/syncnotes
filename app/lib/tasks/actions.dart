@@ -3,6 +3,7 @@ import '../sync/controller.dart';
 import '../sync/models.dart';
 import 'lists.dart';
 import 'model.dart';
+import 'plan.dart';
 import 'progress.dart';
 
 Map<String, TaskRecord> taskIndex(Map<String, Item> items) => {
@@ -44,6 +45,14 @@ Future<void> applyTaskStatus(
   final byId = taskIndex(sync.items);
   final task = byId[id];
   if (task == null) return;
+  if (status == TaskStatus.done && rollRecurringTask(task, clock)) {
+    // A repeating task moves to its next date and stays open; its linked
+    // to-do blocks stay unchecked for the next round.
+    await saveTask(sync, task, flush: false);
+    await syncLinkedTodoBlocks(sync, id, checked: false, flush: false);
+    await sync.syncNow();
+    return;
+  }
   task.status = status;
   if (status == TaskStatus.done) {
     task.completedAt ??= clock.millisecondsSinceEpoch;

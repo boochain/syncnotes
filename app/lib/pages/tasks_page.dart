@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -272,7 +273,7 @@ class TasksPageState extends State<TasksPage> {
         if (_board == 'burndown')
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.s),
-            child: _burndown(colors, byId),
+            child: _burndown(colors, sync, byId),
           ),
         if (_list == SmartList.overview && sync != null) ...[
           Padding(
@@ -430,6 +431,8 @@ class TasksPageState extends State<TasksPage> {
     return '${t.month}/${t.day}';
   }
 
+  static const _ganttRows = 12;
+
   Widget _gantt(AppColors colors, List<TaskRecord> rows) {
     final bars = ganttBars(rows);
     if (bars.isEmpty) {
@@ -437,51 +440,174 @@ class TasksPageState extends State<TasksPage> {
     }
     final start = ganttWindowStart(bars);
     final end = ganttWindowEnd(bars);
+    final shown = bars.take(_ganttRows).toList();
+    final label = AppText.caption.style.copyWith(color: colors.text3);
     return Column(
       key: const Key('taskGantt'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final bar in bars.take(8))
+        Row(
+          children: [
+            const SizedBox(width: 96),
+            Expanded(
+              child: Row(
+                children: [
+                  Text(_shortDate(start.millisecondsSinceEpoch), key: const Key('taskGanttFrom'), style: label),
+                  const Spacer(),
+                  Text(_shortDate(end.millisecondsSinceEpoch), key: const Key('taskGanttTo'), style: label),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Space.xs),
+        for (final bar in shown)
           Padding(
             padding: const EdgeInsets.only(bottom: Space.xs),
             child: Row(
               children: [
-                SizedBox(width: 96, child: Text(bar.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.style.copyWith(color: colors.text))),
+                SizedBox(width: 96, child: Text(bar.title.isEmpty ? '（无标题）' : bar.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.style.copyWith(color: colors.text))),
                 Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final left = bar.spanStart(start, end) * constraints.maxWidth;
-                      final right = bar.spanEnd(start, end) * constraints.maxWidth;
-                      final width = (right - left).clamp(4.0, constraints.maxWidth);
-                      return Stack(
-                        children: [
-                          Container(height: 8, color: colors.fill),
-                          Positioned(
-                            left: left,
-                            width: width,
-                            child: Container(height: 8, color: bar.done ? colors.text3 : colors.accent),
+                  child: Semantics(
+                    label: '${bar.title} ${_shortDate(bar.start.millisecondsSinceEpoch)} 至 ${_shortDate(bar.end.millisecondsSinceEpoch)}${bar.done ? '，已完成' : ''}',
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final left = bar.spanStart(start, end) * constraints.maxWidth;
+                        final right = bar.spanEndInclusive(start, end) * constraints.maxWidth;
+                        final width = (right - left).clamp(4.0, constraints.maxWidth - left);
+                        return SizedBox(
+                          height: 8,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(4)),
+                                ),
+                              ),
+                              Positioned(
+                                left: left,
+                                width: width,
+                                top: 0,
+                                bottom: 0,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: bar.done ? colors.text3 : colors.accent,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],
             ),
           ),
+        if (bars.length > shown.length)
+          Text('还有 ${bars.length - shown.length} 项未画出，可用左侧清单缩小范围。', key: const Key('taskGanttMore'), style: label),
       ],
     );
   }
 
-  Widget _burndown(AppColors colors, Map<String, TaskRecord> byId) {
+  /// One point per day in this device's prefs. The chart is honest about
+  /// that: it starts on the first day this device opened the board.
+  List<BurndownPoint> _burndownHistory(SyncController? sync, int open, int minutes) {
+    final userId = sync?.session?.userId;
+    final today = DateTime.now();
+    if (sync == null || userId == null) {
+      return recordBurndown(const [], day: today, openCount: open, remainingMinutes: minutes);
+    }
+    final key = 'syncnotes9.burndown.$userId';
+    List<BurndownPoint> stored = const [];
+    final raw = sync.prefs.getString(key);
+    if (raw != null) {
+      try {
+        stored = decodeBurndown(jsonDecode(raw));
+      } catch (_) {}
+    }
+    final next = recordBurndown(stored, day: today, openCount: open, remainingMinutes: minutes);
+    final last = stored.isEmpty ? null : stored.last;
+    if (last == null ||
+        last.openCount != open ||
+        last.remainingMinutes != minutes ||
+        !DateUtils.isSameDay(last.day, today)) {
+      unawaited(sync.prefs.setString(key, jsonEncode(encodeBurndown(next))));
+    }
+    return next;
+  }
+
+  Widget _burndown(AppColors colors, SyncController? sync, Map<String, TaskRecord> byId) {
     final open = byId.values.where((task) => task.isOpen).length;
     final minutes = byId.values.where((task) => task.isOpen).fold<int>(0, (sum, task) => sum + workMinutes(task));
-    final history = recordBurndown(const [], day: DateTime.now(), openCount: open, remainingMinutes: minutes);
+    final history = _burndownHistory(sync, open, minutes);
+    final recent = history.length > 30 ? history.sublist(history.length - 30) : history;
     final point = history.last;
-    return Text(
-      '未完成 ${point.openCount} 项，已记工时还剩 ${point.remainingMinutes} 分钟。历史点按天保留在本机。',
+    return Column(
       key: const Key('taskBurndown'),
-      style: AppText.caption.style.copyWith(color: colors.text2),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '未完成 ${point.openCount} 项 · 未完成任务已记工时 ${point.remainingMinutes ~/ 60} 小时 ${point.remainingMinutes % 60} 分',
+          style: AppText.caption.style.copyWith(color: colors.text2),
+        ),
+        const SizedBox(height: Space.s),
+        if (recent.length < 2)
+          Text('燃尽曲线按天记录在这台设备上，明天起就能看到变化。', key: const Key('taskBurndownEmpty'), style: AppText.caption.style.copyWith(color: colors.text3))
+        else
+          Semantics(
+            label: '最近 ${recent.length} 天未完成任务数，从 ${recent.first.openCount} 到 ${recent.last.openCount}',
+            child: SizedBox(
+              key: const Key('taskBurndownChart'),
+              height: 72,
+              child: CustomPaint(
+                painter: _BurndownPainter(points: recent, line: colors.accent, grid: colors.fill),
+              ),
+            ),
+          ),
+      ],
     );
   }
+}
+
+class _BurndownPainter extends CustomPainter {
+  _BurndownPainter({required this.points, required this.line, required this.grid});
+
+  final List<BurndownPoint> points;
+  final Color line;
+  final Color grid;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final top = points.map((p) => p.openCount).fold<int>(1, (a, b) => a > b ? a : b);
+    final first = DateUtils.dateOnly(points.first.day);
+    final span = DateUtils.dateOnly(points.last.day).difference(first).inHours / 24;
+    final days = span <= 0 ? 1.0 : span;
+    canvas.drawLine(Offset(0, size.height - 0.5), Offset(size.width, size.height - 0.5), Paint()..color = grid);
+    final path = Path();
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      final x = (DateUtils.dateOnly(p.day).difference(first).inHours / 24) / days * size.width;
+      final y = size.height - (p.openCount / top) * (size.height - 4) - 2;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = line
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BurndownPainter old) => old.points != points || old.line != line || old.grid != grid;
 }

@@ -104,7 +104,7 @@ void main() {
     );
     final bars = ganttBars([again]);
     expect(bars.single.title, '写文档');
-    expect(bars.single.spanEnd(bars.single.start, bars.single.end), 1);
+    expect(bars.single.spanEndInclusive(bars.single.start, bars.single.end), 1);
     final history = recordBurndown(const [], day: DateTime(2026, 12, 5), openCount: 3, remainingMinutes: 90);
     final next = recordBurndown(history, day: DateTime(2026, 12, 6), openCount: 1, remainingMinutes: 30);
     expect(next, hasLength(2));

@@ -1,4 +1,6 @@
+import '../calendar/dates.dart';
 import '../calendar/model.dart';
+import '../calendar/recurrence.dart';
 import 'model.dart';
 
 class TaskAssignee {
@@ -79,13 +81,22 @@ class GanttBar {
   /// 0–1 position inside [windowStart, windowEnd].
   double spanStart(DateTime windowStart, DateTime windowEnd) => _pos(start, windowStart, windowEnd);
   double spanEnd(DateTime windowStart, DateTime windowEnd) => _pos(end, windowStart, windowEnd);
+
+  /// Right edge: the end day is inclusive, so a one-day task has width.
+  double spanEndInclusive(DateTime windowStart, DateTime windowEnd) =>
+      _pos(addDays(end, 1), windowStart, windowEnd, inclusiveEnd: true);
 }
 
-double _pos(DateTime day, DateTime start, DateTime end) {
-  final total = end.difference(start).inDays;
+/// Position on a window whose last day is inclusive. Day counts use UTC dates
+/// so a DST change does not shorten a day.
+double _pos(DateTime day, DateTime start, DateTime end, {bool inclusiveEnd = true}) {
+  final total = _days(start, end) + (inclusiveEnd ? 1 : 0);
   if (total <= 0) return 0;
-  return (day.difference(start).inDays / total).clamp(0.0, 1.0);
+  return (_days(start, day) / total).clamp(0.0, 1.0);
 }
+
+int _days(DateTime a, DateTime b) =>
+    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 List<TaskAssignee> taskAssignees(TaskRecord task) => _list(task, 'assignees', TaskAssignee.fromJson);
 List<TaskComment> taskComments(TaskRecord task) => _list(task, 'comments', TaskComment.fromJson);
@@ -159,7 +170,6 @@ List<GanttBar> ganttBars(Iterable<TaskRecord> tasks) {
     ));
   }
   bars.sort((a, b) => a.start.compareTo(b.start));
-  if (bars.isEmpty) return bars;
   return bars;
 }
 
@@ -195,3 +205,62 @@ List<T> _list<T>(TaskRecord task, String key, T? Function(Object? raw) parse) {
   if (raw is! List) return const [];
   return [for (final item in raw) if (parse(item) != null) parse(item) as T];
 }
+
+/// Completing a repeating task moves it to its next occurrence instead of
+/// closing it. Start and due shift by the same number of days, so the span
+/// and the time of day are kept. The next date is the first one on the
+/// schedule after both the current date and [now], so finishing an overdue
+/// weekly task does not leave it overdue again.
+///
+/// Returns false (and leaves [task] alone) when the task does not repeat or
+/// the rule has ended; the caller then completes it normally.
+bool rollRecurringTask(TaskRecord task, DateTime now) {
+  final rule = taskRecur(task);
+  if (!rule.isRecurring) return false;
+  final anchorMs = task.dueAt ?? task.startAt;
+  if (anchorMs == null) return false;
+  final anchor = DateTime.fromMillisecondsSinceEpoch(anchorMs);
+  final anchorDay = dateOnly(anchor);
+  final today = dateOnly(now);
+  final after = today.isAfter(anchorDay) ? today : anchorDay;
+  final hits = expandRecurrence(
+    start: anchorDay,
+    rule: rule,
+    rangeStart: addDays(after, 1),
+    rangeEnd: DateTime(after.year + 2 + rule.interval, after.month, after.day),
+  );
+  if (hits.isEmpty) return false;
+  final shift = _days(anchorDay, hits.first);
+  int? move(int? ms) {
+    if (ms == null) return null;
+    return addDays(DateTime.fromMillisecondsSinceEpoch(ms), shift).millisecondsSinceEpoch;
+  }
+
+  task.startAt = move(task.startAt);
+  task.dueAt = move(task.dueAt);
+  task.status = TaskStatus.todo;
+  task.completedAt = null;
+  task.extra['last_completed_at'] = now.millisecondsSinceEpoch;
+  final count = task.extra['completions'];
+  task.extra['completions'] = (count is num ? count.toInt() : 0) + 1;
+  return true;
+}
+
+/// Burndown history kept on this device, one point per day.
+List<BurndownPoint> decodeBurndown(Object? raw) {
+  if (raw is! List) return const [];
+  final out = <BurndownPoint>[];
+  for (final e in raw) {
+    if (e is! Map) continue;
+    final day = parseIsoDate(e['day'] as String?);
+    final open = (e['open'] as num?)?.toInt();
+    if (day == null || open == null) continue;
+    out.add(BurndownPoint(day: day, openCount: open, remainingMinutes: (e['minutes'] as num?)?.toInt() ?? 0));
+  }
+  out.sort((a, b) => a.day.compareTo(b.day));
+  return out;
+}
+
+List<Map<String, dynamic>> encodeBurndown(List<BurndownPoint> points) => [
+      for (final p in points) {'day': formatIsoDate(p.day), 'open': p.openCount, 'minutes': p.remainingMinutes},
+    ];

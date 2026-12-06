@@ -12,6 +12,7 @@ import '../tasks/progress.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../widgets/overlay_card.dart';
 import '../widgets/progress_ring.dart';
 
 class TaskEditor extends StatefulWidget {
@@ -215,13 +216,24 @@ class TaskEditorState extends State<TaskEditor> {
               const SizedBox(height: Space.s),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
-                  key: const Key('taskPlan'),
-                  onPressed: () async {
-                    final changed = await editTaskPlan(context, _task);
-                    if (changed) _schedule();
-                  },
-                  child: Text(planLabel(_task)),
+                child: Builder(
+                  builder: (buttonContext) => TextButton(
+                    key: const Key('taskPlan'),
+                    onPressed: () async {
+                      final changed = await editTaskPlan(
+                        context,
+                        _task,
+                        byId: _byId,
+                        anchor: globalRectOf(buttonContext),
+                      );
+                      if (!mounted) return;
+                      if (changed) {
+                        setState(() {});
+                        _schedule();
+                      }
+                    },
+                    child: Text(planLabel(_task)),
+                  ),
                 ),
               ),
               const SizedBox(height: Space.s),
