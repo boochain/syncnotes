@@ -21,6 +21,7 @@ import '../calendar/widget_snapshot.dart';
 import '../calendar/occurrences.dart';
 import '../calendar/reminders.dart';
 import '../calendar/scheduler.dart';
+import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -357,8 +358,30 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       acceptedTypeGroups: const [XTypeGroup(label: 'iCalendar', extensions: ['ics'], mimeTypes: ['text/calendar'])],
     );
     if (file == null) return;
-    final drafts = importIcs(await file.readAsString());
+    List<IcsDraft> drafts;
+    try {
+      drafts = importIcs(utf8.decode(await file.readAsBytes(), allowMalformed: true));
+    } catch (e) {
+      _toast('无法读取这个 ICS 文件：$e');
+      return;
+    }
+    if (drafts.isEmpty) {
+      _toast('文件里没有可导入的日程');
+      return;
+    }
+    // Re-importing our own export must not duplicate entries: an event whose
+    // UID is an existing entry id, or that was imported before, is skipped.
+    final known = <String>{
+      for (final item in sync.items.values)
+        if (item.lifecycle != Lifecycle.purged && isCalendarType(item.type)) ...{
+          item.id,
+          if (item.payload['ics_uid'] is String) item.payload['ics_uid'] as String,
+        },
+    };
+    var added = 0;
     for (final draft in drafts) {
+      if (draft.uid.isNotEmpty && known.contains(draft.uid)) continue;
+      if (draft.uid.isNotEmpty) known.add(draft.uid);
       await sync.createCalendar(
         title: draft.title,
         role: CalendarRole.event,
@@ -369,13 +392,20 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           if (draft.startTime.isNotEmpty) 'start_time': draft.startTime,
           if (draft.endTime.isNotEmpty) 'end_time': draft.endTime,
           if (draft.notes.isNotEmpty) 'notes': draft.notes,
+          if (draft.uid.isNotEmpty) 'ics_uid': draft.uid,
           'timezone': CalendarEntry.defaultTimezone,
           if (draft.recur.isRecurring || draft.recur.lunar) 'recur': draft.recur.toJson(),
         },
       );
+      added++;
     }
+    final skipped = drafts.length - added;
+    _toast(skipped == 0 ? '已导入 $added 条日程' : '已导入 $added 条日程，跳过 $skipped 条已有的');
+  }
+
+  void _toast(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('已导入 ${drafts.length} 条日程')));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _exportIcs() async {
@@ -386,11 +416,21 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         if (item.lifecycle == Lifecycle.active && isCalendarType(item.type))
           if (CalendarEntry.fromItem(item) != null) CalendarEntry.fromItem(item)!,
     ];
-    final location = await getSaveLocation(suggestedName: 'syncnotes.ics', acceptedTypeGroups: const [
-      XTypeGroup(label: 'iCalendar', extensions: ['ics']),
-    ]);
-    if (location == null) return;
-    await XFile.fromData(utf8.encode(exportIcs(entries)), name: 'syncnotes.ics', mimeType: 'text/calendar').saveTo(location.path);
+    if (entries.isEmpty) {
+      _toast('还没有可以导出的日程');
+      return;
+    }
+    try {
+      final where = await saveBytesAs(
+        suggestedName: 'syncnotes.ics',
+        bytes: utf8.encode(exportIcs(entries)),
+        mimeType: 'text/calendar',
+        typeGroup: const XTypeGroup(label: 'iCalendar', extensions: ['ics'], mimeTypes: ['text/calendar']),
+      );
+      if (where != null) _toast('已导出 ${entries.length} 条日程：$where');
+    } catch (e) {
+      _toast('导出失败：$e');
+    }
   }
 
   Future<void> _publishWidget() async {

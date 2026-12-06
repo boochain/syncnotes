@@ -357,7 +357,7 @@ class SettingsPageState extends State<SettingsPage> {
         report('正在保存备份文件…');
         final path = await sync.savePack(pack.bytes, pack.filename);
         if (path == null) throw StateError('已取消保存');
-        return '已保存到 $path';
+        return '备份已保存：$path';
       },
     );
   }
@@ -381,7 +381,7 @@ class SettingsPageState extends State<SettingsPage> {
         report('正在保存…');
         final path = await sync.savePack(pack.bytes, pack.filename);
         if (path == null) throw StateError('已取消保存');
-        return '已导出到 $path';
+        return '已导出：$path';
       },
     );
   }
@@ -414,7 +414,7 @@ class SettingsPageState extends State<SettingsPage> {
           final pack = await sync.createBackup(syncFirst: true);
           final path = await sync.savePack(pack.bytes, pack.filename);
           if (path == null) throw StateError('没有保存恢复前备份，已取消');
-          return '已保存到 $path';
+          return '备份已保存：$path';
         },
       );
     }

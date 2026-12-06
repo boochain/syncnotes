@@ -1,5 +1,6 @@
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
+
+import '../platform/save_file.dart';
 
 /// Where a backup zip is saved or opened. Tests inject [MemoryBackupIo].
 abstract class BackupIo {
@@ -40,19 +41,13 @@ class FileBackupIo implements BackupIo {
   );
 
   @override
-  Future<String?> saveZip({required String suggestedName, required List<int> bytes}) async {
-    final location = await getSaveLocation(
+  Future<String?> saveZip({required String suggestedName, required List<int> bytes}) {
+    return saveBytesAs(
       suggestedName: suggestedName,
-      acceptedTypeGroups: const [_zipType],
-    );
-    if (location == null) return null;
-    final file = XFile.fromData(
-      Uint8List.fromList(bytes),
-      name: suggestedName,
+      bytes: bytes,
       mimeType: 'application/zip',
+      typeGroup: _zipType,
     );
-    await file.saveTo(location.path);
-    return location.path;
   }
 
   @override

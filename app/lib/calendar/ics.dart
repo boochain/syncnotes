@@ -1,7 +1,11 @@
 import 'model.dart';
 
-/// File-based iCalendar text. This does not touch the device calendar.
-String exportIcs(Iterable<CalendarEntry> entries) {
+/// File-based iCalendar text (RFC 5545). This does not touch the device calendar.
+///
+/// All-day `DTEND` is exclusive in iCalendar, while SyncNotes stores an
+/// inclusive `end_date`; export adds a day and import takes one away.
+String exportIcs(Iterable<CalendarEntry> entries, {DateTime? now}) {
+  final stamp = _utcStamp((now ?? DateTime.now()).toUtc());
   final lines = <String>[
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -11,14 +15,20 @@ String exportIcs(Iterable<CalendarEntry> entries) {
   for (final entry in entries) {
     final start = entry.startDate;
     if (start == null) continue;
+    final timed = !entry.allDay && (entry.startTime ?? '').isNotEmpty;
     lines.add('BEGIN:VEVENT');
     lines.add('UID:${_escape(entry.id)}@syncnotes');
+    lines.add('DTSTAMP:$stamp');
     lines.add('SUMMARY:${_escape(entry.title)}');
     if ((entry.notes ?? '').isNotEmpty) lines.add('DESCRIPTION:${_escape(entry.notes!)}');
-    lines.add('DTSTART${_dt(start, entry.allDay, entry.startTime ?? '')}');
-    if (entry.endDate != null || !entry.allDay) {
-      final end = entry.endDate ?? start;
-      lines.add('DTEND${_dt(end, entry.allDay, entry.endTime ?? '')}');
+    if (timed) {
+      lines.add('DTSTART${_dt(start, entry.startTime!)}');
+      final endTime = entry.endTime ?? '';
+      if (endTime.isNotEmpty) lines.add('DTEND${_dt(entry.endDate ?? start, endTime)}');
+    } else {
+      final last = entry.endDate != null && !entry.endDate!.isBefore(start) ? entry.endDate! : start;
+      lines.add('DTSTART;VALUE=DATE:${_stamp(start)}');
+      lines.add('DTEND;VALUE=DATE:${_stamp(DateTime(last.year, last.month, last.day + 1))}');
     }
     if (entry.recur.isRecurring && !entry.recur.lunar) {
       final freq = switch (entry.recur.freq) {
@@ -38,7 +48,26 @@ String exportIcs(Iterable<CalendarEntry> entries) {
     lines.add('END:VEVENT');
   }
   lines.add('END:VCALENDAR');
-  return '${lines.join('\r\n')}\r\n';
+  return '${lines.map(_fold).join('\r\n')}\r\n';
+}
+
+/// Fold a content line at 75 UTF-8 octets without splitting a character.
+String _fold(String line) {
+  final out = StringBuffer();
+  var width = 0;
+  var limit = 75;
+  for (final rune in line.runes) {
+    final ch = String.fromCharCode(rune);
+    final size = rune < 0x80 ? 1 : rune < 0x800 ? 2 : rune < 0x10000 ? 3 : 4;
+    if (width + size > limit) {
+      out.write('\r\n ');
+      width = 0;
+      limit = 74; // the leading space counts toward the next 75
+    }
+    out.write(ch);
+    width += size;
+  }
+  return out.toString();
 }
 
 class IcsDraft {
@@ -71,36 +100,65 @@ List<IcsDraft> importIcs(String text) {
   final out = <IcsDraft>[];
   for (final event in events) {
     final body = event.group(1) ?? '';
-    final fields = <String, String>{};
+    // Property name -> (parameters, value). `SUMMARY;LANGUAGE=zh:…` is SUMMARY.
+    final fields = <String, ({String params, String value})>{};
     for (final line in body.split(RegExp(r'\r\n|\n|\r'))) {
-      final idx = line.indexOf(':');
+      final idx = _valueColon(line);
       if (idx <= 0) continue;
-      fields[line.substring(0, idx).toUpperCase()] = _unescape(line.substring(idx + 1).trim());
+      final head = line.substring(0, idx);
+      final semi = head.indexOf(';');
+      final name = (semi < 0 ? head : head.substring(0, semi)).toUpperCase();
+      final params = semi < 0 ? '' : head.substring(semi + 1).toUpperCase();
+      fields.putIfAbsent(name, () => (params: params, value: line.substring(idx + 1).trim()));
     }
-    final startRaw = fields.entries.where((e) => e.key.startsWith('DTSTART')).map((e) => MapEntry(e.key, e.value)).firstOrNull;
+    String? text(String name) {
+      final f = fields[name];
+      return f == null ? null : _unescape(f.value);
+    }
+
+    final startRaw = fields['DTSTART'];
     if (startRaw == null) continue;
-    final parsedStart = _parseDt(startRaw.key, startRaw.value);
+    final parsedStart = _parseDt(startRaw.params, startRaw.value);
     if (parsedStart == null) continue;
-    final endRaw = fields.entries.where((e) => e.key.startsWith('DTEND')).map((e) => MapEntry(e.key, e.value)).firstOrNull;
-    final parsedEnd = endRaw == null ? null : _parseDt(endRaw.key, endRaw.value);
-    final lunar = (fields['X-SYNCNOTES-CALENDAR'] ?? '').toUpperCase() == 'LUNAR';
+    final endRaw = fields['DTEND'];
+    var parsedEnd = endRaw == null ? null : _parseDt(endRaw.params, endRaw.value);
+    if (parsedEnd != null && parsedStart.allDay) {
+      // Exclusive all-day end: a one-day event has DTEND = DTSTART + 1.
+      final last = DateTime(parsedEnd.date.year, parsedEnd.date.month, parsedEnd.date.day - 1);
+      parsedEnd = last.isAfter(parsedStart.date) ? (date: last, allDay: true, time: '') : null;
+    }
+    final lunar = (text('X-SYNCNOTES-CALENDAR') ?? '').toUpperCase() == 'LUNAR';
+    final summary = text('SUMMARY') ?? '';
     out.add(IcsDraft(
-      uid: (fields['UID'] ?? '').replaceAll('@syncnotes', ''),
-      title: fields['SUMMARY'] ?? '日程',
+      uid: (text('UID') ?? '').replaceAll('@syncnotes', ''),
+      title: summary.trim().isEmpty ? '日程' : summary,
       start: parsedStart.date,
       end: parsedEnd?.date,
       allDay: parsedStart.allDay,
       startTime: parsedStart.time,
       endTime: parsedEnd?.time ?? '',
-      notes: fields['DESCRIPTION'] ?? '',
-      recur: _rrule(fields['RRULE'], lunar: lunar),
+      notes: text('DESCRIPTION') ?? '',
+      recur: _rrule(fields['RRULE']?.value, lunar: lunar, start: parsedStart.date),
     ));
   }
   return out;
 }
 
-({DateTime date, bool allDay, String time})? _parseDt(String key, String value) {
-  final allDay = key.contains('VALUE=DATE') || RegExp(r'^\d{8}$').hasMatch(value);
+/// Index of the colon that separates name/params from the value. A quoted
+/// parameter (`TZID="A:B"`) may itself contain a colon.
+int _valueColon(String line) {
+  var quoted = false;
+  for (var i = 0; i < line.length; i++) {
+    final c = line[i];
+    if (c == '"') quoted = !quoted;
+    if (c == ':' && !quoted) return i;
+  }
+  return -1;
+}
+
+({DateTime date, bool allDay, String time})? _parseDt(String params, String value) {
+  final allDay = params.contains('VALUE=DATE') && !params.contains('VALUE=DATE-TIME') ||
+      RegExp(r'^\d{8}$').hasMatch(value);
   if (allDay && value.length >= 8) {
     final y = int.tryParse(value.substring(0, 4));
     final m = int.tryParse(value.substring(4, 6));
@@ -108,16 +166,25 @@ List<IcsDraft> importIcs(String text) {
     if (y == null || m == null || d == null) return null;
     return (date: DateTime(y, m, d), allDay: true, time: '');
   }
-  final match = RegExp(r'^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})').firstMatch(value);
+  final match = RegExp(r'^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z?)').firstMatch(value);
   if (match == null) return null;
-  return (
-    date: DateTime(int.parse(match.group(1)!), int.parse(match.group(2)!), int.parse(match.group(3)!)),
-    allDay: false,
-    time: '${match.group(4)}:${match.group(5)}',
+  var at = DateTime(
+    int.parse(match.group(1)!),
+    int.parse(match.group(2)!),
+    int.parse(match.group(3)!),
+    int.parse(match.group(4)!),
+    int.parse(match.group(5)!),
   );
+  if (match.group(7) == 'Z') {
+    // UTC (what most calendar exports use): show it in this device's time.
+    final utc = DateTime.utc(at.year, at.month, at.day, at.hour, at.minute).toLocal();
+    at = utc;
+  }
+  String two(int n) => n.toString().padLeft(2, '0');
+  return (date: DateTime(at.year, at.month, at.day), allDay: false, time: '${two(at.hour)}:${two(at.minute)}');
 }
 
-RecurRule _rrule(String? raw, {required bool lunar}) {
+RecurRule _rrule(String? raw, {required bool lunar, required DateTime start}) {
   if ((raw == null || raw.isEmpty) && !lunar) return const RecurRule();
   final parts = <String, String>{};
   for (final bit in (raw ?? '').split(';')) {
@@ -125,19 +192,30 @@ RecurRule _rrule(String? raw, {required bool lunar}) {
     if (idx <= 0) continue;
     parts[bit.substring(0, idx).toUpperCase()] = bit.substring(idx + 1);
   }
-  final freq = switch (parts['FREQ']) {
+  final freq = switch (parts['FREQ']?.toUpperCase()) {
     'DAILY' => RecurFreq.daily,
     'WEEKLY' => RecurFreq.weekly,
     'MONTHLY' => RecurFreq.monthly,
     'YEARLY' => RecurFreq.yearly,
     _ => lunar ? RecurFreq.yearly : RecurFreq.none,
   };
-  return RecurRule(
-    freq: freq,
-    interval: int.tryParse(parts['INTERVAL'] ?? '') ?? 1,
-    until: _until(parts['UNTIL']),
-    lunar: lunar,
-  );
+  final parsedInterval = int.tryParse(parts['INTERVAL'] ?? '') ?? 1;
+  final interval = parsedInterval < 1 ? 1 : parsedInterval;
+  var until = _until(parts['UNTIL']);
+  final count = int.tryParse(parts['COUNT'] ?? '');
+  if (until == null && count != null && count > 0 && freq != RecurFreq.none) {
+    // COUNT=n ends at the n-th occurrence; without BYxxx rules that is a
+    // fixed step from the start. Dropping it made the event repeat forever.
+    final steps = (count - 1) * interval;
+    until = switch (freq) {
+      RecurFreq.daily => DateTime(start.year, start.month, start.day + steps),
+      RecurFreq.weekly => DateTime(start.year, start.month, start.day + 7 * steps),
+      RecurFreq.monthly => DateTime(start.year, start.month + steps, start.day),
+      RecurFreq.yearly => DateTime(start.year + steps, start.month, start.day),
+      RecurFreq.none => null,
+    };
+  }
+  return RecurRule(freq: freq, interval: interval, until: until, lunar: lunar);
 }
 
 DateTime? _until(String? raw) {
@@ -149,25 +227,33 @@ DateTime? _until(String? raw) {
   return DateTime(y, m, d);
 }
 
-String _dt(DateTime date, bool allDay, String time) {
-  if (allDay || time.isEmpty) return ';VALUE=DATE:${_stamp(date)}';
+String _dt(DateTime date, String time) {
   final parts = time.split(':');
   final hh = (parts.isNotEmpty ? parts[0] : '00').padLeft(2, '0');
   final mm = (parts.length > 1 ? parts[1] : '00').padLeft(2, '0');
   return ':${_stamp(date)}T$hh${mm}00';
 }
 
+String _utcStamp(DateTime utc) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${_stamp(utc)}T${two(utc.hour)}${two(utc.minute)}${two(utc.second)}Z';
+}
+
 String _stamp(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}';
 
 String _escape(String value) => value
+    .replaceAll('\r\n', '\n')
+    .replaceAll('\r', '\n')
     .replaceAll('\\', '\\\\')
     .replaceAll('\n', '\\n')
     .replaceAll(',', '\\,')
     .replaceAll(';', '\\;');
 
-String _unescape(String value) => value
-    .replaceAll(r'\n', '\n')
-    .replaceAll(r'\,', ',')
-    .replaceAll(r'\;', ';')
-    .replaceAll(r'\\', '\\');
+String _unescape(String value) => value.replaceAllMapped(
+      RegExp(r'\\([\\nN,;])'),
+      (m) => switch (m.group(1)) {
+        'n' || 'N' => '\n',
+        final other => other!,
+      },
+    );
