@@ -71,12 +71,26 @@ Future<FxTable> fetchFx({http.Client? client, String base = 'CNY'}) async {
         .get(Uri.parse('https://api.frankfurter.app/latest?from=$base'))
         .timeout(const Duration(seconds: 8));
     if (res.statusCode != 200) return fallbackFx();
-    return parseFrankfurter(res.body) ?? fallbackFx();
+    final live = parseFrankfurter(res.body);
+    return live == null ? fallbackFx() : withFallbackGaps(live);
   } catch (_) {
     return fallbackFx();
   } finally {
     if (owns) httpClient.close();
   }
+}
+
+/// ECB does not quote every currency (TWD, for one). Fill the gaps from the
+/// rough table so a mixed summary still converts instead of failing outright.
+FxTable withFallbackGaps(FxTable live) {
+  final rough = fallbackFx();
+  final rates = Map<String, double>.of(live.rates);
+  for (final code in {rough.base, ...rough.rates.keys}) {
+    if (code == live.base || rates.containsKey(code)) continue;
+    final rate = rough.convert(1, live.base, code);
+    if (rate != null) rates[code] = rate;
+  }
+  return FxTable(base: live.base, rates: rates, asOf: live.asOf, live: live.live);
 }
 
 /// Sum mixed-currency amounts into [target]. Null when a currency is unknown.
