@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/calendar/occurrences.dart';
-import 'package:syncnotes/calendar/recurrence.dart';
 import 'package:syncnotes/calendar/widget_snapshot.dart';
 import 'package:syncnotes/sync/models.dart';
 
