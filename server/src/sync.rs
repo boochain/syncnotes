@@ -287,7 +287,20 @@ fn apply_one(state: &AppState, user_id: &str, change: &Change) -> Result<ApplyRe
         ApplyOutcome::Applied(item) => Ok(ApplyResult::Applied(item)),
         ApplyOutcome::Idempotent(item) => Ok(ApplyResult::Idempotent(item)),
         ApplyOutcome::Conflict(item) => Ok(ApplyResult::Conflict(item)),
-        ApplyOutcome::Missing => Err(ApiError::bad("条目不存在，请用 base_revision 0 创建")),
+        ApplyOutcome::Missing => {
+            // The item is gone from the server (a restore or import replaced
+            // the account) while this device still had an edit queued.
+            // Rejecting it failed the whole batch on every retry and wedged
+            // the device's sync; keep the edit by re-creating the item.
+            let mut again = change.clone();
+            again.base_revision = 0;
+            match state.db().apply_change(user_id, &again)? {
+                ApplyOutcome::Applied(item) => Ok(ApplyResult::Applied(item)),
+                ApplyOutcome::Idempotent(item) => Ok(ApplyResult::Idempotent(item)),
+                ApplyOutcome::Conflict(item) => Ok(ApplyResult::Conflict(item)),
+                ApplyOutcome::Missing => Err(ApiError::bad("条目不存在，请用 base_revision 0 创建")),
+            }
+        }
     }
 }
 

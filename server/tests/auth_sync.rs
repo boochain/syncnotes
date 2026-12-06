@@ -639,3 +639,54 @@ async fn http_push_fans_out_to_websocket_and_plain_frames_are_refused() {
     let Message::Text(text) = reply else { panic!("expected text") };
     assert!(text.contains("error"), "plain frame must be rejected, got {text}");
 }
+
+#[tokio::test]
+async fn an_edit_to_an_item_the_server_lost_is_kept_not_fatal() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, state) = build_test_app(dir.path()).unwrap();
+    let pub_b64 = state.identity().public_b64();
+    let (app, session) = open_session_on(app, &pub_b64).await;
+    let (_, body) = call(
+        &app,
+        &session,
+        "POST",
+        "/v1/auth/register",
+        None,
+        json!({ "username": "lost", "password": "password1", "device_id": "d1" }),
+    )
+    .await;
+    let auth = format!("Bearer {}", body["access_token"].as_str().unwrap());
+    // A queued edit (base_revision 7) for an id a restore removed, plus a normal create.
+    let (status, body) = call(
+        &app,
+        &session,
+        "POST",
+        "/v1/sync/push",
+        Some(&auth),
+        json!({ "changes": [
+            {
+                "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                "type": "message",
+                "base_revision": 7,
+                "client_mutation_id": "lost-1",
+                "lifecycle": "active",
+                "payload": { "text": "edited offline" }
+            },
+            {
+                "id": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+                "type": "message",
+                "base_revision": 0,
+                "client_mutation_id": "new-1",
+                "lifecycle": "active",
+                "payload": { "text": "fresh" }
+            }
+        ]}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let list = body.as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0]["type"], "apply");
+    assert_eq!(list[0]["item"]["payload"]["text"], "edited offline");
+    assert_eq!(list[1]["type"], "apply");
+}
