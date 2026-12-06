@@ -93,9 +93,12 @@ List<CalendarOccurrence> occurrencesOnDay({
 }
 
 List<CalendarOccurrence> _fromEntry(CalendarEntry entry, DateTime from, DateTime to, DateTime today) {
-  final dates = _datesFor(entry, from, to, today);
-  if (dates.isEmpty) return const [];
   final span = _spanDays(entry);
+  // Look back by the event's length so a multi-day event that started before
+  // the range still paints the days inside it (a trip from Nov 28 to Dec 3 in
+  // December's grid, or today's view in the middle of a trip).
+  final dates = _datesFor(entry, addDays(from, -span), to, today);
+  if (dates.isEmpty) return const [];
   final out = <CalendarOccurrence>[];
   for (final date in dates) {
     final end = span <= 0 ? date : addDays(date, span);
