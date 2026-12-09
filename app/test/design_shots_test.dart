@@ -1,0 +1,259 @@
+// Renders the main screens at fixed sizes, light and dark, with and without a
+// wallpaper. Always checks the frames build without layout errors. When
+// SYNCNOTES_DESIGN_SHOTS=<dir> is set, it also writes each frame as a PNG
+// (used for design review; see docs/v0.9-design-system.md).
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/controller.dart';
+import 'package:syncnotes/sync/models.dart';
+import 'package:syncnotes/sync/session.dart';
+import 'package:syncnotes/widgets/app_shell.dart';
+import 'package:syncnotes/widgets/destination.dart';
+
+final _outDir = Platform.environment['SYNCNOTES_DESIGN_SHOTS'] ?? '';
+
+Future<void> _loadIconFonts() async {
+  final manifest = jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+  for (final entry in manifest.cast<Map<String, dynamic>>()) {
+    final family = entry['family'] as String;
+    if (family == 'Noto Sans SC') continue;
+    final loader = FontLoader(family);
+    for (final font in (entry['fonts'] as List).cast<Map<String, dynamic>>()) {
+      loader.addFont(rootBundle.load(font['asset'] as String));
+    }
+    await loader.load();
+  }
+  final emoji = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+  if (emoji.existsSync()) {
+    final loader = FontLoader('Noto Color Emoji')..addFont(Future.value(ByteData.sublistView(emoji.readAsBytesSync())));
+    await loader.load();
+  }
+}
+
+/// A small, deterministic wallpaper so the test does not need a binary asset.
+Future<String> _wallpaper() async {
+  final file = File('${Directory.systemTemp.path}/syncnotes-shot-wallpaper.png');
+  if (file.existsSync()) return file.path;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  const size = Size(1600, 1000);
+  canvas.drawRect(
+    Offset.zero & size,
+    Paint()
+      ..shader = ui.Gradient.linear(
+        Offset.zero,
+        const Offset(0, 1000),
+        const [Color(0xFF2E5FA8), Color(0xFFE9B98A), Color(0xFF1F6F8B), Color(0xFF0E3B4F)],
+        const [0, 0.52, 0.56, 1],
+      ),
+  );
+  final hill = Path()
+    ..moveTo(0, 560)
+    ..quadraticBezierTo(300, 300, 700, 560)
+    ..close();
+  canvas.drawPath(hill, Paint()..color = const Color(0xFF24553A));
+  final hill2 = Path()
+    ..moveTo(900, 560)
+    ..quadraticBezierTo(1200, 380, 1500, 560)
+    ..close();
+  canvas.drawPath(hill2, Paint()..color = const Color(0xFF2F6648));
+  canvas.drawCircle(const Offset(1320, 330), 40, Paint()..color = const Color(0xFFFFE6AA));
+  final image = await recorder.endRecording().toImage(1600, 1000);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  await file.writeAsBytes(bytes!.buffer.asUint8List());
+  return file.path;
+}
+
+SyncController _controller(SharedPreferences prefs) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  const h = 3600 * 1000;
+  final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+    ..ready = true
+    ..session = Session(
+      serverUrl: 'http://127.0.0.1:7700',
+      userId: 'u1',
+      username: 'onel86',
+      accessToken: 'a',
+      accessExpiresAt: 0,
+      refreshToken: 'r',
+      deviceId: 'd1',
+      deviceName: 'Test',
+    )
+    ..status = SyncStatus.online;
+  void put(String id, String type, int ago, Map<String, dynamic> payload, {String? parent}) {
+    sync.items[id] = Item(
+      id: id,
+      type: type,
+      parentId: parent,
+      revision: 1,
+      createdAt: now - ago,
+      updatedAt: now - ago,
+      payload: payload,
+    );
+  }
+
+  put('m1', 'message', 1 * h, {'text': '下午三点和设计组对一下 0.9 的新界面，记得带上 Windows 截图', 'priority': 'urgent', 'unread': true});
+  put('n1', 'page', 3 * h, {
+    'title': '0.9 设计规范',
+    'body': '字阶、间距、圆角、阴影和状态层都改成令牌，四端一致。',
+    'icon': '🎨',
+    'priority': 'important',
+  });
+  put('m2', 'message', 5 * h, {
+    'text': 'https://developer.microsoft.com/fluentui 参考一下 Fluent 2 的导航',
+    'priority': 'idea',
+  });
+  put('f1', 'folder', 26 * h, {'title': '旅行资料'});
+  put('file1', 'file', 28 * h, {'filename': '东京行程.pdf', 'size': 2457600, 'mime': 'application/pdf', 'blob_id': 'b1'});
+  put('n2', 'note', 50 * h, {'title': '读书笔记', 'body': '《设计中的设计》：设计不是一种技能，而是捕捉事物本质的感觉能力。', 'priority': 'memo'});
+  put('m3', 'message', 4 * 24 * h, {'text': '周末买菜：牛奶、鸡蛋、西兰花', 'done': true});
+  put('file2', 'file', 9 * 24 * h, {'filename': '截图 2026-11-30.png', 'size': 845000, 'mime': 'image/png'});
+  put('p2', 'page', 12 * 24 * h, {'title': '你好', 'icon': '👋'});
+  put('p3', 'page', 13 * 24 * h, {'title': '无标题页面'}, parent: 'p2');
+  return sync;
+}
+
+Future<void> _shot(
+  WidgetTester tester, {
+  required String name,
+  required Size size,
+  required ThemeMode mode,
+  bool wallpaper = false,
+  bool signedIn = true,
+  ShellDestination dest = ShellDestination.inbox,
+}) async {
+  // Desktop frames render as Windows (matte panes, compact density); phone
+  // frames keep the default Android target.
+  final desktopFrame = size.width >= 720;
+  debugDefaultTargetPlatformOverride = desktopFrame ? TargetPlatform.windows : null;
+  try {
+    await _render(tester, name: name, size: size, mode: mode, wallpaper: wallpaper, signedIn: signedIn, dest: dest);
+  } finally {
+    // Unmount under the override so teardown does not see a changed platform.
+    await tester.pumpWidget(const SizedBox.shrink());
+    debugDefaultTargetPlatformOverride = null;
+  }
+}
+
+Future<void> _render(
+  WidgetTester tester, {
+  required String name,
+  required Size size,
+  required ThemeMode mode,
+  required bool wallpaper,
+  required bool signedIn,
+  required ShellDestination dest,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
+  if (wallpaper) {
+    final path = await tester.runAsync(_wallpaper);
+    // Decode before the first frame: an image first requested inside the
+    // fake-async test zone never finishes loading.
+    await tester.runAsync(() async {
+      final done = Completer<void>();
+      final stream = FileImage(File(path!)).resolve(ImageConfiguration.empty);
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener((_, _) {
+        stream.removeListener(listener);
+        done.complete();
+      }, onError: (e, _) => done.completeError(e));
+      stream.addListener(listener);
+      await done.future;
+    });
+    await prefs.setString('settings.wallpaper', path!);
+  }
+  final sync = signedIn ? _controller(prefs) : null;
+  if (sync != null) addTearDown(sync.dispose);
+  final boundary = GlobalKey();
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: boundary,
+      child: SyncNotesApp(
+        themeMode: mode,
+        prefs: prefs,
+        controller: sync,
+        requireAuth: signedIn,
+        pollInterval: Duration.zero,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  if (dest != ShellDestination.inbox) {
+    tester.state<AppShellState>(find.byType(AppShell)).select(dest);
+    await tester.pumpAndSettle();
+  }
+  expect(tester.takeException(), isNull);
+  if (_outDir.isEmpty) return;
+  await tester.runAsync(() async {
+    final render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await render.toImage(pixelRatio: 1);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    Directory(_outDir).createSync(recursive: true);
+    File('$_outDir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+  });
+}
+
+void main() {
+  setUpAll(_loadIconFonts);
+
+  const desktop = Size(1280, 720);
+  const phone = Size(412, 915);
+
+  testWidgets(
+    'desktop inbox, light',
+    (t) => _shot(t, name: 'desktop-inbox-light', size: desktop, mode: ThemeMode.light),
+  );
+  testWidgets('desktop inbox, dark', (t) => _shot(t, name: 'desktop-inbox-dark', size: desktop, mode: ThemeMode.dark));
+  testWidgets(
+    'desktop inbox, light + wallpaper',
+    (t) => _shot(t, name: 'desktop-inbox-light-wallpaper', size: desktop, mode: ThemeMode.light, wallpaper: true),
+  );
+  testWidgets(
+    'desktop inbox, dark + wallpaper',
+    (t) => _shot(t, name: 'desktop-inbox-dark-wallpaper', size: desktop, mode: ThemeMode.dark, wallpaper: true),
+  );
+  testWidgets('phone inbox, light', (t) => _shot(t, name: 'phone-inbox-light', size: phone, mode: ThemeMode.light));
+  testWidgets(
+    'phone inbox, dark + wallpaper',
+    (t) => _shot(t, name: 'phone-inbox-dark-wallpaper', size: phone, mode: ThemeMode.dark, wallpaper: true),
+  );
+  for (final dest in [
+    ShellDestination.tasks,
+    ShellDestination.calendar,
+    ShellDestination.settings,
+    ShellDestination.transfers,
+    ShellDestination.trash,
+  ]) {
+    testWidgets(
+      'desktop ${dest.name}, light',
+      (t) => _shot(t, name: 'desktop-${dest.name}-light', size: desktop, mode: ThemeMode.light, dest: dest),
+    );
+    testWidgets(
+      'desktop ${dest.name}, dark',
+      (t) => _shot(t, name: 'desktop-${dest.name}-dark', size: desktop, mode: ThemeMode.dark, dest: dest),
+    );
+  }
+  testWidgets(
+    'login, light',
+    (t) => _shot(t, name: 'desktop-login-light', size: desktop, mode: ThemeMode.light, signedIn: false),
+  );
+  testWidgets(
+    'login phone, dark',
+    (t) => _shot(t, name: 'phone-login-dark', size: phone, mode: ThemeMode.dark, signedIn: false),
+  );
+}
