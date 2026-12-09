@@ -19,6 +19,7 @@ import '../widgets/sync_status.dart';
 import '../widgets/ui.dart';
 import '../widgets/frost.dart';
 import '../widgets/item_card.dart';
+import '../widgets/page_motion.dart';
 import '../widgets/list_motion.dart';
 import '../widgets/wallpaper.dart';
 import '../theme/motion.dart';
@@ -60,6 +61,7 @@ class InboxPageState extends State<InboxPage> {
   bool _searchOpen = false;
   String? _folderId;
   Item? _openItem;
+  Rect? _openOrigin;
   final List<String> _pageStack = [];
 
   String? get openItemId => _openItem?.id;
@@ -116,6 +118,7 @@ class InboxPageState extends State<InboxPage> {
           ..add(item.id);
       }
       _openItem = item;
+      _openOrigin = push ? null : OpenOrigin.take();
     });
   }
 
@@ -348,19 +351,24 @@ class InboxPageState extends State<InboxPage> {
       child: Focus(
         child: PageFrame(
           pageKey: const Key('pageInbox'),
-          child: _openItem != null && sync != null
-              ? InboxNotePage(
-                  key: _noteKey,
-                  sync: sync,
-                  item: sync.items[_openItem!.id] ?? _openItem!,
-                  onClose: () => setState(() {
-                    _openItem = null;
-                    _pageStack.clear();
-                  }),
-                  onOpenPage: (page) => openPage(page, push: true),
-                  onQuickSwitch: () => showQuickSwitch(),
-                )
-              : _inboxBody(context, colors, sync, wide),
+          child: OpenFromOrigin(
+            open: _openItem != null && sync != null,
+            origin: _openOrigin,
+            background: _inboxBody(context, colors, sync, wide),
+            foreground: _openItem != null && sync != null
+                ? InboxNotePage(
+                    key: _noteKey,
+                    sync: sync,
+                    item: sync.items[_openItem!.id] ?? _openItem!,
+                    onClose: () => setState(() {
+                      _openItem = null;
+                      _pageStack.clear();
+                    }),
+                    onOpenPage: (page) => openPage(page, push: true),
+                    onQuickSwitch: () => showQuickSwitch(),
+                  )
+                : null,
+          ),
         ),
       ),
     );

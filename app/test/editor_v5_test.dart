@@ -38,8 +38,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final paper = tester.widget<Container>(find.byKey(const Key('editorPaper')));
-    final color = (paper.decoration as BoxDecoration?)?.color ?? paper.color;
+    final paper = tester.widget<Material>(find.byKey(const Key('editorPaper')));
+    final color = paper.color;
     expect(color, isNotNull);
     expect(color!.a, 1.0, reason: 'full-screen document surface must be opaque over a wallpaper');
 

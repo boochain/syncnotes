@@ -116,4 +116,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('calendarMonthGrid')), findsOneWidget);
   });
+
+  testWidgets('opening an inbox note grows out of its card and closes back into it', (tester) async {
+    final sync = await boot(tester, dest: 'sidebarInbox');
+    sync.items['n1'] = Item(
+      id: 'n1',
+      type: 'note',
+      revision: 1,
+      createdAt: 1,
+      payload: {'title': '设计笔记', 'body': '正文'},
+    );
+    sync.notifyListeners();
+    await tester.pumpAndSettle();
+    final card = find.byKey(const Key('inboxItem-n1'));
+    final cardRect = tester.getRect(card);
+    await tester.tap(card);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    // Mid-transform: an opaque container already visible, smaller than the
+    // page and containing the card it came from (no blank frame, no pop-in).
+    final grow = find.byWidgetPredicate((w) => w is Positioned);
+    final rects = tester
+        .widgetList<Positioned>(grow)
+        .map((p) => Rect.fromLTWH(p.left ?? 0, p.top ?? 0, p.width ?? 0, p.height ?? 0))
+        .where((r) => r.height > 0 && r.height < 600)
+        .toList();
+    expect(rects, isNotEmpty, reason: 'container is drawn from the first frames');
+    expect(
+      rects.any((r) => r.inflate(1).contains(cardRect.center - tester.getTopLeft(find.byKey(const Key('pageInbox'))))),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pageNoteEditor')), findsOneWidget);
+    expect(cardRect.width, greaterThan(0));
+    // Close: reverse back into the card, then the list is interactive again.
+    await tester.tap(find.byKey(const Key('noteBack')));
+    await tester.pump();
+    await tester.pump(Motion.pageExit ~/ 2);
+    expect(find.byKey(const Key('pageNoteEditor')), findsOneWidget, reason: 'exit plays in reverse, no cut');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pageNoteEditor')), findsNothing);
+    expect(find.byKey(const Key('inboxItem-n1')), findsOneWidget);
+  });
 }

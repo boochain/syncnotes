@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../theme/colors.dart';
 import '../theme/motion.dart';
+import '../theme/tokens.dart';
+import 'wallpaper.dart';
 
 /// Pixel offset for a shared-axis slide of [Motion.sharedAxisSlide] (12px).
 ///
@@ -143,9 +146,17 @@ class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProvid
           children: [
             // Background stays put (opaque card already); fade only slightly so
             // it never flashes blank, and is hidden when fully open.
-            IgnorePointer(
-              ignoring: _c.value > 0.99,
-              child: Opacity(opacity: (1 - t).clamp(0.0, 1.0), child: widget.background),
+            // Fully covered: keep the list's state but take it offstage (no
+            // paint, no semantics, no tickers, invisible to focus).
+            Offstage(
+              offstage: layer != null && _c.value >= 1,
+              child: TickerMode(
+                enabled: !(layer != null && _c.value >= 1),
+                child: IgnorePointer(
+                  ignoring: _c.value > 0.99,
+                  child: Opacity(opacity: (1 - t).clamp(0.0, 1.0), child: widget.background),
+                ),
+              ),
             ),
             if (layer != null && _c.value > 0)
               _expanding(
@@ -170,16 +181,25 @@ class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProvid
           children: [
             Positioned.fromRect(
               rect: rect,
-              child: ClipRect(
-                child: Opacity(
-                  opacity: fade,
-                  child: OverflowBox(
-                    alignment: Alignment.topLeft,
-                    minWidth: dest.width,
-                    maxWidth: dest.width,
-                    minHeight: dest.height,
-                    maxHeight: dest.height,
-                    child: child,
+              // The container itself is visible from frame one (an opaque
+              // surface whose corners relax from the card radius to square),
+              // so the transform never shows a blank frame or pops in.
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(Metrics.of(context).cardRadius * (1 - t)),
+                child: Material(
+                  color: WallpaperScope.of(context)
+                      ? AppColors.ofContext(context).elevated
+                      : AppColors.ofContext(context).background,
+                  child: Opacity(
+                    opacity: fade,
+                    child: OverflowBox(
+                      alignment: Alignment.topLeft,
+                      minWidth: dest.width,
+                      maxWidth: dest.width,
+                      minHeight: dest.height,
+                      maxHeight: dest.height,
+                      child: child,
+                    ),
                   ),
                 ),
               ),
@@ -196,7 +216,10 @@ class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProvid
       // No recorded trigger: enter from the trailing 12px edge, not the screen center.
       return Rect.fromLTWH(dest.width - Motion.sharedAxisSlide, 0, Motion.sharedAxisSlide, dest.height);
     }
-    final box = context.findRenderObject() as RenderBox?;
+    // Measure against the host (laid out since before the open), not the new
+    // LayoutBuilder, which has no size on its first frame and would flash full
+    // screen before shrinking to the origin.
+    final box = this.context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
     final topLeft = box.globalToLocal(global.topLeft);
     final bottomRight = box.globalToLocal(global.bottomRight);

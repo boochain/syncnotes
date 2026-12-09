@@ -607,8 +607,9 @@ class PageEditorState extends State<PageEditor> {
         // A document is a full-screen reading surface: opaque paper over a
         // wallpaper (design-system §11: full-screen pages are opaque), so body
         // text never sits on the image.
-        child: Container(
+        child: Material(
           key: const Key('editorPaper'),
+          type: WallpaperScope.of(context) ? MaterialType.canvas : MaterialType.transparency,
           color: WallpaperScope.of(context) ? colors.elevated : null,
           child: Column(
             key: const Key('pageNoteEditor'),

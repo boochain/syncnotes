@@ -79,6 +79,10 @@ class _PluginSink implements NotificationSink {
       linux: LinuxNotificationDetails(),
     );
     final when = tz.TZDateTime.from(reminder.fireAt, tz.local);
+    // flutter_local_notifications has no scheduler on Linux (zonedSchedule
+    // throws UnimplementedError); skip instead of leaking an unhandled
+    // exception on every reschedule. Known gap: no OS-scheduled reminders.
+    if (defaultTargetPlatform == TargetPlatform.linux) return;
     await plugin.zonedSchedule(
       id: id,
       title: reminder.title,

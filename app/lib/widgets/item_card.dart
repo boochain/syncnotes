@@ -104,6 +104,18 @@ Future<void> showItemMenu(
   chosen?.onSelected();
 }
 
+/// The card a page was last opened from (global rect), consumed by the page
+/// host for its container transform.
+abstract final class OpenOrigin {
+  static Rect? last;
+
+  static Rect? take() {
+    final r = last;
+    last = null;
+    return r;
+  }
+}
+
 Rect? globalRectOfContext(BuildContext context) {
   final ro = context.findRenderObject();
   if (ro is RenderBox && ro.hasSize) return ro.localToGlobal(Offset.zero) & ro.size;
@@ -236,7 +248,12 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
       child: Stack(
         children: [
           InkWell(
-            onTap: widget.onTap,
+            onTap: () {
+              // Remember where the open came from so the page can grow out of
+              // this card (container transform) and shrink back into it.
+              OpenOrigin.last = globalRectOfContext(context);
+              widget.onTap();
+            },
             onLongPress: () => openMenu(),
             onSecondaryTapUp: (d) => openMenu(d.globalPosition),
             hoverColor: Colors.transparent,
