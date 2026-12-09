@@ -384,3 +384,27 @@ List<TaskRecord> tasksFromItems(Map<String, Item> items) {
       if (item.lifecycle == Lifecycle.active && TaskRecord.isTaskItem(item)) TaskRecord.fromItem(item),
   ];
 }
+
+/// When a task's local notification fires, in minutes before its due time.
+/// `null` means no reminder (the default, so existing tasks stay quiet).
+/// All-day tasks are reminded relative to 09:00 on the due date.
+int? taskReminderMinutes(TaskRecord task) {
+  final v = task.extra['reminder_minutes'];
+  return v is num && v >= 0 ? v.toInt() : null;
+}
+
+void setTaskReminderMinutes(TaskRecord task, int? minutes) {
+  if (minutes == null) {
+    task.extra.remove('reminder_minutes');
+  } else {
+    task.extra['reminder_minutes'] = minutes;
+  }
+}
+
+const taskReminderChoices = <(int, String)>[
+  (0, '截止时'),
+  (10, '提前 10 分钟'),
+  (30, '提前 30 分钟'),
+  (60, '提前 1 小时'),
+  (1440, '提前 1 天'),
+];

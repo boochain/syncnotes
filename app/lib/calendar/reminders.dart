@@ -11,6 +11,7 @@ import 'billing.dart';
 import 'dates.dart';
 import 'model.dart';
 import 'recurrence.dart';
+import '../tasks/model.dart';
 
 class LocalReminder {
   const LocalReminder({
@@ -80,6 +81,7 @@ List<LocalReminder> planReminders({
       }
     }
   }
+  out.addAll(planTaskReminders(items: items, now: now, horizon: horizon));
   out.sort((a, b) {
     final byTime = a.fireAt.compareTo(b.fireAt);
     if (byTime != 0) return byTime;
@@ -155,4 +157,42 @@ String _body(CalendarEntry entry, DateTime date, int daysBefore) {
         ? (entry.allDay ? '今天的日程' : '即将开始')
         : '日程$when',
   };
+}
+
+/// Local reminders for open tasks that have a due time and a chosen
+/// reminder offset. App-local, like calendar reminders.
+List<LocalReminder> planTaskReminders({
+  required Iterable<Item> items,
+  required DateTime now,
+  int horizon = 90,
+}) {
+  final end = addDays(now, horizon);
+  final out = <LocalReminder>[];
+  for (final item in items) {
+    if (item.lifecycle != Lifecycle.active || !TaskRecord.isTaskItem(item)) continue;
+    final task = TaskRecord.fromItem(item);
+    final minutes = taskReminderMinutes(task);
+    if (minutes == null || !task.isOpen || task.dueAt == null) continue;
+    final due = DateTime.fromMillisecondsSinceEpoch(task.dueAt!);
+    final base = task.allDay ? DateTime(due.year, due.month, due.day, 9) : due;
+    final fireAt = base.subtract(Duration(minutes: minutes));
+    if (!fireAt.isAfter(now) || fireAt.isAfter(end)) continue;
+    final title = task.title.trim().isEmpty ? '任务' : task.title.trim();
+    final body = minutes == 0
+        ? (task.allDay ? '今天截止' : '现在截止')
+        : minutes < 60
+            ? '$minutes 分钟后截止'
+            : minutes < 1440
+                ? '${minutes ~/ 60} 小时后截止'
+                : '${minutes ~/ 1440} 天后截止';
+    out.add(LocalReminder(
+      id: '${item.id}@task',
+      itemId: item.id,
+      title: '任务 $title',
+      body: body,
+      fireAt: fireAt,
+      date: dateOnly(due),
+    ));
+  }
+  return out;
 }
