@@ -828,7 +828,10 @@ class _ComposerState extends State<_Composer> {
               key: const Key('inboxComposer'),
               controller: widget.controller,
               focusNode: _focus,
-              enabled: !widget.sending,
+              // readOnly (not disabled) while sending, and no unfocus on
+              // submit: rapid entry keeps the caret here (Ctrl+F etc. still
+              // reach the page shortcuts).
+              readOnly: widget.sending,
               textInputAction: TextInputAction.send,
               style: AppText.body.style.copyWith(color: colors.text, fontSize: 15),
               decoration: InputDecoration(
@@ -843,6 +846,7 @@ class _ComposerState extends State<_Composer> {
                 contentPadding: const EdgeInsets.symmetric(vertical: Space.s),
               ),
               onSubmitted: (_) => widget.onSend(),
+              onEditingComplete: () {},
             ),
           ),
           const SizedBox(width: Space.s),

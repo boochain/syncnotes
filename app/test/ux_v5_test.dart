@@ -1,0 +1,74 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/controller.dart';
+import 'package:syncnotes/sync/models.dart';
+import 'package:syncnotes/sync/session.dart';
+
+void main() {
+  Future<void> boot(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+      ..ready = true
+      ..session = Session(
+        serverUrl: 'http://127.0.0.1:7700',
+        userId: 'u1',
+        username: 'ada',
+        accessToken: 'a',
+        accessExpiresAt: 0,
+        refreshToken: 'r',
+        deviceId: 'd1',
+        deviceName: 'Test',
+      )
+      ..status = SyncStatus.offline;
+    addTearDown(sync.dispose);
+    sync.items['m1'] = Item(id: 'm1', type: 'message', revision: 1, createdAt: 1, payload: {'text': '设计评审'});
+    await tester.pumpWidget(
+      SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('sidebar focus is a keyboard-only ring, never a second selection fill', (tester) async {
+    await boot(tester);
+    Finder ring(String key) =>
+        find.descendant(of: find.byKey(Key(key)), matching: find.byType(AnimatedContainer)).first;
+    Color? border(String key) {
+      final deco = tester.widget<AnimatedContainer>(ring(key)).foregroundDecoration as BoxDecoration?;
+      return (deco?.border as Border?)?.top.color;
+    }
+
+    // Keyboard: Tab until 日历 has focus -> visible ring.
+    var reached = false;
+    for (var i = 0; i < 12 && !reached; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      reached = border('sidebarCalendar') != Colors.transparent;
+    }
+    expect(reached, isTrue, reason: 'Tab reaches 日历 and shows a ring');
+    // Mouse: clicking elsewhere hides the ring even if focus stays.
+    await tester.tap(find.byKey(const Key('sidebarTasks')));
+    await tester.pumpAndSettle();
+    expect(border('sidebarCalendar'), Colors.transparent);
+  });
+
+  testWidgets('calendar 新建 picker grows from its button, not the page corner', (tester) async {
+    await boot(tester);
+    await tester.tap(find.byKey(const Key('sidebarCalendar')));
+    await tester.pumpAndSettle();
+    final button = tester.getRect(find.byKey(const Key('calendarCreate')));
+    await tester.tap(find.byKey(const Key('calendarCreate')));
+    await tester.pumpAndSettle();
+    final card = tester.getRect(find.byKey(const Key('calendarNatural')));
+    // Opens under the button, right-aligned to it (within the card width).
+    expect(card.top, greaterThan(button.top));
+    expect((card.right - button.right).abs(), lessThan(48));
+  });
+}

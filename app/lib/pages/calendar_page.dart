@@ -634,11 +634,14 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
     final create = sync == null
         ? null
-        : InkWell(
-            key: const Key('calendarCreate'),
-            borderRadius: BorderRadius.circular(m.controlRadius),
-            onTap: () => unawaited(_create()),
-            child: PrimaryActionChip(label: '新建', compact: !wide),
+        : Builder(
+            // The picker grows from this button (its anchor), not the page.
+            builder: (anchor) => InkWell(
+              key: const Key('calendarCreate'),
+              borderRadius: BorderRadius.circular(m.controlRadius),
+              onTap: () => unawaited(_create(anchor: anchor)),
+              child: PrimaryActionChip(label: '新建', compact: !wide),
+            ),
           );
     // One centered header (inbox / tasks pattern). Secondary settings (lunar,
     // the permission note) live in one "视图选项" button instead of loose

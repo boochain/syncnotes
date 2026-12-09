@@ -9,6 +9,7 @@ import '../sync/inbox.dart';
 import '../sync/models.dart';
 import 'destination.dart';
 import 'frost.dart';
+import 'focus_visible.dart';
 import 'ui.dart';
 
 /// Fluent / Notion style navigation pane: account header with sync state,
@@ -376,7 +377,11 @@ class AppSidebar extends StatelessWidget {
     final danger = dest == ShellDestination.tasks;
     final icon = SizedBox(
       width: 20,
-      child: Icon(iconFor(dest, filled: on), size: Metrics.desktop.navIcon, color: on ? colors.accent : colors.text2),
+      child: Icon(
+        iconFor(dest, filled: on),
+        size: Metrics.desktop.navIcon,
+        color: on ? colors.accent : colors.text2,
+      ),
     );
     Widget? badge;
     if (count > 0) {
@@ -527,15 +532,34 @@ class _NavSurface extends StatefulWidget {
 
 class _NavSurfaceState extends State<_NavSurface> {
   bool _hover = false;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusVisible.ensureInstalled();
+    FocusVisible.keyboard.addListener(_onMode);
+  }
+
+  void _onMode() {
+    if (mounted && _focused) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    FocusVisible.keyboard.removeListener(_onMode);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final keyboardFocus = FocusVisible.keyboard.value;
     final bg = widget.selected
         ? (colors.isDark ? colors.selected : colors.elevated)
         : (_hover ? colors.hover : Colors.transparent);
-    return MouseRegion(
+    final surface = MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
@@ -548,12 +572,25 @@ class _NavSurfaceState extends State<_NavSurface> {
               ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 2, offset: const Offset(0, 1))]
               : null,
         ),
+        // The ring is drawn on top so it never shifts the content columns.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Radii.small),
+          border: Border.all(
+            color: _focused && keyboardFocus ? colors.text : Colors.transparent,
+            width: 2,
+            strokeAlign: BorderSide.strokeAlignInside,
+          ),
+        ),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             onTap: widget.onTap,
             borderRadius: BorderRadius.circular(Radii.small),
             hoverColor: Colors.transparent,
+            // Focus is a ring (keyboard only), never a fill that reads as a
+            // second selection.
+            focusColor: Colors.transparent,
+            onFocusChange: (f) => setState(() => _focused = f),
             child: Stack(
               children: [
                 Positioned.fill(child: widget.child),
@@ -581,5 +618,6 @@ class _NavSurfaceState extends State<_NavSurface> {
         ),
       ),
     );
+    return surface;
   }
 }
