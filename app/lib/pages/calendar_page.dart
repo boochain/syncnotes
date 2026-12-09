@@ -36,6 +36,7 @@ import '../widgets/overlay_card.dart';
 import '../widgets/page_motion.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
+import '../widgets/wallpaper.dart';
 import 'calendar_bars.dart';
 import 'calendar_editor.dart';
 import 'task_editor.dart';
@@ -563,11 +564,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         _toolbar(colors, sync),
         Expanded(
           child: Padding(
+            // One gutter for toolbar, grid and day panel (PageInsets).
             padding: EdgeInsets.fromLTRB(
-              _desktop ? Space.xl : Space.s,
+              _desktop ? PageInsets.desktop : PageInsets.mobile,
               0,
-              _desktop ? Space.xl : Space.s,
-              _desktop ? Space.xl : Space.s,
+              _desktop ? PageInsets.desktop : PageInsets.mobile,
+              _desktop ? PageInsets.desktop : PageInsets.mobile,
             ),
             child: SharedAxisSwitcher(
               child: KeyedSubtree(key: ValueKey(_view), child: _body(context, colors, items)),
@@ -612,16 +614,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
     final nav = Container(
       height: Sizes.input,
-      decoration: BoxDecoration(
-        color: colors.elevated,
-        borderRadius: BorderRadius.circular(Radii.small),
-        border: Border.all(color: colors.stroke),
-      ),
+      // Grouped control on the base layer: neutral wash, no outline.
+      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.small)),
+      clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _navArrow(colors, Icons.chevron_left_rounded, '上一段', _shiftPrev),
-          Container(width: 1, height: 20, color: colors.separator),
           InkWell(
             key: const Key('calendarToday'),
             onTap: _goToday,
@@ -632,7 +631,6 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               ),
             ),
           ),
-          Container(width: 1, height: 20, color: colors.separator),
           _navArrow(colors, Icons.chevron_right_rounded, '下一段', _shiftNext),
         ],
       ),
@@ -647,9 +645,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           height: Sizes.input,
           padding: const EdgeInsets.symmetric(horizontal: Space.m - 2),
           decoration: BoxDecoration(
-            color: _showLunar ? colors.accentContainer : colors.elevated,
+            color: _showLunar ? colors.accentContainer : baseWash(colors),
             borderRadius: BorderRadius.circular(Radii.small),
-            border: Border.all(color: _showLunar ? Colors.transparent : colors.stroke),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -700,7 +697,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           );
     if (!wide) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.s, Space.s),
+        padding: const EdgeInsets.fromLTRB(PageInsets.mobile, Space.s, PageInsets.mobile, Space.m),
         child: Row(
           children: [
             Expanded(child: title),
@@ -733,7 +730,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           ],
         );
         return Padding(
-          padding: const EdgeInsets.fromLTRB(Space.xxl, Space.xl, Space.xl, Space.m),
+          padding: const EdgeInsets.fromLTRB(PageInsets.desktop, Space.xl, PageInsets.desktop, Space.l),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1011,13 +1008,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       ],
     );
     final agenda = _selectedPanel(colors, selectedItems);
-    final framedGrid = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(color: colors.separator),
-      ),
-      child: ClipRRect(borderRadius: BorderRadius.circular(Radii.card), child: gridView),
-    );
+    // Grid and day panel are sibling content-layer cards on the base layer:
+    // no outline, no card around them, hairlines only inside the grid.
+    final framedGrid = SurfaceCard(child: gridView);
     if (_desktop) {
       return LayoutBuilder(
         builder: (context, c) => Row(
@@ -1121,20 +1114,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             ),
           )
         : _dayList(colors, items, key: const Key('calendarSelectedAgenda'), shrinkWrap: true);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.isDark ? colors.elevated : colors.sidebar.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(color: colors.separator),
-      ),
+    return SurfaceCard(
       child: ListView(
-        padding: const EdgeInsets.all(Space.m),
+        padding: const EdgeInsets.all(Space.l),
         children: [
           header,
-          const SizedBox(height: Space.s),
-          Divider(height: 1, color: colors.separator),
           Padding(
-            padding: const EdgeInsets.fromLTRB(Space.xs, Space.m, Space.xs, Space.xs),
+            padding: const EdgeInsets.fromLTRB(0, Space.l, 0, Space.xs),
             child: Text(
               items.isEmpty ? '当天安排' : '当天安排 · ${items.length}',
               style: AppText.label.style.copyWith(color: colors.text3),
@@ -1152,7 +1138,6 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     return Container(
       height: 32,
       decoration: BoxDecoration(
-        color: colors.isDark ? colors.fill.withValues(alpha: 0.5) : colors.sidebar.withValues(alpha: 0.7),
         border: Border(bottom: BorderSide(color: colors.separator)),
       ),
       child: Row(
@@ -1426,7 +1411,26 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   /// Festivals and solar terms (not plain "初三" day names) get the accent.
   static bool _lunarIsFestival(String label) {
-    const plain = ['初', '十', '廿', '二十', '三十', '正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '冬月', '腊月', '闰'];
+    const plain = [
+      '初',
+      '十',
+      '廿',
+      '二十',
+      '三十',
+      '正月',
+      '二月',
+      '三月',
+      '四月',
+      '五月',
+      '六月',
+      '七月',
+      '八月',
+      '九月',
+      '十月',
+      '冬月',
+      '腊月',
+      '闰',
+    ];
     return !plain.any(label.startsWith);
   }
 
@@ -1459,9 +1463,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     if (payload == null) return;
     await sync.enqueueUpdate(item.id, payload: payload, mergePayload: false);
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text('已移到 ${day.month}月${day.day}日')),
-    );
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('已移到 ${day.month}月${day.day}日')));
   }
 
   Widget _week(AppColors colors, Iterable<Item> items) {
@@ -1520,7 +1522,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                                   ),
                                   child: _dayList(
                                     colors,
-                                    [for (final o in occ) if (sameDay(o.date, day)) o],
+                                    [
+                                      for (final o in occ)
+                                        if (sameDay(o.date, day)) o,
+                                    ],
                                     compact: true,
                                     draggableItems: itemsById,
                                   ),
@@ -1565,7 +1570,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           colors: colors,
           duration: Motion.micro,
           borderRadius: BorderRadius.circular(Radii.card),
-          border: Border.all(color: colors.separator),
+          restColor: cardFill(colors, wallpaper: WallpaperScope.of(context)),
           onTap: () => setState(() {
             _focus = month;
             _selected = month;
@@ -1931,7 +1936,6 @@ class _HoverSurface extends StatefulWidget {
     this.selected = false,
     this.selectedColor,
     this.restColor,
-    this.border,
     this.borderRadius,
     this.duration = Motion.micro,
   });
@@ -1944,7 +1948,7 @@ class _HoverSurface extends StatefulWidget {
   final bool selected;
   final Color? selectedColor;
   final Color? restColor;
-  final BoxBorder? border;
+
   final BorderRadius? borderRadius;
   final Duration duration;
 
@@ -1988,7 +1992,7 @@ class _HoverSurfaceState extends State<_HoverSurface> {
           decoration: BoxDecoration(
             color: fill,
             borderRadius: radius,
-            border: widget.border ?? (_focused ? Border.all(color: widget.colors.accent.withValues(alpha: 0.8)) : null),
+            border: _focused ? Border.all(color: widget.colors.accent.withValues(alpha: 0.8)) : null,
           ),
           child: widget.child,
         ),
