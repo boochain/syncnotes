@@ -44,3 +44,40 @@ Color? _parseHex(String? raw) {
   if (value == null) return null;
   return Color(value);
 }
+
+const _barPalette = [
+  Color(0xFF2F6FDE), // blue
+  Color(0xFF2E9E5B), // green
+  Color(0xFFE08A1E), // orange
+  Color(0xFF8E5BD6), // purple
+  Color(0xFFD6477C), // pink
+  Color(0xFF1F9AA8), // teal
+];
+
+/// Fill of a bar in the month grid. A colour the user picked wins; subscriptions
+/// without one get a stable colour from their id so neighbours can be told apart.
+Color barColor({required String? name, required CalendarRole role, required String id, required AppColors colors}) {
+  final picked = name == null || name.trim().isEmpty ? null : name;
+  if (picked != null) return calendarColor(picked, role, colors);
+  if (role == CalendarRole.subscription) {
+    var h = 0;
+    for (final c in id.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    return _barPalette[h % _barPalette.length];
+  }
+  return roleColor(role, colors);
+}
+
+/// Text colour with the better contrast on [fill].
+Color onBarColor(Color fill) {
+  const light = Color(0xFFFFFFFF);
+  const dark = Color(0xFF1B1B1F);
+  double ratio(Color a, Color b) {
+    final la = a.computeLuminance() + 0.05;
+    final lb = b.computeLuminance() + 0.05;
+    return la > lb ? la / lb : lb / la;
+  }
+
+  return ratio(fill, light) >= ratio(fill, dark) ? light : dark;
+}

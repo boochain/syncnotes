@@ -338,7 +338,19 @@ class CalendarEditorState extends State<CalendarEditor> {
                 },
               ),
               _dateRow(colors, '开始', _entry.startDate, () => _pickDate(end: false)),
-              _dateRow(colors, '结束', _entry.endDate, () => _pickDate(end: true), empty: '与开始同一天'),
+              _dateRow(
+                colors,
+                '结束',
+                _entry.endDate,
+                () => _pickDate(end: true),
+                empty: _entry.role == CalendarRole.subscription ? '长期（无结束日）' : '与开始同一天',
+                onClear: _entry.role == CalendarRole.subscription && _entry.endDate != null
+                    ? () {
+                        setState(() => _entry = _entry.copyWith(clearEnd: true));
+                        unawaited(flush());
+                      }
+                    : null,
+              ),
               if (!_entry.allDay) ...[
                 _actionRow(colors, '开始时间', _entry.startTime ?? '未设置', () => _pickTime(end: false)),
                 _actionRow(colors, '结束时间', _entry.endTime ?? '未设置', () => _pickTime(end: true)),
@@ -695,8 +707,26 @@ class CalendarEditorState extends State<CalendarEditor> {
     );
   }
 
-  Widget _dateRow(AppColors colors, String label, DateTime? date, VoidCallback onTap, {String empty = '未设置'}) {
-    return _actionRow(colors, label, date == null ? empty : formatIsoDate(date), onTap);
+  Widget _dateRow(AppColors colors, String label, DateTime? date, VoidCallback onTap, {String empty = '未设置', VoidCallback? onClear}) {
+    final value = date == null ? empty : formatIsoDate(date);
+    if (onClear == null) return _actionRow(colors, label, value, onTap);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label, style: AppText.body.style.copyWith(color: colors.text)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value, style: AppText.body.style.copyWith(color: colors.text2)),
+          IconButton(
+            key: const Key('calendarEndClear'),
+            tooltip: '清除结束日',
+            icon: Icon(Icons.close, size: 16, color: colors.text3),
+            onPressed: onClear,
+          ),
+        ],
+      ),
+      onTap: onTap,
+    );
   }
 
   Widget _dateAction(AppColors colors, String label, DateTime? date, VoidCallback onTap) {

@@ -21,6 +21,7 @@ import '../calendar/widget_snapshot.dart';
 import '../calendar/occurrences.dart';
 import '../calendar/reminders.dart';
 import '../calendar/scheduler.dart';
+import '../calendar/spans.dart';
 import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
@@ -33,6 +34,7 @@ import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/page_motion.dart';
 import '../widgets/stage.dart';
+import 'calendar_bars.dart';
 import 'calendar_editor.dart';
 import 'task_editor.dart';
 
@@ -260,7 +262,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     };
     final payload = <String, dynamic>{
       'start_date': formatIsoDate(start),
-      'end_date': formatIsoDate(start),
+      // A subscription has no end until the user picks one; the month grid
+      // draws it as an open-ended bar.
+      if (chosen != CalendarRole.subscription) 'end_date': formatIsoDate(start),
       'all_day': true,
       'timezone': CalendarEntry.defaultTimezone,
       'reminders': const [0, 1, 7],
@@ -779,7 +783,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         separatorBuilder: (_, _) => const SizedBox(width: Space.s),
         itemBuilder: (context, i) {
           final o = strip[i];
-          final color = calendarColor(o.color, o.role, colors);
+          final color = _occurrenceColor(o, colors);
           return ActionChip(
             avatar: Icon(Icons.circle, color: color, size: 10),
             label: Text('${o.title} · ${o.subtitle ?? formatIsoDate(o.date)}'),
@@ -832,12 +836,22 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   Widget _month(AppColors colors, Iterable<Item> items) {
     final grid = monthGrid(_focus);
-    final occ = occurrencesInRange(items: items, start: grid.first, end: grid.last, today: DateTime.now());
+    final now = DateTime.now();
+    final occ = occurrencesInRange(items: items, start: grid.first, end: grid.last, today: now);
+    final spans = barSpansInRange(items: items, from: grid.first, to: grid.last, today: now);
+    final placed = packLanes(spans, gridStart: grid.first, dayCount: grid.length);
+    final segments = splitRows(placed, gridStart: grid.first);
+    // Subscriptions and multi-day events are drawn as bars; the day cells keep
+    // dots only for everything else.
+    final barItemIds = {for (final sp in spans) sp.itemId};
     final byDay = <String, List<CalendarOccurrence>>{};
+    final dotsByDay = <String, List<CalendarOccurrence>>{};
     for (final o in occ) {
-      byDay.putIfAbsent(formatIsoDate(o.date), () => []).add(o);
+      final key = formatIsoDate(o.date);
+      byDay.putIfAbsent(key, () => []).add(o);
+      if (!barItemIds.contains(o.itemId)) dotsByDay.putIfAbsent(key, () => []).add(o);
     }
-    final selectedItems = byDay[formatIsoDate(_selected)] ?? const <CalendarOccurrence>[];
+    final selectedItems = _withActiveSubscriptions(byDay[formatIsoDate(_selected)] ?? const <CalendarOccurrence>[], spans, _selected);
     final gridView = Column(
       children: [
         _weekHeader(colors),
@@ -848,19 +862,54 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               builder: (context, c) {
                 final cellW = c.maxWidth / 7;
                 final cellH = c.maxHeight / 6;
+                final m = _MonthMetrics.of(
+                  cellH: cellH,
+                  lunarOn: _showLunar,
+                  hasBars: placed.isNotEmpty,
+                );
+                final hidden = hiddenPerDay(placed, visibleLanes: m.lanes, dayCount: grid.length);
+                final used = usedLanesPerDay(placed, visibleLanes: m.lanes, dayCount: grid.length);
                 return Column(
                   children: [
                     for (var r = 0; r < 6; r++)
                       SizedBox(
                         height: cellH,
-                        child: Row(
+                        child: Stack(
+                          clipBehavior: Clip.hardEdge,
                           children: [
-                            for (var col = 0; col < 7; col++)
-                              SizedBox(
-                                width: cellW,
-                                height: cellH,
-                                child: _monthCell(colors, grid[r * 7 + col], byDay[formatIsoDate(grid[r * 7 + col])] ?? const []),
-                              ),
+                            Row(
+                              children: [
+                                for (var col = 0; col < 7; col++)
+                                  SizedBox(
+                                    width: cellW,
+                                    height: cellH,
+                                    child: _monthCell(
+                                      colors,
+                                      grid[r * 7 + col],
+                                      dotsByDay[formatIsoDate(grid[r * 7 + col])] ?? const [],
+                                      metrics: m,
+                                      hidden: hidden[r * 7 + col],
+                                      barRows: used[r * 7 + col],
+                                      pin: (byDay[formatIsoDate(grid[r * 7 + col])] ?? const []).any((o) => o.showsPin),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            for (final seg in segments)
+                              if (seg.row == r && seg.lane < m.lanes)
+                                Positioned(
+                                  key: Key('calendarBar-${seg.span.key}-$r'),
+                                  left: barSegmentRect(seg, cellW).left,
+                                  top: m.barTop + seg.lane * (m.barH + m.gap),
+                                  child: MonthBarSegment(
+                                    segment: seg,
+                                    cellW: cellW,
+                                    height: m.barH,
+                                    labelSize: m.labelSize,
+                                    colors: colors,
+                                    onOpen: (ctx, id) => openItemId(id, from: ctx),
+                                  ),
+                                ),
                           ],
                         ),
                       ),
@@ -931,12 +980,19 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
   }
 
-  Widget _monthCell(AppColors colors, DateTime day, List<CalendarOccurrence> items) {
+  Widget _monthCell(
+    AppColors colors,
+    DateTime day,
+    List<CalendarOccurrence> dots, {
+    required _MonthMetrics metrics,
+    required int hidden,
+    required int barRows,
+    required bool pin,
+  }) {
     final inMonth = day.month == _focus.month;
     final isToday = sameDay(day, DateTime.now());
     final isSelected = sameDay(day, _selected);
-    final lunar = _showLunar ? lunarCellLabel(day) : null;
-    final pin = items.any((o) => o.showsPin);
+    final lunar = metrics.showLunar ? lunarCellLabel(day) : null;
     return _HoverSurface(
       selected: isSelected,
       colors: colors,
@@ -950,42 +1006,58 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       onLongPress: () => unawaited(_create(day: day)),
       onSecondaryTap: () => unawaited(_create(day: day)),
       child: Padding(
-        padding: const EdgeInsets.all(Space.xs),
+        padding: EdgeInsets.all(metrics.pad),
         child: KeyedSubtree(
           key: Key('calendarDay-${formatIsoDate(day)}'),
           child: LayoutBuilder(
             builder: (context, box) {
-              // A phone at 1.3× type leaves month cells only ~32px tall.
-              // Drop the lunar line and dots before the day number overflows.
-              final h = box.maxHeight;
-              final showLunar = lunar != null && h >= 48;
-              final showDots = h >= (showLunar ? 64 : 40);
               final dayStyle = AppText.body.style.copyWith(
                 color: inMonth ? colors.text : colors.text3,
                 fontWeight: isToday || isSelected ? FontWeight.w600 : FontWeight.w400,
               );
+              // Room left under the bars for the dots of ordinary events.
+              final barsHeight = metrics.lanesHeight(barRows);
+              final dotsRoom = box.maxHeight - (metrics.barTop - metrics.pad) - barsHeight;
+              final showDots = dots.isNotEmpty && dotsRoom >= 8;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text('${day.day}', maxLines: 1, style: dayStyle),
+                  SizedBox(
+                    height: metrics.dayLine,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text('${day.day}', maxLines: 1, style: dayStyle),
+                          ),
+                        ),
+                        if (hidden > 0)
+                          Text(
+                            '+$hidden',
+                            key: Key('calendarMore-${formatIsoDate(day)}'),
+                            textScaler: TextScaler.noScaling,
+                            style: AppText.caption.style.copyWith(color: colors.text2, fontSize: 10, fontWeight: FontWeight.w600),
+                          ),
+                        if (pin) Icon(Icons.push_pin, size: 10, color: colors.danger),
+                      ],
+                    ),
+                  ),
+                  if (lunar != null)
+                    SizedBox(
+                      height: _MonthMetrics.lunarLine,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          lunar,
+                          style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 10),
+                          maxLines: 1,
                         ),
                       ),
-                      if (pin) Icon(Icons.push_pin, size: 10, color: colors.danger),
-                    ],
-                  ),
-                  if (showLunar)
-                    Text(
-                      lunar,
-                      style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 10),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
+                  SizedBox(height: barsHeight),
                   if (showDots)
                     Expanded(
                       child: Align(
@@ -994,7 +1066,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                           spacing: 2,
                           runSpacing: 2,
                           children: [
-                            for (final o in items.take(4))
+                            for (final o in dots.take(4))
                               Container(
                                 width: 6,
                                 height: 6,
@@ -1014,6 +1086,25 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         ),
       ),
     );
+  }
+
+  /// The selected-day list also names subscriptions that are running that day
+  /// without a charge on it, so a bar can be matched to a list entry.
+  List<CalendarOccurrence> _withActiveSubscriptions(List<CalendarOccurrence> base, List<BarSpan> spans, DateTime day) {
+    final have = {for (final o in base) o.itemId};
+    final extra = <CalendarOccurrence>[];
+    for (final sp in spans) {
+      if (!sp.isSubscription || have.contains(sp.itemId) || !sp.coversDay(day)) continue;
+      final entry = sp.entry;
+      if (entry == null) continue;
+      extra.add(occurrenceForEntry(
+        entry,
+        day,
+        day,
+        subtitle: [sp.muted ? '已停止续费' : '订阅中', if (sp.subtitle != null) sp.subtitle!].join(' · '),
+      ));
+    }
+    return [...base, ...extra];
   }
 
   Widget _week(AppColors colors, Iterable<Item> items) {
@@ -1239,7 +1330,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               final amount = e.billing?.amount;
               return _EventRow(
                 height: _hit,
-                leading: Icon(Icons.circle, size: 12, color: calendarColor(e.color, e.role, colors)),
+                leading: Icon(Icons.circle, size: 12, color: barColor(name: e.color, role: e.role, id: e.id, colors: colors)),
                 title: e.title,
                 subtitle: [
                   billingStatusLabel(status),
@@ -1315,7 +1406,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       itemCount: items.length,
       itemBuilder: (context, i) {
         final o = items[i];
-        final color = calendarColor(o.color, o.role, colors);
+        final color = _occurrenceColor(o, colors);
         final time = o.allDay ? (o.isTask ? '任务' : '全天') : (o.startTime ?? (o.isTask ? '任务' : ''));
         return _EventRow(
           height: compact ? Sizes.compact + 8 : _hit,
@@ -1334,9 +1425,64 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   }
 }
 
+/// One colour per item everywhere: a subscription without a picked colour gets
+/// the same stable colour as its bar.
+Color _occurrenceColor(CalendarOccurrence o, AppColors colors) {
+  final role = o.role;
+  if (role == null) return calendarColor(o.color, o.role, colors);
+  return barColor(name: o.color, role: role, id: o.itemId, colors: colors);
+}
+
 String _hmLabel(DateTime d) {
   final mm = d.minute.toString().padLeft(2, '0');
   return '${d.month}/${d.day} ${d.hour.toString().padLeft(2, '0')}:$mm';
+}
+
+/// Vertical layout of a month cell: day number, optional lunar line, then lanes
+/// of bars. All sizes are fixed so bars line up across the cells of a row.
+class _MonthMetrics {
+  const _MonthMetrics._({
+    required this.showLunar,
+    required this.compact,
+    required this.lanes,
+    required this.cellH,
+  });
+
+  final bool showLunar;
+
+  /// Short cells (a phone with the day list below): tighter lanes and text.
+  final bool compact;
+  final int lanes;
+  final double cellH;
+
+  static const lunarLine = 14.0;
+
+  double get pad => compact ? 2 : Space.xs;
+  double get dayLine => compact ? 17 : 20;
+  double get gap => compact ? 1 : 2;
+  double get barH => cellH >= 84 ? 16 : (compact ? 12 : 14);
+  double get labelSize => compact ? 10 : 10.5;
+
+  /// Top of lane 0 inside the row.
+  double get barTop => pad + dayLine + (showLunar ? lunarLine : 0) + (compact ? 0 : 1);
+
+  /// Height that [rows] lanes of bars take, including the gaps between them.
+  double lanesHeight(int rows) => rows <= 0 ? 0 : rows * barH + (rows - 1) * gap + gap;
+
+  factory _MonthMetrics.of({required double cellH, required bool lunarOn, required bool hasBars}) {
+    int lanesFor(bool compact, bool lunar) {
+      final probe = _MonthMetrics._(showLunar: lunar, compact: compact, lanes: 0, cellH: cellH);
+      final room = cellH - probe.barTop - probe.pad;
+      final n = ((room + probe.gap) / (probe.barH + probe.gap)).floor();
+      return n < 0 ? 0 : n;
+    }
+
+    // Short cells go compact when that buys another lane (or they are tiny).
+    final compact = cellH < 56 || (cellH < 84 && lanesFor(true, false) > lanesFor(false, false));
+    final lunarFits = lunarOn && cellH >= 48;
+    final showLunar = lunarFits && (!hasBars || lanesFor(compact, true) >= 3);
+    return _MonthMetrics._(showLunar: showLunar, compact: compact, lanes: lanesFor(compact, showLunar), cellH: cellH);
+  }
 }
 
 class _HoverSurface extends StatefulWidget {
