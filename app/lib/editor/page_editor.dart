@@ -10,12 +10,14 @@ import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../theme/colors.dart';
+import '../widgets/shell_shortcuts.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../pages/inbox_actions.dart';
 import '../tasks/actions.dart';
 import '../widgets/overlay_card.dart';
 import 'block.dart';
+import 'find.dart';
 import 'markdown.dart';
 import 'block_tile.dart';
 import 'page_session.dart';
@@ -96,6 +98,9 @@ class PageEditorState extends State<PageEditor> {
       n.dispose();
     }
     _session.dispose();
+    _find.dispose();
+    _replace.dispose();
+    _findFocus.dispose();
     super.dispose();
   }
 
@@ -567,6 +572,7 @@ class PageEditorState extends State<PageEditor> {
         const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () => unawaited(flush()),
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): () => widget.onQuickSwitch?.call(),
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () => widget.onQuickSwitch?.call(),
+        ...offWebKeyBindings(LogicalKeyboardKey.keyF, () => _openFind()),
       },
       child: Focus(
         autofocus: true,
@@ -576,6 +582,7 @@ class PageEditorState extends State<PageEditor> {
           children: [
             _topBar(colors, crumbs),
             if (doc.coverColor != null) _cover(colors, doc.coverColor!),
+            _findBar(colors),
             Expanded(
               child: Center(
                 child: ConstrainedBox(
@@ -652,7 +659,184 @@ class PageEditorState extends State<PageEditor> {
                 ),
               ),
             ),
+            _statsBar(colors),
           ],
+        ),
+      ),
+    );
+  }
+
+  bool _findOpen = false;
+  bool _replaceOpen = false;
+  final _find = TextEditingController();
+  final _replace = TextEditingController();
+  final _findFocus = FocusNode();
+  int _findIndex = 0;
+
+  List<FindHit> get _hits => findInBlocks(_session.doc.visibleBlocks(), _find.text);
+
+  void _openFind({bool replace = false}) {
+    setState(() {
+      _findOpen = true;
+      if (replace) _replaceOpen = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _findFocus.requestFocus();
+    });
+  }
+
+  void _closeFind() {
+    setState(() {
+      _findOpen = false;
+      _replaceOpen = false;
+    });
+  }
+
+  void _stepFind(int delta) {
+    final hits = _hits;
+    if (hits.isEmpty) return;
+    setState(() => _findIndex = (_findIndex + delta) % hits.length);
+    _showHit(hits[_findIndex]);
+  }
+
+  void _showHit(FindHit hit) {
+    setState(() => _focusId = hit.blockId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _nodes[hit.blockId]?.context;
+      if (ctx == null || !ctx.mounted) return;
+      Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 150));
+      final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
+      editable?.controller.selection = TextSelection(baseOffset: hit.start, extentOffset: hit.end);
+    });
+  }
+
+  void _replaceHit(FindHit hit) {
+    final block = _session.doc.byId(hit.blockId);
+    if (block == null) return;
+    final text = block.text.replaceRange(hit.start, hit.end, _replace.text);
+    _session.doc.setText(
+      hit.blockId,
+      text,
+      replaceStart: hit.start,
+      deleted: hit.end - hit.start,
+      inserted: _replace.text.length,
+    );
+    _session.markBlockDirty(hit.blockId);
+  }
+
+  void _replaceCurrent() {
+    final hits = _hits;
+    if (hits.isEmpty) return;
+    _replaceHit(hits[_findIndex % hits.length]);
+    final after = _hits;
+    if (after.isNotEmpty) {
+      _findIndex = _findIndex % after.length;
+      _showHit(after[_findIndex]);
+    }
+    setState(() {});
+  }
+
+  void _replaceAll() {
+    final hits = _hits;
+    if (hits.isEmpty) return;
+    // From the end so offsets of earlier hits stay valid.
+    for (final hit in hits.reversed) {
+      _replaceHit(hit);
+    }
+    setState(() => _findIndex = 0);
+  }
+
+  Widget _findBar(AppColors colors) {
+    if (!_findOpen) return const SizedBox.shrink();
+    final hits = _hits;
+    final label = _find.text.isEmpty ? '' : (hits.isEmpty ? '无结果' : '${(_findIndex % hits.length) + 1}/${hits.length}');
+    return Container(
+      key: const Key('editorFindBar'),
+      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.separator))),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.search, size: 18),
+              const SizedBox(width: Space.s),
+              Expanded(
+                child: TextField(
+                  key: const Key('editorFindField'),
+                  controller: _find,
+                  focusNode: _findFocus,
+                  decoration: const InputDecoration(hintText: '在本页查找', border: InputBorder.none, isDense: true),
+                  onChanged: (_) => setState(() => _findIndex = 0),
+                  onSubmitted: (_) => _stepFind(1),
+                ),
+              ),
+              Text(label, key: const Key('editorFindCount'), style: AppText.caption.style.copyWith(color: colors.text3)),
+              IconButton(
+                key: const Key('editorFindPrev'),
+                tooltip: '上一个',
+                onPressed: hits.isEmpty ? null : () => _stepFind(-1),
+                icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+              ),
+              IconButton(
+                key: const Key('editorFindNext'),
+                tooltip: '下一个',
+                onPressed: hits.isEmpty ? null : () => _stepFind(1),
+                icon: const Icon(Icons.keyboard_arrow_down, size: 20),
+              ),
+              IconButton(
+                tooltip: _replaceOpen ? '收起替换' : '替换',
+                onPressed: () => setState(() => _replaceOpen = !_replaceOpen),
+                icon: const Icon(Icons.find_replace, size: 20),
+              ),
+              IconButton(
+                key: const Key('editorFindClose'),
+                tooltip: '关闭',
+                onPressed: _closeFind,
+                icon: const Icon(Icons.close, size: 20),
+              ),
+            ],
+          ),
+          if (_replaceOpen)
+            Row(
+              children: [
+                const Icon(Icons.edit_outlined, size: 18),
+                const SizedBox(width: Space.s),
+                Expanded(
+                  child: TextField(
+                    key: const Key('editorReplaceField'),
+                    controller: _replace,
+                    decoration: const InputDecoration(hintText: '替换为', border: InputBorder.none, isDense: true),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('editorReplaceOne'),
+                  onPressed: hits.isEmpty ? null : _replaceCurrent,
+                  child: const Text('替换'),
+                ),
+                TextButton(
+                  key: const Key('editorReplaceAll'),
+                  onPressed: hits.isEmpty ? null : _replaceAll,
+                  child: const Text('全部替换'),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statsBar(AppColors colors) {
+    final stats = textStats(_session.doc.blocks, title: _session.doc.title);
+    if (stats.chars == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Text(
+          '${stats.words} 字词 · ${stats.chars} 字符',
+          key: const Key('editorStats'),
+          style: AppText.caption.style.copyWith(color: colors.text3),
         ),
       ),
     );
@@ -738,10 +922,12 @@ class PageEditorState extends State<PageEditor> {
           onSelected: (value) {
             if (value == 'markdown') unawaited(_exportMarkdown());
             if (value == 'copy') unawaited(_copyMarkdown());
+            if (value == 'find') _openFind();
           },
           itemBuilder: (context) => const [
             PopupMenuItem(value: 'markdown', child: Text('导出为 Markdown')),
             PopupMenuItem(value: 'copy', child: Text('复制为 Markdown')),
+            PopupMenuItem(value: 'find', child: Text('在本页查找')),
           ],
         ),
         TextButton(
