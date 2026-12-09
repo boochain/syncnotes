@@ -15,7 +15,7 @@ class PageTreeEntry {
 }
 
 bool isPageItem(Item item) =>
-    item.lifecycle == Lifecycle.active && (item.type == 'page' || item.type == 'note');
+    item.lifecycle == Lifecycle.active && (item.type == 'page' || item.type == 'note') && !isTemplate(item);
 
 /// Child pages nest under a parent page; a page whose parent is a folder or missing sits at the root.
 List<PageTreeEntry> buildPageTree(Map<String, Item> items, {required Set<String> expanded}) {

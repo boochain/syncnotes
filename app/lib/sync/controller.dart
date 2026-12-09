@@ -39,6 +39,8 @@ class SyncNowResult {
   final String message;
 }
 
+const Object _sameParent = Object();
+
 /// Session, transport, offline queue and first-class conflict copies.
 class SyncController extends ChangeNotifier {
   SyncController({
@@ -890,20 +892,24 @@ class SyncController extends ChangeNotifier {
 
   /// Copy a note/page with its blocks (nesting kept), or any other item with
   /// its payload. Attachments are shared by id, not copied. Returns the copy.
-  Future<Item?> duplicateItem(String id) async {
+  Future<Item?> duplicateItem(String id, {String? titleSuffix = ' 副本', String? title, Object? parentId = _sameParent}) async {
     final source = items[id];
     if (source == null || session == null) return null;
     final payload = Map<String, dynamic>.from(source.payload);
-    for (final key in const ['conflict', 'conflict_of', 'conflict_revision', 'pinned', 'read_at']) {
+    for (final key in const ['conflict', 'conflict_of', 'conflict_revision', 'pinned', 'read_at', 'template']) {
       payload.remove(key);
     }
-    for (final key in const ['title', 'name', 'filename']) {
-      final v = payload[key];
-      if (v is String && v.isNotEmpty) payload[key] = '$v 副本';
+    if (title != null) {
+      payload['title'] = title;
+    } else if (titleSuffix != null) {
+      for (final key in const ['title', 'name', 'filename']) {
+        final v = payload[key];
+        if (v is String && v.isNotEmpty) payload[key] = '$v$titleSuffix';
+      }
     }
     final copy = await enqueueRecord(
       type: source.type,
-      parentId: source.parentId,
+      parentId: identical(parentId, _sameParent) ? source.parentId : parentId as String?,
       payload: payload,
       flush: false,
     );
@@ -927,6 +933,22 @@ class SyncController extends ChangeNotifier {
     }
     unawaited(syncNow());
     return items[copy.id] ?? copy;
+  }
+
+  /// Copies a page (with its blocks) into the hidden template list.
+  Future<Item?> saveAsTemplate(String id) async {
+    final copy = await duplicateItem(id, titleSuffix: null);
+    if (copy == null) return null;
+    await enqueueUpdate(copy.id, payload: {'template': true}, flush: false);
+    unawaited(syncNow());
+    return items[copy.id];
+  }
+
+  /// Creates a page from a template, placed in [parentId] (the inbox by default).
+  Future<Item?> createFromTemplate(String templateId, {String? parentId}) async {
+    final source = items[templateId];
+    if (source == null || !isTemplate(source)) return null;
+    return duplicateItem(templateId, titleSuffix: null, parentId: parentId);
   }
 
   Future<void> moveTo(String id, String? folderId) async {

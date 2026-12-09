@@ -21,6 +21,8 @@ import '../widgets/wallpaper.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
 import 'inbox_actions.dart';
+import 'template_picker.dart';
+import 'trash_page.dart';
 import 'inbox_canvas.dart';
 import '../tasks/model.dart';
 import 'inbox_note_page.dart';
@@ -267,6 +269,23 @@ class InboxPageState extends State<InboxPage> {
     if (name == null || name.isEmpty || !mounted) return;
     final item = await sync.createNote(title: name, parentId: _folderId);
     if (mounted) openPage(item);
+  }
+
+  Future<void> _createFromTemplate(SyncController sync) async {
+    final id = await showTemplatePicker(context, sync);
+    if (id == null || !mounted) return;
+    if (id.startsWith('open:')) {
+      final t = sync.items[id.substring(5)];
+      if (t != null) openPage(t);
+      return;
+    }
+    if (id.startsWith('delete:')) {
+      await sync.trashItem(id.substring(7));
+      if (mounted) showTrashUndoBar(context, sync, [id.substring(7)]);
+      return;
+    }
+    final item = await sync.createFromTemplate(id, parentId: _folderId);
+    if (item != null && mounted) openPage(item);
   }
 
   Future<void> _createFolder(SyncController sync) async {
@@ -595,6 +614,8 @@ class InboxPageState extends State<InboxPage> {
         switch (value) {
           case 'note':
             _createNote(sync);
+          case 'template':
+            _createFromTemplate(sync);
           case 'folder':
             _createFolder(sync);
           case 'file':
@@ -603,6 +624,7 @@ class InboxPageState extends State<InboxPage> {
       },
       itemBuilder: (context) => [
         _menuItem('note', 'inboxCreateNote', Icons.description_outlined, '新建页面', 'page'),
+        _menuItem('template', 'inboxCreateTemplate', Icons.copy_all_outlined, '从模板新建', 'page'),
         _menuItem('folder', 'inboxCreateFolder', Icons.create_new_folder_outlined, '新建文件夹', 'folder'),
         _menuItem('file', 'inboxCreateFile', Icons.upload_file_rounded, '添加文件', 'file'),
       ],

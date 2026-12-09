@@ -75,6 +75,9 @@ class EditorDocument {
     _redo.clear();
   }
 
+  /// Records an undo point for a bulk change such as a Markdown import.
+  void recordImportUndo() => _pushUndo();
+
   void undo() {
     if (_undo.isEmpty) return;
     _redo.add(

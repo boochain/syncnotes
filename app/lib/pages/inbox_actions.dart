@@ -106,6 +106,16 @@ Future<void> showItemActions({
                   );
                 }
               }),
+            if (isNoteType(item.type))
+              _action(context, key: 'actionSaveTemplate', label: '另存为模板', onTap: () async {
+                Navigator.pop(context);
+                final t = await sync.saveAsTemplate(item.id);
+                if (t != null && context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    const SnackBar(content: Text('已另存为模板，可在「新建 → 从模板新建」使用')),
+                  );
+                }
+              }),
             _action(context, key: 'actionTrash', label: '移入回收站', danger: true, onTap: () async {
               Navigator.pop(context);
               await sync.trashItem(item.id);

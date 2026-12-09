@@ -19,6 +19,8 @@ import '../widgets/overlay_card.dart';
 import 'block.dart';
 import 'find.dart';
 import 'markdown.dart';
+import 'markdown_import.dart';
+import 'markdown_import_dialog.dart';
 import 'block_tile.dart';
 import 'page_session.dart';
 import 'page_tree.dart';
@@ -292,6 +294,26 @@ class PageEditorState extends State<PageEditor> {
   Future<void> _copyMarkdown() async {
     await Clipboard.setData(ClipboardData(text: _markdown()));
     _say('已复制为 Markdown');
+  }
+
+  Future<void> _importMarkdown() async {
+    final source = await showMarkdownImportDialog(context);
+    if (source == null || !mounted) return;
+    final parsed = parseMarkdown(source);
+    final n = appendImportedBlocks(_session.doc, parsed.blocks);
+    final title = parsed.title?.trim() ?? '';
+    if (title.isNotEmpty && _session.doc.title.trim().isEmpty) {
+      _session.doc.title = title;
+      _title.text = title;
+    }
+    _structure();
+    _say(n == 0 ? '没有可导入的内容' : '已导入 $n 个块');
+  }
+
+  Future<void> _saveTemplate() async {
+    await _session.flush();
+    final t = await _session.sync.saveAsTemplate(_session.pageId);
+    _say(t == null ? '没能保存模板' : '已另存为模板，可在「新建 → 从模板新建」使用');
   }
 
   void _say(String message) {
@@ -923,11 +945,15 @@ class PageEditorState extends State<PageEditor> {
             if (value == 'markdown') unawaited(_exportMarkdown());
             if (value == 'copy') unawaited(_copyMarkdown());
             if (value == 'find') _openFind();
+            if (value == 'import') unawaited(_importMarkdown());
+            if (value == 'template') unawaited(_saveTemplate());
           },
-          itemBuilder: (context) => const [
+          itemBuilder: (context) => [
             PopupMenuItem(value: 'markdown', child: Text('导出为 Markdown')),
             PopupMenuItem(value: 'copy', child: Text('复制为 Markdown')),
             PopupMenuItem(value: 'find', child: Text('在本页查找')),
+            PopupMenuItem(value: 'import', child: Text('导入 Markdown…')),
+            if (_session.sync.items[_session.pageId] case final p? when !isTemplate(p)) PopupMenuItem(value: 'template', child: Text('另存为模板')),
           ],
         ),
         TextButton(

@@ -59,6 +59,10 @@ bool isCalendarType(String type) => type == 'calendar' || type == 'event';
 
 bool isNoteType(String type) => type == 'note' || type == 'page';
 
+/// Pages kept as templates: hidden from the inbox list and the page tree,
+/// offered under "从模板新建".
+bool isTemplate(Item item) => item.payload['template'] == true;
+
 bool isFileType(String type) => type == 'file' || type == 'folder';
 
 String typeLabel(String type) => switch (type) {
@@ -253,7 +257,7 @@ List<Item> selectInboxItems({
   final tagKey = tag?.trim().toLowerCase();
   final list = items.values.where((item) {
     if (item.lifecycle != Lifecycle.active) return false;
-    if (item.type == 'block') return false;
+    if (item.type == 'block' || isTemplate(item)) return false;
     if (isCalendarType(item.type)) return false;
     if (!kindMatches(item.type)) return false;
     if (tagKey != null && tagKey.isNotEmpty && !itemTags(item).any((t) => t.toLowerCase() == tagKey)) {
