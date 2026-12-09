@@ -124,9 +124,15 @@ class AppSidebar extends StatelessWidget {
         ),
       ),
     );
-    // Over a wallpaper the shell paints one base-layer frost behind both the
-    // sidebar and the pages (no second acrylic pane, no seam).
-    if (overWallpaper) return body;
+    // Over a wallpaper the sidebar is one frosted pane (blur + tint sized for
+    // AA); the pages beside it are separate cards, never a second pane on top.
+    if (overWallpaper) {
+      return FrostSurface(
+        sigma: frostSigma,
+        tint: paneFill(context, colors, base: colors.sidebar),
+        child: body,
+      );
+    }
     return FrostSurface(enableBlur: false, child: body);
   }
 
@@ -220,22 +226,24 @@ class AppSidebar extends StatelessWidget {
     return Material(
       color: colors.isDark ? colors.fill : colors.background,
       borderRadius: BorderRadius.circular(Radii.small),
-      child: InkWell(
-        key: const Key('sidebarQuickSwitch'),
-        onTap: onQuickSwitch,
-        borderRadius: BorderRadius.circular(Radii.small),
-        child: Container(
-          height: Sizes.control,
-          padding: const EdgeInsets.symmetric(horizontal: Space.s + 2),
-          child: Row(
-            children: [
-              SizedBox(width: 20, child: Icon(Icons.search_rounded, size: 18, color: colors.text3)),
-              const SizedBox(width: Space.s + 2),
-              Expanded(
-                child: Text('搜索', style: AppText.body.style.copyWith(color: colors.text3)),
-              ),
-              const KeyCap('Ctrl K'),
-            ],
+      child: Tooltip(
+        message: '搜索（Ctrl K）',
+        child: InkWell(
+          key: const Key('sidebarQuickSwitch'),
+          onTap: onQuickSwitch,
+          borderRadius: BorderRadius.circular(Radii.small),
+          child: Container(
+            height: Sizes.control,
+            padding: const EdgeInsets.symmetric(horizontal: Space.s + 2),
+            child: Row(
+              children: [
+                SizedBox(width: 20, child: Icon(Icons.search_rounded, size: 20, color: colors.text3)),
+                const SizedBox(width: Space.s + 2),
+                Expanded(
+                  child: Text('搜索', style: AppText.body.style.copyWith(color: colors.text3)),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -372,23 +380,15 @@ class AppSidebar extends StatelessWidget {
               height: 8,
               decoration: BoxDecoration(color: danger ? colors.danger : colors.accentFill, shape: BoxShape.circle),
             )
+          // A plain count, no pill: color only says what it is (overdue = red,
+          // unread = accent).
           : Container(
               key: danger ? const Key('tasksOverdueBadge') : const Key('inboxUnreadBadge'),
               constraints: const BoxConstraints(minWidth: 20),
-              height: 18,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: danger ? colors.danger : colors.accentFill,
-                borderRadius: BorderRadius.circular(Radii.pill),
-              ),
+              alignment: Alignment.centerRight,
               child: Text(
                 count > 99 ? '99+' : '$count',
-                style: AppText.label.style.copyWith(
-                  color: danger && colors.isDark ? const Color(0xFF2A0A0A) : Colors.white,
-                  fontSize: 11,
-                  height: 1.2,
-                ),
+                style: AppText.label.style.copyWith(color: danger ? colors.danger : colors.accent, fontSize: 12),
               ),
             );
     }
@@ -462,7 +462,7 @@ class AppSidebar extends StatelessWidget {
               child: Center(
                 child: emoji != null && emoji.isNotEmpty
                     ? Text(emoji, style: const TextStyle(fontSize: 14, height: 1))
-                    : Icon(Icons.description_outlined, size: 18, color: on ? colors.accent : colors.text3),
+                    : Icon(Icons.description_outlined, size: 20, color: on ? colors.accent : colors.text3),
               ),
             ),
             const SizedBox(width: Space.s + 2),

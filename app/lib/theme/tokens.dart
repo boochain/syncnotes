@@ -59,7 +59,7 @@ abstract final class Elevation {
 /// Mobile (narrow, including a narrow Flutter web window): 12dp.
 /// Desktop / wide web: 24px. Both add the system safe area.
 abstract final class PageInsets {
-  static const mobile = 12.0;
+  static const mobile = 16.0;
   static const desktop = 24.0;
 
   static bool isWide(Size size) => size.width >= kWideBreakpoint;

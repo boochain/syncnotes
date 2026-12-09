@@ -243,8 +243,9 @@ ThemeData buildAppTheme(Brightness brightness) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: colors.text,
-        side: BorderSide(color: colors.stroke),
-        backgroundColor: colors.elevated,
+        // Secondary buttons are a quiet neutral fill, not an outlined box.
+        side: BorderSide.none,
+        backgroundColor: colors.isDark ? const Color(0x14FFFFFF) : const Color(0x0D000000),
         minimumSize: const Size(64, Sizes.input),
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
         shape: rounded(Radii.small),
@@ -297,8 +298,9 @@ List<BoxShadow> elevationShadow(bool dark) => [
 List<BoxShadow> restShadow(bool dark) => dark
     ? const []
     : const [
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), blurRadius: 1),
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.06), offset: Offset(0, 1), blurRadius: 3),
+        // Fluent-style soft pair: 0 1 2 6%, 0 2 8 4%. No hard edge.
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.06), offset: Offset(0, 1), blurRadius: 2),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), offset: Offset(0, 2), blurRadius: 8),
       ];
 
 /// Resting card: barely-there ambient plus key shadow (Fluent "shadow4").

@@ -17,7 +17,6 @@ import '../tasks/model.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
 import '../theme/colors.dart';
-import 'frost.dart';
 import 'wallpaper.dart';
 import '../theme/motion.dart';
 import '../theme/typography.dart';
@@ -414,9 +413,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
               // Base layer over a wallpaper: one ordinary frost (matte on
               // Windows/web) behind sidebar and pages, like Mica. Content
               // cards sit on top of it.
-              child: wallpaper
-                  ? FrostSurface(sigma: 24, tint: colors.sidebar.withValues(alpha: 0.86), child: body)
-                  : body,
+              child: wallpaper ? _BaseWash(child: body) : body,
             ),
           ),
         ),
@@ -424,52 +421,58 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     );
   }
 
-  /// One title for the narrow shell. Pages no longer repeat it under an AppBar.
+  /// Narrow shell bar, M3 center-aligned top app bar: menu and search glyphs
+  /// sit on the 16dp page margin (48dp buttons, 24dp glyphs, 4dp inset) and the
+  /// title is centered between them.
   Widget _narrowBar(AppColors colors, SyncController? sync) {
     return SizedBox(
       height: 52,
-      child: Row(
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          const SizedBox(width: Space.xs),
-          IconButton(
-            key: const Key('openDrawer'),
-            tooltip: '打开菜单',
-            icon: Icon(Icons.menu_rounded, color: colors.text),
-            onPressed: toggleSidebar,
-          ),
-          const SizedBox(width: Space.xs),
-          Expanded(
+          Padding(
+            key: const Key('narrowTitle'),
+            padding: const EdgeInsets.symmetric(horizontal: 64),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
                   child: Text(
                     _dest.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.headline.style.copyWith(color: colors.text),
+                    style: AppText.title.style.copyWith(color: colors.text),
                   ),
                 ),
-                if (sync != null) ...[
-                  const SizedBox(width: Space.s),
-                  Tooltip(
-                    message: syncStatusLabel(sync.status),
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(color: syncStatusColor(sync.status, colors), shape: BoxShape.circle),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
-          IconButton(
-            key: const Key('narrowSearch'),
-            tooltip: '搜索',
-            icon: Icon(Icons.search_rounded, color: colors.text),
-            onPressed: _quickSwitch,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: Space.xs),
+              child: IconButton(
+                key: const Key('openDrawer'),
+                iconSize: 24,
+                tooltip: '打开菜单',
+                icon: Icon(Icons.menu_rounded, color: colors.text),
+                onPressed: toggleSidebar,
+              ),
+            ),
           ),
-          const SizedBox(width: Space.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: Space.xs),
+              child: IconButton(
+                key: const Key('narrowSearch'),
+                iconSize: 24,
+                tooltip: '搜索',
+                icon: Icon(Icons.search_rounded, color: colors.text),
+                onPressed: _quickSwitch,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -507,4 +510,29 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     ShellDestination.trash => TrashPage(key: _trash),
     ShellDestination.transfers => const TransfersPage(),
   };
+}
+
+/// The base layer over a wallpaper: the image stays sharp, with just enough
+/// wash that titles and section labels (text2) keep AA. Sidebar and cards are
+/// frosted panes on top of this.
+class _BaseWash extends StatelessWidget {
+  const _BaseWash({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final tint = colors.isDark ? Colors.black : colors.sidebar;
+    final alpha = frostAlphaFor(
+      tint: tint,
+      text: colors.text2,
+      dark: colors.isDark,
+      tone: WallpaperScope.toneOf(context),
+      floor: colors.isDark ? 0.30 : 0.18,
+    );
+    return ColoredBox(
+      color: tint.withValues(alpha: alpha),
+      child: child,
+    );
+  }
 }

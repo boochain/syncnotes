@@ -21,12 +21,7 @@ bool frostUsesBlur({
   required bool windows,
   required double sigma,
 }) {
-  return enableBlur &&
-      !reduceMotion &&
-      !envDisabled &&
-      !web &&
-      !windows &&
-      sigma > 0;
+  return enableBlur && !reduceMotion && !envDisabled && !web && !windows && sigma > 0;
 }
 
 /// Ordinary frosted glass: a gaussian blur plus a matte tint.
@@ -60,10 +55,7 @@ class FrostSurface extends StatelessWidget {
   final BorderRadius? borderRadius;
 
   static bool get envDisabled {
-    const compiled = String.fromEnvironment(
-      'SYNCNOTES_GLASS',
-      defaultValue: '',
-    );
+    const compiled = String.fromEnvironment('SYNCNOTES_GLASS', defaultValue: '');
     if (compiled == '0') return true;
     return glassDisabledByEnvironment();
   }
@@ -83,21 +75,19 @@ class FrostSurface extends StatelessWidget {
     );
     // A failed backdrop sample must not leave a translucent hole. Blur, when
     // it is allowed, stays matte (92%) so body text keeps its contrast.
-    final tint = this.tint ??
-        colors.sidebar.withValues(alpha: useBlur ? 0.92 : 1);
+    // Without a blur there is nothing to soften the image, so the tint goes
+    // matte (>= 90%) and text keeps its contrast.
+    var tint = this.tint ?? colors.sidebar.withValues(alpha: useBlur ? 0.92 : 1);
+    if (!useBlur && tint.a < 0.9) tint = tint.withValues(alpha: 0.9);
     final decoration = BoxDecoration(color: tint, borderRadius: borderRadius);
     final body = DecoratedBox(decoration: decoration, child: child);
     if (!useBlur) {
-      return borderRadius == null
-          ? body
-          : ClipRRect(borderRadius: borderRadius!, child: body);
+      return borderRadius == null ? body : ClipRRect(borderRadius: borderRadius!, child: body);
     }
     final filtered = BackdropFilter(
       filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
       child: body,
     );
-    return borderRadius == null
-        ? filtered
-        : ClipRRect(borderRadius: borderRadius!, child: filtered);
+    return borderRadius == null ? filtered : ClipRRect(borderRadius: borderRadius!, child: filtered);
   }
 }

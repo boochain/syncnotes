@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/wallpaper.dart';
+
 /// Color roles for light and dark. Neutrals follow the Windows 11 / Fluent 2
 /// layering (a gray shell, white or near-black content layer, hairline
 /// strokes); the accent is Fluent's communication blue.
@@ -131,7 +133,41 @@ class AppColors {
 
   static AppColors of(Brightness brightness) => brightness == Brightness.dark ? dark : light;
 
-  static AppColors ofContext(BuildContext context) => of(Theme.of(context).brightness);
+  /// Colors for panes that show a wallpaper through frost: secondary text is
+  /// one step stronger, so the tint can stay translucent and still reach 4.5:1
+  /// (Fluent: text on acrylic uses its own, stronger fills).
+  AppColors get overWallpaper => isDark
+      ? copyText(text2: const Color(0xFFD4D5DA), text3: const Color(0xFFC0C1C7))
+      : copyText(text2: const Color(0xFF3F4046), text3: const Color(0xFF52545B));
+
+  AppColors copyText({required Color text2, required Color text3}) => AppColors(
+    background: background,
+    sidebar: sidebar,
+    elevated: elevated,
+    fill: fill,
+    separator: separator,
+    stroke: stroke,
+    text: text,
+    text2: text2,
+    text3: text3,
+    accent: accent,
+    accentFill: accentFill,
+    onAccent: onAccent,
+    accentContainer: accentContainer,
+    onAccentContainer: onAccentContainer,
+    danger: danger,
+    success: success,
+    warning: warning,
+    hover: hover,
+    pressed: pressed,
+    selected: selected,
+    scrim: scrim,
+  );
+
+  static AppColors ofContext(BuildContext context) {
+    final base = of(Theme.of(context).brightness);
+    return WallpaperScope.of(context) ? base.overWallpaper : base;
+  }
 }
 
 /// Categorical tint for an item type or a tag: a readable foreground plus a

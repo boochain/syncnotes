@@ -11,6 +11,7 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import 'frost.dart';
 import 'wallpaper.dart';
 
 /// True when the pointer is a mouse (desktop, web). Hover-only affordances
@@ -116,6 +117,7 @@ class PillSegmented<T> extends StatelessWidget {
     required this.onChanged,
     this.iconOnly = false,
     this.dense = false,
+    this.expand = false,
   });
 
   final List<Segment<T>> segments;
@@ -123,6 +125,9 @@ class PillSegmented<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
   final bool iconOnly;
   final bool dense;
+
+  /// Fill the available width; every segment gets an equal share.
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +137,13 @@ class PillSegmented<T> extends StatelessWidget {
       height: height,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.small + 1)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [for (final s in segments) _segment(context, colors, s)]),
+      child: Row(
+        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          for (final s in segments)
+            if (expand) Expanded(child: _segment(context, colors, s)) else _segment(context, colors, s),
+        ],
+      ),
     );
   }
 
@@ -142,6 +153,7 @@ class PillSegmented<T> extends StatelessWidget {
     final reduce = MediaQuery.disableAnimationsOf(context);
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (s.icon != null) Icon(s.icon, size: 16, color: on ? colors.accent : fg),
         if (s.icon != null && !iconOnly) const SizedBox(width: Space.xs + 2),
@@ -162,7 +174,7 @@ class PillSegmented<T> extends StatelessWidget {
         borderRadius: BorderRadius.circular(Radii.small - 1),
         boxShadow: on ? restShadow(colors.isDark) : null,
       ),
-      child: content,
+      child: expand ? FittedBox(fit: BoxFit.scaleDown, child: content) : content,
     );
     final tap = Semantics(
       button: true,
@@ -209,14 +221,18 @@ class TintedIconTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Restrained palette: one neutral tile and a neutral line icon for every
+    // type. [tint] is kept for API compatibility (and categorical charts), but
+    // the default UI no longer colors icons per type.
+    final colors = AppColors.ofContext(context);
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: tint.container, borderRadius: BorderRadius.circular(size * 0.28)),
+      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(size * 0.28)),
       child: emoji != null
           ? Text(emoji!, style: TextStyle(fontSize: size * 0.5, height: 1))
-          : Icon(icon, size: size * 0.5, color: tint.foreground),
+          : Icon(icon, size: size * 0.55, color: colors.text2),
     );
   }
 }
@@ -233,25 +249,22 @@ class MetaChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final fg = tint?.foreground ?? colors.text2;
-    return Container(
+    // Flat neutral metadata. Only a status color (danger) survives; types,
+    // priorities and tags are plain gray text.
+    final fg = tint != null && tint!.foreground == colors.danger ? colors.danger : colors.text2;
+    return SizedBox(
       height: 20,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        color: tint?.container ?? colors.fill,
-        borderRadius: BorderRadius.circular(Radii.extraSmall + 1),
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: 3)],
+          if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 200),
             child: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: (strong ? AppText.label : AppText.caption).style.copyWith(color: fg, fontSize: 11.5, height: 1.2),
+              style: (strong ? AppText.label : AppText.caption).style.copyWith(color: fg, fontSize: 12.5, height: 1.2),
             ),
           ),
         ],
@@ -384,13 +397,27 @@ class SkeletonList extends StatelessWidget {
   }
 }
 
+/// Blur radius of every frosted pane (Fluent Acrylic ~30, Apple regular ~20).
+const frostSigma = 24.0;
+
 /// Fill of a content-layer card on the base layer (Windows 11 "card pattern":
 /// the content layer is split into cards, no outer container). Light: white
 /// on the grey base; dark: a lighter grey on the dark base. Over a wallpaper
 /// the card stays nearly opaque so text keeps 4.5:1.
-Color cardFill(AppColors colors, {bool wallpaper = false}) {
-  final base = colors.isDark ? colors.elevated : colors.background;
-  return wallpaper ? base.withValues(alpha: colors.isDark ? 0.90 : 0.92) : base;
+Color cardFill(AppColors colors) => colors.isDark ? colors.elevated : colors.background;
+
+/// Fill of a pane: opaque without a wallpaper; over one, translucent by
+/// exactly as much as keeps the weakest text at AA ([frostAlphaFor]).
+Color paneFill(BuildContext context, AppColors colors, {Color? base, Color? text}) {
+  final fill = base ?? cardFill(colors);
+  if (!WallpaperScope.of(context)) return fill;
+  final a = frostAlphaFor(
+    tint: fill,
+    text: text ?? colors.text3,
+    dark: colors.isDark,
+    tone: WallpaperScope.toneOf(context),
+  );
+  return fill.withValues(alpha: a);
 }
 
 /// Neutral wash for controls that sit directly on the base layer (segmented
@@ -410,19 +437,22 @@ class SurfaceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final r = BorderRadius.circular(radius);
+    final body = Material(
+      type: MaterialType.transparency,
+      child: padding == null ? child : Padding(padding: padding!, child: child),
+    );
+    // Over a wallpaper the card is one frosted pane: blur + tint, no second
+    // blur behind it. Elsewhere it is a plain fill.
+    final frosted = WallpaperScope.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
+        color: frosted ? null : cardFill(colors),
         borderRadius: r,
         boxShadow: restShadow(colors.isDark),
       ),
-      child: ClipRRect(
-        borderRadius: r,
-        child: Material(
-          type: MaterialType.transparency,
-          child: padding == null ? child : Padding(padding: padding!, child: child),
-        ),
-      ),
+      child: frosted
+          ? FrostSurface(sigma: frostSigma, tint: paneFill(context, colors), borderRadius: r, child: body)
+          : ClipRRect(borderRadius: r, child: body),
     );
   }
 }
@@ -448,26 +478,15 @@ class SectionCard extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: Space.s),
               child: Text(title!, style: AppText.label.style.copyWith(color: colors.text2)),
             ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
-              borderRadius: BorderRadius.circular(Radii.card),
-              boxShadow: restShadow(colors.isDark),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(Radii.card),
-              child: Material(
-                type: MaterialType.transparency,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < children.length; i++) ...[
-                      if (i > 0) Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
-                      children[i],
-                    ],
-                  ],
-                ),
-              ),
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i > 0) Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
+                  children[i],
+                ],
+              ],
             ),
           ),
           if (footer != null)
