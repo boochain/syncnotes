@@ -19,6 +19,7 @@ import '../widgets/sync_status.dart';
 import '../widgets/ui.dart';
 import '../widgets/frost.dart';
 import '../widgets/item_card.dart';
+import '../widgets/list_motion.dart';
 import '../widgets/wallpaper.dart';
 import '../theme/motion.dart';
 import 'inbox_actions.dart';
@@ -45,6 +46,7 @@ enum InboxFilter { all, messages, notes, files }
 enum InboxView { list, canvas }
 
 class InboxPageState extends State<InboxPage> {
+  final _motion = KeyedListMotion<Item>((i) => i.id);
   InboxFilter _filter = InboxFilter.all;
   String? _tag;
   InboxView _view = InboxView.list;
@@ -63,6 +65,7 @@ class InboxPageState extends State<InboxPage> {
 
   @override
   void dispose() {
+    _motion.dispose();
     _composer.dispose();
     _search.dispose();
     _searchFocus.dispose();
@@ -450,6 +453,15 @@ class InboxPageState extends State<InboxPage> {
         } else {
           list = _ItemList(
             items: rows,
+            motion: _motion,
+            drawn: _motion.merge(
+              rows,
+              rebuild: () {
+                if (mounted) setState(() {});
+              },
+              enabled: !Motion.reduced(context),
+              scope: (_filter, _kind, _folderId, _query, _tag),
+            ),
             sync: sync,
             all: sync?.items ?? const {},
             searching: _query.trim().isNotEmpty,
@@ -945,6 +957,8 @@ class _StatusLine extends StatelessWidget {
 class _ItemList extends StatelessWidget {
   const _ItemList({
     required this.items,
+    required this.motion,
+    required this.drawn,
     required this.sync,
     required this.all,
     required this.searching,
@@ -954,6 +968,8 @@ class _ItemList extends StatelessWidget {
   });
 
   final List<Item> items;
+  final KeyedListMotion<Item> motion;
+  final List<({Item item, String key})> drawn;
   final SyncController? sync;
   final Map<String, Item> all;
   final bool searching;
@@ -970,33 +986,48 @@ class _ItemList extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     // Folders stay on top (Files / Finder); everything else is grouped by day.
-    final folders = items.where((i) => i.isFolder).toList();
-    final pinned = items.where((i) => !i.isFolder && isPinned(i)).toList();
-    final groups = <DateBucket, List<Item>>{};
-    for (final item in items.where((i) => !i.isFolder && !isPinned(i))) {
+    // [drawn] is [items] plus rows that are animating out.
+    final folders = drawn.where((d) => d.item.isFolder).toList();
+    final pinned = drawn.where((d) => !d.item.isFolder && isPinned(d.item)).toList();
+    final groups = <DateBucket, List<({Item item, String key})>>{};
+    for (final d in drawn.where((d) => !d.item.isFolder && !isPinned(d.item))) {
+      final item = d.item;
       final b = item.createdAt == 0 && item.updatedAt == 0 ? DateBucket.earlier : dateBucket(stamp(item), now: now);
-      groups.putIfAbsent(b, () => []).add(item);
+      groups.putIfAbsent(b, () => []).add(d);
     }
     for (final g in groups.values) {
-      g.sort((a, b) => stamp(b).compareTo(stamp(a)));
+      g.sort((a, b) => stamp(b.item).compareTo(stamp(a.item)));
     }
     // Over a wallpaper the base layer is translucent, so a pinned header would
     // let rows show through it; it scrolls with the list instead.
     final pin = !WallpaperScope.of(context);
-    Widget section(String label, int count, List<Item> rows) => SliverMainAxisGroup(
+    Widget section(String label, List<({Item item, String key})> rows) => SliverMainAxisGroup(
       slivers: [
-        SliverPersistentHeader(pinned: pin, delegate: _SectionHeader(label, count)),
+        SliverPersistentHeader(
+          pinned: pin,
+          delegate: _SectionHeader(label, rows.where((r) => !motion.isLeaving(r.key)).length),
+        ),
         SliverList.builder(
           itemCount: rows.length,
-          itemBuilder: (context, i) => _InboxRow(
-            item: rows[i],
-            sync: sync,
-            all: all,
-            searching: searching,
-            now: now,
-            onOpen: onOpen,
-            onMore: onMore,
-          ),
+          itemBuilder: (context, i) {
+            final d = rows[i];
+            final entering = motion.isEntering(d.key);
+            return MotionRow(
+              key: ValueKey('${d.key}${entering ? '#in' : ''}'),
+              entering: entering,
+              leaving: motion.isLeaving(d.key),
+              onGone: () => motion.gone(d.key),
+              child: _InboxRow(
+                item: d.item,
+                sync: sync,
+                all: all,
+                searching: searching,
+                now: now,
+                onOpen: onOpen,
+                onMore: onMore,
+              ),
+            );
+          },
         ),
       ],
     );
@@ -1008,10 +1039,10 @@ class _ItemList extends StatelessWidget {
             padding: padding,
             sliver: SliverMainAxisGroup(
               slivers: [
-                if (pinned.isNotEmpty) section('置顶', pinned.length, pinned),
-                if (folders.isNotEmpty) section('文件夹', folders.length, folders),
+                if (pinned.isNotEmpty) section('置顶', pinned),
+                if (folders.isNotEmpty) section('文件夹', folders),
                 for (final b in DateBucket.values)
-                  if (groups[b] != null) section(dateBucketLabel(b), groups[b]!.length, groups[b]!),
+                  if (groups[b] != null) section(dateBucketLabel(b), groups[b]!),
               ],
             ),
           ),

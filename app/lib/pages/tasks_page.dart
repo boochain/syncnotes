@@ -20,6 +20,8 @@ import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
 import '../widgets/item_card.dart';
+import '../widgets/list_motion.dart';
+import '../theme/motion.dart';
 import 'trash_page.dart';
 import 'task_editor.dart';
 import 'task_quick_add.dart';
@@ -41,6 +43,7 @@ class TasksPageState extends State<TasksPage> {
   final _searchFocus = FocusNode();
   String _query = '';
   bool _searchOpen = false;
+  final _motion = KeyedListMotion<TaskRecord>((t) => t.id);
   final _stack = <String>[];
   final _editor = GlobalKey<TaskEditorState>();
 
@@ -61,6 +64,7 @@ class TasksPageState extends State<TasksPage> {
 
   @override
   void dispose() {
+    _motion.dispose();
     _search.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -301,10 +305,33 @@ class TasksPageState extends State<TasksPage> {
             message: sync == null ? null : '还没有符合条件的任务。点「新建」添加一项，或把页面里的待办块加入任务仪表盘。',
             tint: 'task',
           )
-        : ListView.builder(
-            padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.xl),
-            itemCount: rows.length,
-            itemBuilder: (context, i) => _row(context, colors, sync!, byId, rows[i], now),
+        : Builder(
+            builder: (context) {
+              final drawn = _motion.merge(
+                rows,
+                rebuild: () {
+                  if (mounted) setState(() {});
+                },
+                enabled: !Motion.reduced(context),
+                scope: (_list, _sort, _query, _board),
+              );
+              return ListView.builder(
+                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.xl),
+                itemCount: drawn.length,
+                itemBuilder: (context, i) {
+                  final d = drawn[i];
+                  final leaving = _motion.isLeaving(d.key);
+                  final entering = _motion.isEntering(d.key);
+                  return MotionRow(
+                    key: ValueKey('${d.key}${entering ? '#in' : ''}'),
+                    entering: entering,
+                    leaving: leaving,
+                    onGone: () => _motion.gone(d.key),
+                    child: _row(context, colors, sync!, byId, d.item, now),
+                  );
+                },
+              );
+            },
           );
 
     return Column(

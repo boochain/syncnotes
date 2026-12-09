@@ -123,9 +123,7 @@ List<ItemMenuEntry> itemMenuEntries({
         onSelected: () async {
           final t = await sync.saveAsTemplate(item.id);
           if (t != null && context.mounted) {
-            ScaffoldMessenger.maybeOf(
-              context,
-            )?.showSnackBar(const SnackBar(content: Text('已另存为模板，可在「新建 → 从模板新建」使用')));
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('已另存为模板，可在「新建 → 从模板新建」使用')));
           }
         },
       ),
@@ -179,7 +177,6 @@ Future<void> showItemActions({
   );
 }
 
-
 Future<void> showPriorityPicker({
   required BuildContext context,
   required SyncController sync,
@@ -220,11 +217,7 @@ Future<void> showPriorityPicker({
   }
 }
 
-Future<void> showMovePicker({
-  required BuildContext context,
-  required SyncController sync,
-  required Item item,
-}) async {
+Future<void> showMovePicker({required BuildContext context, required SyncController sync, required Item item}) async {
   final folders = sync.folders(excludeId: item.id);
   final target = await showOverlayCard<String?>(
     context: context,
@@ -394,7 +387,9 @@ Future<List<String>?> showTagEditor({
 }) {
   return showOverlayCard<List<String>>(
     context: context,
-    builder: (context) => OverlayCard(child: _TagEditor(sync: sync, current: current)),
+    builder: (context) => OverlayCard(
+      child: _TagEditor(sync: sync, current: current),
+    ),
   );
 }
 
@@ -450,7 +445,12 @@ class _TagEditorState extends State<_TagEditor> {
                   InputChip(
                     key: Key('tagChip-$tag'),
                     label: Text('#$tag'),
-                    onDeleted: () => setState(() => _tags = [for (final t in _tags) if (t != tag) t]),
+                    onDeleted: () => setState(
+                      () => _tags = [
+                        for (final t in _tags)
+                          if (t != tag) t,
+                      ],
+                    ),
                   ),
               ],
             ),
@@ -472,11 +472,7 @@ class _TagEditorState extends State<_TagEditor> {
               runSpacing: Space.xs,
               children: [
                 for (final tag in suggestions)
-                  ActionChip(
-                    key: Key('tagSuggest-$tag'),
-                    label: Text('#$tag'),
-                    onPressed: () => _add(tag),
-                  ),
+                  ActionChip(key: Key('tagSuggest-$tag'), label: Text('#$tag'), onPressed: () => _add(tag)),
               ],
             ),
           ],

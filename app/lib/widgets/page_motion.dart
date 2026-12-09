@@ -8,26 +8,21 @@ import '../theme/motion.dart';
 /// Incoming content starts 12px along [axis] and moves to zero. Outgoing
 /// content moves 12px the other way. This is logical pixels, not a fraction
 /// of the child size.
-Offset sharedAxisSlideOffset({
-  required Axis axis,
-  required bool incoming,
-  required double t,
-}) {
-  final signed = (incoming ? 1 : -1) * Motion.sharedAxisSlide * (1 - t);
+Offset sharedAxisSlideOffset({required Axis axis, required bool incoming, required double t, bool backward = false}) {
+  final signed = (incoming ? 1 : -1) * (backward ? -1 : 1) * Motion.sharedAxisSlide * (1 - t);
   return axis == Axis.horizontal ? Offset(signed, 0) : Offset(0, signed);
 }
 
 /// Shared-axis cross-fade: outgoing and incoming overlap, 12px slide, no scale.
 /// Exits play the entrance backwards. At least one layer stays visible.
 class SharedAxisSwitcher extends StatelessWidget {
-  const SharedAxisSwitcher({
-    super.key,
-    required this.child,
-    this.axis = Axis.horizontal,
-  });
+  const SharedAxisSwitcher({super.key, required this.child, this.axis = Axis.horizontal, this.backward = false});
 
   final Widget child;
   final Axis axis;
+
+  /// Going back (previous month): content enters from the leading side.
+  final bool backward;
 
   @override
   Widget build(BuildContext context) {
@@ -37,8 +32,7 @@ class SharedAxisSwitcher extends StatelessWidget {
       reverseDuration: reduce ? Duration.zero : Motion.pageExit,
       switchInCurve: MotionCurves.emphasizedDecelerate,
       switchOutCurve: MotionCurves.emphasizedDecelerate,
-      layoutBuilder: (current, previous) =>
-          Stack(fit: StackFit.expand, children: [...previous, ?current]),
+      layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
       transitionBuilder: (child, animation) {
         // AnimatedBuilder listens. Reading animation.value once inside
         // transitionBuilder would freeze the slide at the value from the
@@ -53,6 +47,7 @@ class SharedAxisSwitcher extends StatelessWidget {
                   axis: axis,
                   incoming: animation.status != AnimationStatus.reverse,
                   t: animation.value,
+                  backward: backward,
                 ),
                 child: current,
               );
@@ -87,8 +82,7 @@ class OpenFromOrigin extends StatefulWidget {
   State<OpenFromOrigin> createState() => _OpenFromOriginState();
 }
 
-class _OpenFromOriginState extends State<OpenFromOrigin>
-    with SingleTickerProviderStateMixin {
+class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: Motion.pageEnter,
@@ -151,10 +145,7 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
             // it never flashes blank, and is hidden when fully open.
             IgnorePointer(
               ignoring: _c.value > 0.99,
-              child: Opacity(
-                opacity: (1 - t).clamp(0.0, 1.0),
-                child: widget.background,
-              ),
+              child: Opacity(opacity: (1 - t).clamp(0.0, 1.0), child: widget.background),
             ),
             if (layer != null && _c.value > 0)
               _expanding(
@@ -203,12 +194,7 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
     final global = _heldOrigin;
     if (global == null) {
       // No recorded trigger: enter from the trailing 12px edge, not the screen center.
-      return Rect.fromLTWH(
-        dest.width - Motion.sharedAxisSlide,
-        0,
-        Motion.sharedAxisSlide,
-        dest.height,
-      );
+      return Rect.fromLTWH(dest.width - Motion.sharedAxisSlide, 0, Motion.sharedAxisSlide, dest.height);
     }
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;

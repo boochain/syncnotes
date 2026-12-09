@@ -451,6 +451,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   void _goToday() {
     final day = dateOnly(DateTime.now());
     setState(() {
+      _back = day.isBefore(_focus);
       _selected = day;
       _focus = day;
       if (_view == CalendarViewKind.year) _view = CalendarViewKind.month;
@@ -460,6 +461,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   void _moveSelected(int days) {
     final next = dateOnly(addDays(_selected, days));
     setState(() {
+      _back = days < 0;
       _selected = next;
       if (_view == CalendarViewKind.month && next.month != _focus.month) _focus = next;
       if (_view == CalendarViewKind.week) _focus = next;
@@ -467,8 +469,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     });
   }
 
+  /// Direction of the last date move, for the shared-axis month change.
+  bool _back = false;
+
   void _shiftPrev() {
     setState(() {
+      _back = true;
       _focus = switch (_view) {
         CalendarViewKind.year => DateTime(_focus.year - 1, _focus.month, 1),
         CalendarViewKind.week => addDays(_focus, -7),
@@ -481,6 +487,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   void _shiftNext() {
     setState(() {
+      _back = false;
       _focus = switch (_view) {
         CalendarViewKind.year => DateTime(_focus.year + 1, _focus.month, 1),
         CalendarViewKind.week => addDays(_focus, 7),
@@ -490,6 +497,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       if (_view == CalendarViewKind.week) _selected = startOfWeek(_focus);
     });
   }
+
+  Object get _periodKey => switch (_view) {
+    CalendarViewKind.year => _focus.year,
+    CalendarViewKind.week => startOfWeek(_focus),
+    _ => (_focus.year, _focus.month),
+  };
 
   String get _title => switch (_view) {
     CalendarViewKind.month || CalendarViewKind.week => monthTitle(_focus),
@@ -570,8 +583,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               _desktop ? PageInsets.desktop : PageInsets.mobile,
               _desktop ? PageInsets.desktop : PageInsets.mobile,
             ),
+            // Month / week / year change: shared axis X (M3), the new period
+            // enters from the side it comes from; switching views also
+            // cross-fades. Keyed by the visible period so nothing pops in.
             child: SharedAxisSwitcher(
-              child: KeyedSubtree(key: ValueKey(_view), child: _body(context, colors, items)),
+              backward: _back,
+              child: KeyedSubtree(key: ValueKey((_view, _periodKey)), child: _body(context, colors, items)),
             ),
           ),
         ),

@@ -370,8 +370,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
         ? Row(
             children: [
               AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.sidebar,
-                curve: MotionCurves.emphasizedDecelerate,
+                duration: Motion.of(context, Motion.sidebar),
+                // Starts and ends on screen: M3 emphasized (both directions).
+                curve: MotionCurves.emphasized,
                 width: _collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth,
                 clipBehavior: Clip.hardEdge,
                 decoration: const BoxDecoration(),
