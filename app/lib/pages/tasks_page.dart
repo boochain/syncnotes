@@ -251,7 +251,7 @@ class TasksPageState extends State<TasksPage> {
       ],
       child: Container(
         height: Sizes.input,
-        padding: const EdgeInsets.symmetric(horizontal: Space.m),
+        padding: EdgeInsets.symmetric(horizontal: wide ? Space.m : Space.s + 2),
         decoration: BoxDecoration(
           border: Border.all(color: colors.stroke),
           borderRadius: BorderRadius.circular(Radii.small),
@@ -259,9 +259,9 @@ class TasksPageState extends State<TasksPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.swap_vert_rounded, size: 16, color: colors.text2),
-            const SizedBox(width: Space.xs),
-            Text('排序：${taskSortLabel(_sort)}', style: AppText.body.style.copyWith(color: colors.text)),
+            Icon(Icons.swap_vert_rounded, size: wide ? 16 : 18, color: colors.text2),
+            if (wide) const SizedBox(width: Space.xs),
+            if (wide) Text('排序：${taskSortLabel(_sort)}', style: AppText.body.style.copyWith(color: colors.text)),
           ],
         ),
       ),
@@ -285,11 +285,22 @@ class TasksPageState extends State<TasksPage> {
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('新建任务'),
                 )
-              : IconButton.filled(
-                  key: const Key('taskCreate'),
-                  tooltip: '新建任务',
-                  onPressed: () => unawaited(_create(sync)),
-                  icon: const Icon(Icons.add_rounded),
+              : SizedBox(
+                  width: Sizes.input,
+                  height: Sizes.input,
+                  child: Material(
+                    color: colors.accentFill,
+                    borderRadius: BorderRadius.circular(Radii.small),
+                    child: InkWell(
+                      key: const Key('taskCreate'),
+                      borderRadius: BorderRadius.circular(Radii.small),
+                      onTap: () => unawaited(_create(sync)),
+                      child: Tooltip(
+                        message: '新建任务',
+                        child: Icon(Icons.add_rounded, color: colors.onAccent),
+                      ),
+                    ),
+                  ),
                 ));
 
     final listBody = rows.isEmpty
@@ -309,25 +320,39 @@ class TasksPageState extends State<TasksPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeader(
-          title: wide ? smartListLabel(_list) : '',
-          compact: !wide,
-          padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.s),
-          subtitle: sync == null
-              ? const Text('登录后可在这里管理任务：智能列表、加权进度、子任务与健康状态。')
-              : (wide ? Text('$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}') : null),
-          actions: [if (wide && sync != null) board, ?create],
-          bottom: sync == null
-              ? null
-              : Row(
-                  children: [
-                    Expanded(child: search),
-                    const SizedBox(width: Space.s),
-                    sort,
-                    if (!wide) ...[const SizedBox(width: Space.s), board],
-                  ],
-                ),
-        ),
+        if (wide || sync == null)
+          PageHeader(
+            title: wide ? smartListLabel(_list) : '',
+            compact: !wide,
+            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.s),
+            subtitle: sync == null
+                ? const Text('登录后可在这里管理任务：智能列表、加权进度、子任务与健康状态。')
+                : Text('$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}'),
+            actions: [if (sync != null) board, ?create],
+            bottom: sync == null
+                ? null
+                : Row(
+                    children: [
+                      Expanded(child: search),
+                      const SizedBox(width: Space.s),
+                      sort,
+                    ],
+                  ),
+          )
+        else
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, Space.s, hPad, Space.s),
+            child: Row(
+              children: [
+                Expanded(child: search),
+                const SizedBox(width: Space.s),
+                sort,
+                const SizedBox(width: Space.s),
+                board,
+                if (create != null) ...[const SizedBox(width: Space.s), create],
+              ],
+            ),
+          ),
         if (_board == 'gantt') _panel(colors, hPad, _gantt(colors, rows)),
         if (_board == 'burndown') _panel(colors, hPad, _burndown(colors, sync, byId)),
         if (_list == SmartList.overview && sync != null && _board == 'list')

@@ -135,19 +135,19 @@ class SettingsPageState extends State<SettingsPage> {
                   key: Key('theme-${ThemeMode.system}'),
                   value: ThemeMode.system,
                   label: '跟随系统',
-                  icon: Icons.brightness_auto_outlined,
+                  icon: narrow ? null : Icons.brightness_auto_outlined,
                 ),
                 Segment(
                   key: Key('theme-${ThemeMode.light}'),
                   value: ThemeMode.light,
                   label: '浅色',
-                  icon: Icons.light_mode_outlined,
+                  icon: narrow ? null : Icons.light_mode_outlined,
                 ),
                 Segment(
                   key: Key('theme-${ThemeMode.dark}'),
                   value: ThemeMode.dark,
                   label: '深色',
-                  icon: Icons.dark_mode_outlined,
+                  icon: narrow ? null : Icons.dark_mode_outlined,
                 ),
               ],
             ),
@@ -396,7 +396,7 @@ class SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PageHeader(title: narrow ? '' : '设置', compact: narrow),
+          if (!narrow) const PageHeader(title: '设置'),
           Expanded(
             child: ListView(
               padding: EdgeInsets.fromLTRB(
@@ -903,9 +903,9 @@ class _SettingRow extends StatelessWidget {
                 children: [
                   head,
                   const SizedBox(height: Space.s),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 32 + Space.m),
-                    child: Align(alignment: Alignment.centerLeft, child: trailing!),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: trailing!),
                   ),
                 ],
               )

@@ -387,6 +387,12 @@ void main() {
     'phone calendar, dark',
     (t) => _shot(t, name: 'phone-calendar-dark', size: phone, mode: ThemeMode.dark, dest: ShellDestination.calendar),
   );
+  for (final dest in [ShellDestination.tasks, ShellDestination.settings]) {
+    testWidgets(
+      'phone ${dest.name}, light',
+      (t) => _shot(t, name: 'phone-${dest.name}-light', size: phone, mode: ThemeMode.light, dest: dest),
+    );
+  }
   testWidgets(
     'desktop calendar, dark + wallpaper',
     (t) => _shot(
