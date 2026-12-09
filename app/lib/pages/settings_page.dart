@@ -8,6 +8,7 @@ import '../sync/app_lock.dart';
 import '../sync/backup.dart';
 import '../sync/controller.dart';
 import '../theme/colors.dart';
+import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../version.dart';
@@ -15,6 +16,8 @@ import '../widgets/confirm_card.dart';
 import 'app_lock_dialog.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/stage.dart';
+import '../widgets/sync_status.dart';
+import '../widgets/ui.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -28,14 +31,12 @@ class SettingsPageState extends State<SettingsPage> {
     final prefs = AppScope.maybeOf(context)?.prefs;
     if (prefs == null) return const SizedBox.shrink();
     final lock = AppLock(prefs);
-    return ListTile(
+    return _SettingRow(
       key: const Key('settingsAppLock'),
-      contentPadding: EdgeInsets.zero,
-      title: Text('应用锁', style: AppText.body.style.copyWith(color: colors.text)),
-      subtitle: Text(
-        lock.enabled ? '已开启。回到前台时需要输入 PIN。' : '用 4–12 位 PIN 锁住这台设备上的界面（不加密数据）。',
-        style: AppText.caption.style.copyWith(color: colors.text3),
-      ),
+      icon: Icons.lock_outline_rounded,
+      tint: 'task',
+      title: '应用锁',
+      subtitle: lock.enabled ? '已开启。回到前台时需要输入 PIN。' : '用 4–12 位 PIN 锁住这台设备上的界面（不加密数据）。',
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -67,37 +68,103 @@ class SettingsPageState extends State<SettingsPage> {
     final colors = AppColors.ofContext(context);
     final app = context.findAncestorStateOfType<SyncNotesAppState>();
     final sync = AppScope.maybeOf(context);
-    return PageFrame(
-      pageKey: const Key('pageSettings'),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.l),
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final mode = app?.themeMode ?? ThemeMode.system;
+
+    Widget toggle({
+      required Key key,
+      required IconData icon,
+      required String tint,
+      required String title,
+      required String subtitle,
+      required bool value,
+      required ValueChanged<bool>? onChanged,
+    }) {
+      return _SettingRow(
+        key: key,
+        icon: icon,
+        tint: tint,
+        title: title,
+        subtitle: subtitle,
+        onTap: onChanged == null ? null : () => onChanged(!value),
+        trailing: Switch(value: value, onChanged: onChanged),
+      );
+    }
+
+    Widget action(
+      Key key,
+      IconData icon,
+      String tint,
+      String title,
+      VoidCallback onTap, {
+      String? subtitle,
+      bool danger = false,
+    }) {
+      return _SettingRow(
+        key: key,
+        icon: icon,
+        tint: tint,
+        title: title,
+        subtitle: subtitle,
+        danger: danger,
+        onTap: onTap,
+        trailing: Icon(Icons.chevron_right_rounded, size: 20, color: colors.text3),
+      );
+    }
+
+    final children = <Widget>[
+      if (sync != null) _accountCard(context, colors, sync),
+      SectionCard(
+        title: '外观',
+        footer:
+            '材质只用普通毛玻璃。可以换一张壁纸，没有液态玻璃、流体背景或折射。'
+            '${sync?.appSettings.wallpaperPath != null ? 'Windows 上不使用背景模糊。' : ''}',
         children: [
-              _sectionLabel(colors, '外观'),
-              Text(
-                '材质只用普通毛玻璃。可以换一张壁纸，没有液态玻璃、流体背景或折射。',
-                style: AppText.caption.style.copyWith(color: colors.text2),
-              ),
-              const SizedBox(height: Space.s),
-              _themeRow(context, app, colors),
-              if (sync != null) ...[
-                const SizedBox(height: Space.s),
-                Wrap(
-                  spacing: Space.s,
-                  children: [
-                    OutlinedButton(
-                      key: const Key('settingsWallpaper'),
-                      onPressed: () async {
-                        final file = await openFile(
-                          acceptedTypeGroups: const [
-                            XTypeGroup(label: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp']),
-                          ],
-                        );
-                        if (file == null) return;
-                        await sync.appSettings.setWallpaper(file.path);
-                        if (context.mounted) setState(() {});
-                      },
-                      child: const Text('自定义壁纸'),
-                    ),
+          _SettingRow(
+            icon: Icons.contrast_rounded,
+            tint: 'page',
+            title: '主题',
+            subtitle: '浅色、深色或跟随系统',
+            stackTrailing: narrow,
+            trailing: PillSegmented<ThemeMode>(
+              dense: true,
+              selected: mode,
+              onChanged: (m) => app?.setThemeMode(m),
+              segments: [
+                Segment(
+                  key: Key('theme-${ThemeMode.system}'),
+                  value: ThemeMode.system,
+                  label: '跟随系统',
+                  icon: Icons.brightness_auto_outlined,
+                ),
+                Segment(
+                  key: Key('theme-${ThemeMode.light}'),
+                  value: ThemeMode.light,
+                  label: '浅色',
+                  icon: Icons.light_mode_outlined,
+                ),
+                Segment(
+                  key: Key('theme-${ThemeMode.dark}'),
+                  value: ThemeMode.dark,
+                  label: '深色',
+                  icon: Icons.dark_mode_outlined,
+                ),
+              ],
+            ),
+          ),
+          if (sync != null)
+            _SettingRow(
+              icon: Icons.wallpaper_rounded,
+              tint: 'image',
+              title: '壁纸',
+              subtitle: sync.appSettings.wallpaperPath == null
+                  ? '未设置 · 窗口背景使用纯色'
+                  : _baseName(sync.appSettings.wallpaperPath!),
+              stackTrailing: narrow,
+              trailing: Wrap(
+                spacing: Space.xs,
+                children: [
+                  if (sync.appSettings.wallpaperPath != null)
                     TextButton(
                       key: const Key('settingsWallpaperClear'),
                       onPressed: () async {
@@ -106,232 +173,334 @@ class SettingsPageState extends State<SettingsPage> {
                       },
                       child: const Text('去掉壁纸'),
                     ),
-                  ],
-                ),
-                if (sync.appSettings.wallpaperPath != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: Space.xs),
-                    child: Text(
-                      '壁纸只作背景。毛玻璃仍是普通模糊，Windows 上不使用背景模糊。',
-                      style: AppText.caption.style.copyWith(color: colors.text3),
-                    ),
-                  ),
-              ],
-              if (sync != null) ...[
-                const SizedBox(height: Space.l),
-                Text('通知与已读', style: AppText.title.style.copyWith(color: colors.text)),
-                SwitchListTile(
-                  key: const Key('settingsNotifications'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('通知', style: AppText.body.style.copyWith(color: colors.text)),
-                  subtitle: Text('应用内提醒。关闭后不再弹出本地通知。', style: AppText.caption.style.copyWith(color: colors.text3)),
-                  value: sync.appSettings.notificationsEnabled,
-                  onChanged: (v) async {
-                    await sync.appSettings.setNotificationsEnabled(v);
-                    setState(() {});
-                  },
-                ),
-                SwitchListTile(
-                  key: const Key('settingsGlobalRead'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('默认全局已读', style: AppText.body.style.copyWith(color: colors.text)),
-                  subtitle: Text(
-                    sync.appSettings.globalRead ? '在一台设备上标为已读后，其他设备也会同步。' : '已读只记在这台设备上（默认）。打开后改为全局同步。',
-                    style: AppText.caption.style.copyWith(color: colors.text3),
-                  ),
-                  value: sync.appSettings.globalRead,
-                  onChanged: (v) async {
-                    await sync.appSettings.setGlobalRead(v);
-                    setState(() {});
-                  },
-                ),
-                _appLockTile(colors),
-                const SizedBox(height: Space.l),
-                Text('账号与同步', style: AppText.title.style.copyWith(color: colors.text)),
-                const SizedBox(height: Space.s),
-                Text('用户  ${sync.session?.username ?? '—'}', style: AppText.body.style.copyWith(color: colors.text)),
-                Text('服务器  ${sync.session?.serverUrl ?? '—'}', style: AppText.body.style.copyWith(color: colors.text2)),
-                Text(
-                  '传输指纹  ${sync.session?.transportPin ?? '—'}',
-                  key: const Key('settingsTransportPin'),
-                  style: AppText.caption.style.copyWith(color: colors.text3),
-                ),
-                if (sync.statusDetail != null)
-                  Text(sync.statusDetail!, style: AppText.caption.style.copyWith(color: colors.text3)),
-                if (sync.pinChallenge != null) ...[
-                  const SizedBox(height: Space.s),
-                  FilledButton(
-                    key: const Key('settingsAcceptPin'),
-                    onPressed: sync.acceptNewPin,
-                    child: const Text('接受新的服务器指纹并重连'),
+                  OutlinedButton(
+                    key: const Key('settingsWallpaper'),
+                    onPressed: () async {
+                      final file = await openFile(
+                        acceptedTypeGroups: const [
+                          XTypeGroup(label: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp']),
+                        ],
+                      );
+                      if (file == null) return;
+                      await sync.appSettings.setWallpaper(file.path);
+                      if (context.mounted) setState(() {});
+                    },
+                    child: Text(sync.appSettings.wallpaperPath == null ? '选择图片' : '更换'),
                   ),
                 ],
-                const SizedBox(height: Space.s),
-                _actionGroup(colors, [
-                  _action(colors, const Key('settingsSyncNow'), '立即同步', () => _syncNow(context, sync)),
-                  _action(colors, const Key('settingsBackup'), '备份', () => _backup(context, sync)),
-                  _action(colors, const Key('settingsExport'), '导出', () => _export(context, sync)),
-                  _action(colors, const Key('settingsRestore'), '恢复', () => _restore(context, sync)),
-                  _action(colors, const Key('settingsImportV08'), '导入 0.8 备份', () => _importV08(context, sync)),
-                  _action(colors, const Key('settingsClearCache'), '清缓存重同步', () => _clearCache(context, sync)),
-                  _action(colors, const Key('settingsChangePassword'), '修改密码', () => _promptChangePassword(context, sync)),
-                  _action(colors, const Key('settingsNewRecovery'), '重新生成恢复码', () => _promptNewRecovery(context, sync)),
-                  _action(colors, const Key('settingsClearPin'), '清除服务器指纹', () => _clearPin(context, sync)),
-                ]),
-                const SizedBox(height: Space.s),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton(
-                    key: const Key('settingsLogout'),
-                    onPressed: sync.logout,
-                    child: const Text('退出登录'),
-                  ),
-                ),
-              ],
-              if (isDesktop) ...[
-                const SizedBox(height: Space.l),
-                Text('窗口与托盘', style: AppText.title.style.copyWith(color: colors.text)),
-                SwitchListTile(
-                  key: const Key('settingsCloseToTray'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('关闭窗口时最小化到托盘', style: AppText.body.style.copyWith(color: colors.text)),
-                  subtitle: Text(
-                    (sync?.appSettings.closeToTray ?? true)
-                        ? '点关闭只是把窗口藏进托盘，程序还在。要退出：右键托盘图标选「退出」，或本页的「退出程序」。没有托盘图标时，关闭仍会退出。'
-                        : '点关闭会退出 SyncNotes。',
-                    style: AppText.caption.style.copyWith(color: colors.text3),
-                  ),
-                  value: sync?.appSettings.closeToTray ?? true,
-                  onChanged: sync == null
-                      ? null
-                      : (v) async {
-                          await sync.appSettings.setCloseToTray(v);
-                          if (v) await DesktopShell.instance.ensureTray();
-                          await DesktopShell.instance.applyClosePolicy();
-                          setState(() {});
-                        },
-                ),
-                SwitchListTile(
-                  key: const Key('settingsStartMinimized'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('启动时最小化到托盘', style: AppText.body.style.copyWith(color: colors.text)),
-                  subtitle: Text(
-                    '登录后启动只留托盘图标。开机自启也遵守这个开关。没有托盘时启动仍会显示窗口。',
-                    style: AppText.caption.style.copyWith(color: colors.text3),
-                  ),
-                  value: sync?.appSettings.startMinimized ?? false,
-                  onChanged: sync == null
-                      ? null
-                      : (v) async {
-                          await sync.appSettings.setStartMinimized(v);
-                          setState(() {});
-                        },
-                ),
-                SwitchListTile(
-                  key: const Key('settingsAutoStart'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('开机自启', style: AppText.body.style.copyWith(color: colors.text)),
-                  subtitle: Text(
-                    '登录系统时启动 SyncNotes。不会附加 --hidden，是否藏进托盘由「启动时最小化」决定。',
-                    style: AppText.caption.style.copyWith(color: colors.text3),
-                  ),
-                  value: sync?.appSettings.autoStart ?? false,
-                  onChanged: sync == null
-                      ? null
-                      : (v) async {
-                          final ok = await DesktopShell.setAutoStart(v);
-                          if (!ok) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('开机自启没有写成功')));
-                            }
-                            return;
-                          }
-                          await sync.appSettings.setAutoStart(v);
-                          setState(() {});
-                        },
-                ),
-                const SizedBox(height: Space.s),
-                OutlinedButton(
-                  key: const Key('settingsQuitApp'),
-                  onPressed: () => DesktopShell.instance.quit(),
-                  child: const Text('退出程序'),
-                ),
-                Text(
-                  '结束 SyncNotes。打开「关闭窗口时最小化到托盘」后，点窗口的关闭按钮不会退出。',
-                  style: AppText.caption.style.copyWith(color: colors.text3),
-                ),
-              ],
-              const SizedBox(height: Space.xl),
-              Text(
-                '版本 $appVersion · 全新重写，不兼容 0.8',
-                style: AppText.caption.style.copyWith(color: colors.text3),
               ),
-            ],
-          ),
-    );
-  }
-
-  Widget _sectionLabel(AppColors colors, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Space.xs),
-      child: Text(text, style: AppText.title.style.copyWith(color: colors.text)),
-    );
-  }
-
-  Widget _themeRow(BuildContext context, SyncNotesAppState? app, AppColors colors) {
-    Widget chip(ThemeMode mode, String label) {
-      final selected = (app?.themeMode ?? ThemeMode.system) == mode;
-      return Expanded(
-        child: SelectMark(
-          key: Key('theme-$mode'),
-          label: label,
-          selected: selected,
-          expand: true,
-          onTap: app == null ? () {} : () => app.setThemeMode(mode),
-        ),
-      );
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.fill,
-        borderRadius: BorderRadius.circular(Radii.small),
+            ),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(Space.xs),
-        child: Row(
+      if (sync != null) ...[
+        SectionCard(
+          title: '通知与已读',
           children: [
-            chip(ThemeMode.system, '跟随系统'),
-            chip(ThemeMode.light, '浅色'),
-            chip(ThemeMode.dark, '深色'),
+            toggle(
+              key: const Key('settingsNotifications'),
+              icon: Icons.notifications_none_rounded,
+              tint: 'calendar',
+              title: '通知',
+              subtitle: '应用内提醒。关闭后不再弹出本地通知。',
+              value: sync.appSettings.notificationsEnabled,
+              onChanged: (v) async {
+                await sync.appSettings.setNotificationsEnabled(v);
+                setState(() {});
+              },
+            ),
+            toggle(
+              key: const Key('settingsGlobalRead'),
+              icon: Icons.mark_chat_read_outlined,
+              tint: 'message',
+              title: '默认全局已读',
+              subtitle: sync.appSettings.globalRead ? '在一台设备上标为已读后，其他设备也会同步。' : '已读只记在这台设备上（默认）。打开后改为全局同步。',
+              value: sync.appSettings.globalRead,
+              onChanged: (v) async {
+                await sync.appSettings.setGlobalRead(v);
+                setState(() {});
+              },
+            ),
           ],
         ),
+        SectionCard(
+          title: '同步与数据',
+          children: [
+            action(
+              const Key('settingsSyncNow'),
+              Icons.sync_rounded,
+              'message',
+              '立即同步',
+              () => _syncNow(context, sync),
+              subtitle: '上传尚未同步的修改并拉取最新内容',
+            ),
+            action(
+              const Key('settingsBackup'),
+              Icons.inventory_2_outlined,
+              'file',
+              '备份',
+              () => _backup(context, sync),
+              subtitle: '打包全部内容，保存到本机',
+            ),
+            action(const Key('settingsExport'), Icons.ios_share_rounded, 'file', '导出', () => _export(context, sync)),
+            action(
+              const Key('settingsRestore'),
+              Icons.restore_rounded,
+              'task',
+              '恢复',
+              () => _restore(context, sync),
+              subtitle: '从备份包恢复内容',
+            ),
+            action(
+              const Key('settingsImportV08'),
+              Icons.move_to_inbox_outlined,
+              'folder',
+              '导入 0.8 备份',
+              () => _importV08(context, sync),
+            ),
+            action(
+              const Key('settingsClearCache'),
+              Icons.cleaning_services_outlined,
+              'note',
+              '清缓存重同步',
+              () => _clearCache(context, sync),
+              subtitle: '清掉本机缓存后从服务器重新下载',
+            ),
+          ],
+        ),
+        SectionCard(
+          title: '安全',
+          children: [
+            _appLockTile(colors),
+            action(
+              const Key('settingsChangePassword'),
+              Icons.password_rounded,
+              'link',
+              '修改密码',
+              () => _promptChangePassword(context, sync),
+            ),
+            action(
+              const Key('settingsNewRecovery'),
+              Icons.key_rounded,
+              'note',
+              '重新生成恢复码',
+              () => _promptNewRecovery(context, sync),
+              subtitle: '旧的恢复码会失效',
+            ),
+            _SettingRow(
+              key: const Key('settingsTransportPin'),
+              icon: Icons.fingerprint_rounded,
+              tint: 'page',
+              title: '传输指纹',
+              subtitle: sync.session?.transportPin ?? '—',
+              mono: true,
+              trailing: sync.pinChallenge != null
+                  ? FilledButton(
+                      key: const Key('settingsAcceptPin'),
+                      onPressed: sync.acceptNewPin,
+                      child: const Text('接受新指纹并重连'),
+                    )
+                  : null,
+            ),
+            action(
+              const Key('settingsClearPin'),
+              Icons.gpp_maybe_outlined,
+              'calendar',
+              '清除服务器指纹',
+              () => _clearPin(context, sync),
+              danger: true,
+            ),
+          ],
+        ),
+      ],
+      if (isDesktop)
+        SectionCard(
+          title: '窗口与托盘',
+          children: [
+            toggle(
+              key: const Key('settingsCloseToTray'),
+              icon: Icons.close_fullscreen_rounded,
+              tint: 'file',
+              title: '关闭窗口时最小化到托盘',
+              subtitle: (sync?.appSettings.closeToTray ?? true)
+                  ? '点关闭只是把窗口藏进托盘，程序还在。要退出：右键托盘图标选「退出」，或本页的「退出程序」。没有托盘图标时，关闭仍会退出。'
+                  : '点关闭会退出 SyncNotes。',
+              value: sync?.appSettings.closeToTray ?? true,
+              onChanged: sync == null
+                  ? null
+                  : (v) async {
+                      await sync.appSettings.setCloseToTray(v);
+                      if (v) await DesktopShell.instance.ensureTray();
+                      await DesktopShell.instance.applyClosePolicy();
+                      setState(() {});
+                    },
+            ),
+            toggle(
+              key: const Key('settingsStartMinimized'),
+              icon: Icons.minimize_rounded,
+              tint: 'task',
+              title: '启动时最小化到托盘',
+              subtitle: '登录后启动只留托盘图标。开机自启也遵守这个开关。没有托盘时启动仍会显示窗口。',
+              value: sync?.appSettings.startMinimized ?? false,
+              onChanged: sync == null
+                  ? null
+                  : (v) async {
+                      await sync.appSettings.setStartMinimized(v);
+                      setState(() {});
+                    },
+            ),
+            toggle(
+              key: const Key('settingsAutoStart'),
+              icon: Icons.rocket_launch_outlined,
+              tint: 'link',
+              title: '开机自启',
+              subtitle: '登录系统时启动 SyncNotes。不会附加 --hidden，是否藏进托盘由「启动时最小化」决定。',
+              value: sync?.appSettings.autoStart ?? false,
+              onChanged: sync == null
+                  ? null
+                  : (v) async {
+                      final ok = await DesktopShell.setAutoStart(v);
+                      if (!ok) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('开机自启没有写成功')));
+                        }
+                        return;
+                      }
+                      await sync.appSettings.setAutoStart(v);
+                      setState(() {});
+                    },
+            ),
+            _SettingRow(
+              icon: Icons.power_settings_new_rounded,
+              tint: 'calendar',
+              title: '退出程序',
+              subtitle: '结束 SyncNotes。打开「关闭窗口时最小化到托盘」后，点窗口的关闭按钮不会退出。',
+              trailing: OutlinedButton(
+                key: const Key('settingsQuitApp'),
+                onPressed: () => DesktopShell.instance.quit(),
+                child: const Text('退出程序'),
+              ),
+            ),
+          ],
+        ),
+      Padding(
+        padding: const EdgeInsets.only(top: Space.xs, left: Space.xs),
+        child: Text(
+          'SyncNotes 版本 $appVersion · 全新重写，不兼容 0.8',
+          style: AppText.caption.style.copyWith(color: colors.text3),
+        ),
+      ),
+    ];
+
+    return PageFrame(
+      pageKey: const Key('pageSettings'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(title: narrow ? '' : '设置', compact: narrow),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                narrow ? Space.m : Space.xxl,
+                Space.m,
+                narrow ? Space.m : Space.xxl,
+                Space.xxl,
+              ),
+              children: [
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _actionGroup(AppColors colors, List<Widget> rows) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.fill,
-        borderRadius: BorderRadius.circular(Radii.small),
-      ),
-      child: Column(children: rows),
-    );
+  static String _baseName(String path) {
+    final parts = path.split(RegExp(r'[\\/]'));
+    return parts.isEmpty ? path : parts.last;
   }
 
-  Widget _action(AppColors colors, Key key, String label, VoidCallback onTap) {
-    return InkWell(
-      key: key,
-      onTap: onTap,
-      child: SizedBox(
-        height: Sizes.bar,
+  Widget _accountCard(BuildContext context, AppColors colors, SyncController sync) {
+    final name = sync.session?.username ?? '—';
+    final initial = name.isEmpty || name == '—' ? '?' : name.characters.first.toUpperCase();
+    final status = syncStatusLabel(sync.status);
+    final dot = syncStatusColor(sync.status, colors);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.l),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.elevated,
+          borderRadius: BorderRadius.circular(Radii.card),
+          border: Border.all(color: colors.stroke),
+          boxShadow: cardShadow(colors.isDark),
+        ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.m),
+          padding: const EdgeInsets.all(Space.l),
           child: Row(
             children: [
-              Expanded(child: Text(label, style: AppText.body.style.copyWith(color: colors.text))),
-              Icon(Icons.chevron_right, size: 16, color: colors.text3),
+              Container(
+                width: 56,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [colors.accent, Color.lerp(colors.accent, const Color(0xFF7B5CD6), 0.6)!],
+                  ),
+                ),
+                child: Text(initial, style: AppText.display.style.copyWith(color: Colors.white, height: 1)),
+              ),
+              const SizedBox(width: Space.l),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.headline.style.copyWith(color: colors.text),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      sync.session?.serverUrl ?? '—',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.style.copyWith(color: colors.text2),
+                    ),
+                    const SizedBox(height: Space.xs),
+                    Row(
+                      children: [
+                        StatusDot(color: dot),
+                        const SizedBox(width: Space.xs + 2),
+                        Flexible(
+                          child: Text(
+                            sync.statusDetail ?? status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.caption.style.copyWith(color: colors.text2),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: Space.m),
+              OutlinedButton.icon(
+                key: const Key('settingsLogout'),
+                onPressed: sync.logout,
+                icon: const Icon(Icons.logout_rounded, size: 16),
+                label: const Text('退出登录'),
+              ),
             ],
           ),
         ),
@@ -655,10 +824,7 @@ Future<void> _promptNewRecovery(BuildContext context, SyncController sync) async
               const SizedBox(height: Space.m),
               Align(
                 alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('已保存'),
-                ),
+                child: FilledButton(onPressed: () => Navigator.pop(context), child: const Text('已保存')),
               ),
             ],
           ),
@@ -667,5 +833,86 @@ Future<void> _promptNewRecovery(BuildContext context, SyncController sync) async
     );
   } finally {
     password.dispose();
+  }
+}
+
+/// One Windows 11 Settings-style row: tinted icon tile, title, description
+/// and a trailing control. The whole row is the tap target when [onTap] is set.
+class _SettingRow extends StatelessWidget {
+  const _SettingRow({
+    super.key,
+    required this.icon,
+    required this.tint,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+    this.danger = false,
+    this.mono = false,
+    this.stackTrailing = false,
+  });
+
+  final IconData icon;
+  final String tint;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool danger;
+  final bool mono;
+  final bool stackTrailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final t = danger
+        ? CategoryTint(colors.danger, colors.danger.withValues(alpha: colors.isDark ? 0.18 : 0.10))
+        : CategoryTint.of(tint, colors);
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(title, style: AppText.body.style.copyWith(color: danger ? colors.danger : colors.text)),
+        if (subtitle != null && subtitle!.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: AppText.caption.style.copyWith(
+              color: colors.text2,
+              fontFamilyFallback: mono ? const ['Cascadia Mono', 'Consolas', 'monospace'] : null,
+            ),
+          ),
+        ],
+      ],
+    );
+    final head = Row(
+      children: [
+        TintedIconTile(icon: icon, tint: t, size: 32),
+        const SizedBox(width: Space.m),
+        Expanded(child: text),
+        if (trailing != null && !stackTrailing) ...[const SizedBox(width: Space.m), trailing!],
+      ],
+    );
+    final body = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: stackTrailing && trailing != null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  head,
+                  const SizedBox(height: Space.s),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 32 + Space.m),
+                    child: Align(alignment: Alignment.centerLeft, child: trailing!),
+                  ),
+                ],
+              )
+            : head,
+      ),
+    );
+    if (onTap == null) return body;
+    return InkWell(onTap: onTap, child: body);
   }
 }

@@ -149,6 +149,8 @@ void main() {
     expect(find.byKey(const Key('settingsGlobalRead')), findsOneWidget);
     expect(find.textContaining('液态玻璃'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('settingsExport')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settingsExport')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settingsExportConfirm')));
@@ -161,6 +163,8 @@ void main() {
     await tester.tap(find.byKey(const Key('workClose')));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byKey(const Key('settingsSyncNow')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settingsSyncNow')));
     await tester.pumpAndSettle();
     // Offline signed-in session: immediate sync reports the offline queue, not a resend-all.
@@ -179,6 +183,8 @@ void main() {
 
     await wideApp(tester, sync, prefs);
     await tester.tap(find.byKey(const Key('sidebarSettings')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('settingsRestore')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settingsRestore')));
     await tester.pumpAndSettle();
