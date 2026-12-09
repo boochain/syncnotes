@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../platform/desktop.dart';
 import '../platform/support.dart';
+import '../sync/app_lock.dart';
 import '../sync/backup.dart';
 import '../sync/controller.dart';
 import '../theme/colors.dart';
@@ -11,6 +12,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../version.dart';
 import '../widgets/confirm_card.dart';
+import 'app_lock_dialog.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/stage.dart';
 
@@ -22,6 +24,42 @@ class SettingsPage extends StatefulWidget {
 }
 
 class SettingsPageState extends State<SettingsPage> {
+  Widget _appLockTile(AppColors colors) {
+    final prefs = AppScope.maybeOf(context)?.prefs;
+    if (prefs == null) return const SizedBox.shrink();
+    final lock = AppLock(prefs);
+    return ListTile(
+      key: const Key('settingsAppLock'),
+      contentPadding: EdgeInsets.zero,
+      title: Text('应用锁', style: AppText.body.style.copyWith(color: colors.text)),
+      subtitle: Text(
+        lock.enabled ? '已开启。回到前台时需要输入 PIN。' : '用 4–12 位 PIN 锁住这台设备上的界面（不加密数据）。',
+        style: AppText.caption.style.copyWith(color: colors.text3),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (lock.enabled)
+            TextButton(
+              key: const Key('settingsAppLockChange'),
+              onPressed: () => _appLock(lock, AppLockAction.change),
+              child: const Text('修改 PIN'),
+            ),
+          Switch(
+            key: const Key('settingsAppLockSwitch'),
+            value: lock.enabled,
+            onChanged: (_) => _appLock(lock, lock.enabled ? AppLockAction.remove : AppLockAction.set),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _appLock(AppLock lock, AppLockAction action) async {
+    final changed = await showAppLockDialog(context, lock: lock, action: action);
+    if (changed && mounted) setState(() {});
+  }
+
   bool handleBack() => false;
 
   @override
@@ -107,6 +145,7 @@ class SettingsPageState extends State<SettingsPage> {
                     setState(() {});
                   },
                 ),
+                _appLockTile(colors),
                 const SizedBox(height: Space.l),
                 Text('账号与同步', style: AppText.title.style.copyWith(color: colors.text)),
                 const SizedBox(height: Space.s),

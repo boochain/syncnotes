@@ -10,10 +10,12 @@ import 'pages/login_page.dart';
 import 'platform/android_service.dart';
 import 'platform/desktop.dart';
 import 'platform/support.dart';
+import 'sync/app_lock.dart';
 import 'sync/controller.dart';
 import 'sync/settings_prefs.dart';
 import 'theme/colors.dart';
 import 'theme/theme.dart';
+import 'widgets/app_lock_gate.dart';
 import 'widgets/app_shell.dart';
 
 /// Provides [SyncController] to the signed-in shell.
@@ -149,6 +151,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   Widget build(BuildContext context) {
     final home = _home();
     final wrapped = controller == null ? home : AppScope(controller: controller!, child: home);
+    final lockPrefs = widget.prefs ?? controller?.prefs;
     return MaterialApp(
       title: 'SyncNotes',
       debugShowCheckedModeBanner: false,
@@ -169,7 +172,9 @@ class SyncNotesAppState extends State<SyncNotesApp> {
         }
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: systemOverlayFor(brightness, AppColors.of(brightness)),
-          child: child ?? const SizedBox.shrink(),
+          child: lockPrefs == null
+              ? (child ?? const SizedBox.shrink())
+              : AppLockGate(lock: AppLock(lockPrefs), child: child ?? const SizedBox.shrink()),
         );
       },
       home: wrapped,
