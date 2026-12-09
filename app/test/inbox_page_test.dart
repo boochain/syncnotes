@@ -24,7 +24,7 @@ void main() {
 
     expect(find.byKey(const Key('pageInbox')), findsOneWidget);
     expect(find.byKey(const Key('inboxFilter-messages')), findsOneWidget);
-    expect(find.byKey(const Key('inboxSearch')), findsOneWidget);
+    expect(find.byKey(const Key('inboxSearchToggle')), findsOneWidget);
     expect(find.byKey(const Key('inboxViewList')), findsOneWidget);
     expect(find.byKey(const Key('inboxViewCanvas')), findsOneWidget);
 
@@ -107,6 +107,8 @@ void main() {
     // The same page also appears in the sidebar tree.
     expect(find.byKey(const Key('pageTree-n1')), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('inboxSearchToggle')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('inboxSearch')), '门票');
     await tester.pumpAndSettle();
     expect(inInbox('门票.pdf'), findsOneWidget);

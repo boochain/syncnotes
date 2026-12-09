@@ -17,6 +17,7 @@ import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/ui.dart';
+import '../widgets/frost.dart';
 import '../widgets/wallpaper.dart';
 import '../theme/motion.dart';
 import 'inbox_actions.dart';
@@ -50,6 +51,7 @@ class InboxPageState extends State<InboxPage> {
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   String _query = '';
+  bool _searchOpen = false;
   String? _folderId;
   Item? _openItem;
   final List<String> _pageStack = [];
@@ -65,6 +67,17 @@ class InboxPageState extends State<InboxPage> {
     _searchFocus.dispose();
     super.dispose();
   }
+
+  void _openSearch() {
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
+  }
+
+  void _closeSearch() => setState(() {
+    _search.clear();
+    _query = '';
+    _searchOpen = false;
+  });
 
   /// Open a page or note in the block editor. [push] nests it on the back stack.
   void openPage(Item item, {bool push = false}) {
@@ -311,7 +324,7 @@ class InboxPageState extends State<InboxPage> {
     final sync = AppScope.maybeOf(context);
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     return CallbackShortcuts(
-      bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
+      bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, _openSearch),
       child: Focus(
         child: PageFrame(
           pageKey: const Key('pageInbox'),
@@ -340,7 +353,6 @@ class InboxPageState extends State<InboxPage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final roomy = constraints.maxWidth >= 640;
-        final search = _searchField(colors, roomy);
         final viewToggle = PillSegmented<InboxView>(
           iconOnly: true,
           selected: _view,
@@ -364,39 +376,80 @@ class InboxPageState extends State<InboxPage> {
           ],
         );
         final gutter = roomy ? PageInsets.desktop : PageInsets.mobile;
-        final header = PageHeader(
-          // The narrow shell bar already shows the title.
-          title: roomy ? '收件箱' : '',
-          compact: !roomy,
-          padding: EdgeInsets.fromLTRB(gutter, roomy ? Space.xl : Space.xs, gutter, Space.m),
-          subtitle: _StatusLine(sync: sync, total: rows.length),
-          actions: [
-            if (roomy) SizedBox(width: constraints.maxWidth >= 900 ? 280 : 200, child: search),
-            if (roomy) viewToggle,
-            if (sync != null) _createMenu(colors, sync, compact: !roomy),
+        // 0.8.5-style header: title + status centered on the content column,
+        // 新建 compact at the top right, then one centered group: filter,
+        // search and view toggle. No outlines; fills and spacing only.
+        final create = sync == null ? null : _createMenu(colors, sync, compact: !roomy);
+        final titleBlock = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (roomy) Text('收件箱', maxLines: 1, style: AppText.display.style.copyWith(color: colors.text)),
+            if (roomy) const SizedBox(height: 2),
+            DefaultTextStyle.merge(
+              style: AppText.caption.style.copyWith(color: colors.text2),
+              child: _StatusLine(sync: sync, total: rows.length),
+            ),
           ],
-          bottom: Column(
+        );
+        final searchOpen = _searchOpen || _query.isNotEmpty;
+        final header = Padding(
+          padding: EdgeInsets.fromLTRB(gutter, roomy ? Space.xl : 0, gutter, Space.m),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!roomy) ...[search, const SizedBox(height: Space.s + 2)],
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    filters,
-                    if (!roomy) ...[const SizedBox(width: Space.s), viewToggle],
-                  ],
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Keep the centered block clear of the button on both sides.
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: roomy ? 120 : 48),
+                    child: titleBlock,
+                  ),
+                  if (create != null) Align(alignment: Alignment.centerRight, child: create),
+                ],
+              ),
+              const SizedBox(height: Space.m),
+              Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      filters,
+                      const SizedBox(width: Space.s),
+                      _roundButton(
+                        key: const Key('inboxSearchToggle'),
+                        icon: Icons.search_rounded,
+                        tooltip: '搜索（Ctrl F）',
+                        active: searchOpen,
+                        onTap: searchOpen ? _closeSearch : _openSearch,
+                      ),
+                      const SizedBox(width: Space.s),
+                      viewToggle,
+                    ],
+                  ),
                 ),
               ),
-              if (sync != null) _tagBar(colors, sync),
+              if (searchOpen) ...[
+                const SizedBox(height: Space.s + 2),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: _searchField(colors, roomy),
+                  ),
+                ),
+              ],
+              if (sync != null) Center(child: _tagBar(colors, sync)),
               if (sync != null && _folderId != null) ...[
                 const SizedBox(height: Space.s),
-                _Breadcrumb(
-                  sync: sync,
-                  folderId: _folderId,
-                  onRoot: () => setState(() => _folderId = null),
-                  onOpen: (id) => setState(() => _folderId = id),
+                Center(
+                  child: _Breadcrumb(
+                    sync: sync,
+                    folderId: _folderId,
+                    onRoot: () => setState(() => _folderId = null),
+                    onOpen: (id) => setState(() => _folderId = id),
+                  ),
                 ),
               ],
             ],
@@ -526,6 +579,34 @@ class InboxPageState extends State<InboxPage> {
     );
   }
 
+  /// 36px round icon button on the base layer: neutral fill, no outline.
+  Widget _roundButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool active = false,
+  }) {
+    final colors = AppColors.ofContext(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? colors.accentContainer : baseWash(colors),
+        shape: const CircleBorder(),
+        child: InkWell(
+          key: key,
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: Sizes.input,
+            height: Sizes.input,
+            child: Icon(icon, size: 18, color: active ? colors.onAccentContainer : colors.text2),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _searchField(AppColors colors, bool roomy) {
     return SizedBox(
       height: Sizes.input,
@@ -537,7 +618,7 @@ class InboxPageState extends State<InboxPage> {
         textAlignVertical: TextAlignVertical.center,
         decoration: InputDecoration(
           hintText: '搜索标题、正文或文件名…',
-          fillColor: cardFill(colors, wallpaper: WallpaperScope.of(context)),
+          fillColor: paneFill(context, colors),
           prefixIcon: const Icon(Icons.search_rounded, size: 18),
           prefixIconConstraints: const BoxConstraints(minWidth: 36),
           suffixIcon: _query.isNotEmpty
@@ -549,12 +630,7 @@ class InboxPageState extends State<InboxPage> {
                     _query = '';
                   }),
                 )
-              : (roomy && !kIsWeb
-                    ? const Padding(
-                        padding: EdgeInsets.only(right: Space.s),
-                        child: KeyCap('Ctrl F'),
-                      )
-                    : null),
+              : null,
           suffixIconConstraints: const BoxConstraints(minWidth: 24, minHeight: 20),
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: Space.s),
@@ -738,12 +814,13 @@ class _ComposerState extends State<_Composer> {
     final focused = _focus.hasFocus;
     final ready = widget.controller.text.trim().isNotEmpty && !widget.sending;
     final reduce = MediaQuery.disableAnimationsOf(context);
-    return AnimatedContainer(
+    final frosted = WallpaperScope.of(context);
+    final composer = AnimatedContainer(
       duration: reduce ? Duration.zero : Motion.micro,
       constraints: const BoxConstraints(minHeight: 52),
       padding: const EdgeInsets.fromLTRB(Space.xs + 2, Space.xs + 2, Space.xs + 2, Space.xs + 2),
       decoration: BoxDecoration(
-        color: cardFill(colors),
+        color: WallpaperScope.of(context) ? null : cardFill(colors),
         borderRadius: BorderRadius.circular(Radii.dialog),
         // No resting outline; focus alone draws the accent ring.
         border: focused ? Border.all(color: colors.accent, width: 1.5) : null,
@@ -830,6 +907,22 @@ class _ComposerState extends State<_Composer> {
         ],
       ),
     );
+    // Over a wallpaper the composer is its own frosted pane (blur + tint).
+    return frosted
+        ? Stack(
+            children: [
+              Positioned.fill(
+                child: FrostSurface(
+                  sigma: frostSigma,
+                  tint: paneFill(context, colors),
+                  borderRadius: BorderRadius.circular(Radii.dialog),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              composer,
+            ],
+          )
+        : composer;
   }
 }
 
@@ -1033,7 +1126,8 @@ class _SectionHeader extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(_SectionHeader old) => old.label != label || old.count != count;
+  // Colors come from the theme and wallpaper scope, so always rebuild.
+  bool shouldRebuild(_SectionHeader old) => true;
 }
 
 final _urlPattern = RegExp(r'https?://[^\s]+');
@@ -1101,32 +1195,22 @@ class _InboxRow extends StatelessWidget {
         : null;
     final ext = item.isFile ? (item.fileName ?? '').split('.').last.toUpperCase() : '';
 
-    final chips = <Widget>[
-      if (item.priority != ItemPriority.standard)
-        MetaChip(
-          label: priorityLabel(item.priority),
-          icon: Icons.flag_rounded,
-          strong: true,
-          tint: CategoryTint(
-            priorityColor(item.priority, colors),
-            priorityColor(item.priority, colors).withValues(alpha: colors.isDark ? 0.18 : 0.10),
-          ),
-        ),
-      if (domain != null) MetaChip(label: domain, icon: Icons.public_rounded),
-      if (item.isFolder) MetaChip(label: '$childCount 项', icon: Icons.description_outlined),
-      if (item.isFile && ext.isNotEmpty && ext.length <= 5) MetaChip(label: ext),
-      if (item.isFile && item.fileSize != null) MetaChip(label: formatFileSize(item.fileSize)),
-      if (item.isFile && item.payload['blob_id'] == null) const MetaChip(label: '仅元数据', icon: Icons.cloud_off_rounded),
-      if (item.pending) const MetaChip(label: '待同步', icon: Icons.cloud_upload_outlined),
-      if (item.conflict)
-        MetaChip(
-          label: '冲突副本',
-          icon: Icons.warning_amber_rounded,
-          tint: CategoryTint(colors.warning, colors.warning.withValues(alpha: 0.14)),
-        ),
-      for (final tag in itemTags(item)) MetaChip(label: tag, icon: Icons.tag_rounded),
-      if (path != null && path.isNotEmpty) MetaChip(label: path, icon: Icons.folder_outlined),
-    ];
+    // At most two quiet secondary items per row. Types, priorities and tags
+    // are plain gray text (Things / Linear restraint); only "urgent" gets a
+    // small red dot, and conflicts get a danger-colored word.
+    final urgent = item.priority == ItemPriority.urgent;
+    final meta = <String>[
+      if (item.priority != ItemPriority.standard && !urgent) priorityLabel(item.priority),
+      ?domain,
+      if (item.isFolder) '$childCount 项',
+      if (item.isFile && ext.isNotEmpty && ext.length <= 5) ext,
+      if (item.isFile && item.fileSize != null) formatFileSize(item.fileSize),
+      if (item.isFile && item.payload['blob_id'] == null) '仅元数据',
+      if (item.pending) '待同步',
+      for (final tag in itemTags(item)) '#$tag',
+      if (path != null && path.isNotEmpty) path,
+    ].take(2).toList();
+    final secondary = preview ?? meta.join(' · ');
 
     final time = item.createdAt == 0 && item.updatedAt == 0 ? '' : relativeTime(_ItemList.stamp(item), now: now);
 
@@ -1144,7 +1228,7 @@ class _InboxRow extends StatelessWidget {
             onSecondaryTap: () => onMore(item),
             hoverColor: colors.hover,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(Space.s, Space.m, hoverCapable ? Space.xs : Space.l, Space.m),
+              padding: EdgeInsets.fromLTRB(Space.s, Space.m + 2, hoverCapable ? Space.xs : Space.l, Space.m + 2),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -1155,9 +1239,34 @@ class _InboxRow extends StatelessWidget {
                       onChanged: (v) => sync!.enqueueUpdate(item.id, payload: {'done': v}),
                     )
                   else
-                    const SizedBox(width: 28),
+                    // Folders have nothing to tick; the disclosure chevron
+                    // takes the same 28px column so icon and text line up.
+                    SizedBox(
+                      key: Key('inboxLead-${item.id}'),
+                      width: 28,
+                      height: 28,
+                      child: item.isFolder ? Icon(Icons.chevron_right_rounded, size: 22, color: colors.text3) : null,
+                    ),
                   const SizedBox(width: Space.s),
-                  TintedIconTile(icon: icon, emoji: emoji, tint: tint),
+                  // Unread is a badge on the tile, so the title column never moves.
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      TintedIconTile(icon: icon, emoji: emoji, tint: tint),
+                      if (unread)
+                        Positioned(
+                          top: -3,
+                          right: -3,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: cardFill(colors), width: 2),
+                            ),
+                            child: StatusDot(color: colors.accent, size: 9),
+                          ),
+                        ),
+                    ],
+                  ),
                   const SizedBox(width: Space.m),
                   Expanded(
                     child: Column(
@@ -1166,16 +1275,15 @@ class _InboxRow extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            if (unread) ...[
-                              StatusDot(color: colors.accent, size: 7),
-                              const SizedBox(width: Space.s - 2),
-                            ],
                             Expanded(
                               child: Text(
                                 item.displayTitle,
+                                key: Key('inboxTitle-${item.id}'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppText.body.style.copyWith(
+                                  fontSize: 15,
+                                  height: 1.45,
                                   color: item.done ? colors.text3 : colors.text,
                                   decoration: item.done ? TextDecoration.lineThrough : null,
                                   decorationColor: colors.text3,
@@ -1183,10 +1291,15 @@ class _InboxRow extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (urgent && !item.done) ...[
+                              const SizedBox(width: Space.s),
+                              StatusDot(color: colors.danger, size: 6),
+                            ],
                             if (time.isNotEmpty) ...[
                               const SizedBox(width: Space.s),
                               Text(
                                 time,
+                                key: Key('inboxTime-${item.id}'),
                                 style: AppText.caption.style.copyWith(
                                   color: unread ? colors.accent : colors.text3,
                                   fontWeight: unread ? FontWeight.w500 : null,
@@ -1195,42 +1308,30 @@ class _InboxRow extends StatelessWidget {
                             ],
                           ],
                         ),
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            if (preview != null) ...[
-                              Flexible(
-                                flex: 3,
-                                child: Text(
-                                  preview,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppText.caption.style.copyWith(color: colors.text2, fontSize: 12.5),
-                                ),
-                              ),
-                              const SizedBox(width: Space.s),
-                            ],
-                            Flexible(
-                              flex: preview == null ? 1 : 2,
-                              child: ClipRect(
-                                child: Wrap(
-                                  spacing: Space.xs,
-                                  runSpacing: Space.xs,
-                                  clipBehavior: Clip.hardEdge,
-                                  children: chips,
-                                ),
-                              ),
+                        if (secondary.isNotEmpty || item.conflict) ...[
+                          const SizedBox(height: 2),
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                if (item.conflict)
+                                  TextSpan(
+                                    text: '冲突副本${secondary.isEmpty ? '' : ' · '}',
+                                    style: TextStyle(color: colors.danger),
+                                  ),
+                                TextSpan(text: secondary),
+                              ],
                             ),
-                          ],
-                        ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.caption.style.copyWith(color: colors.text2, fontSize: 13, height: 1.5),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                   // Touch uses long-press for the same menu, so no "…" clutter.
                   if (hoverCapable) const SizedBox(width: Space.xs),
-                  if (hoverCapable && item.isFolder)
-                    SizedBox(width: 32, child: Icon(Icons.chevron_right_rounded, color: colors.text3))
-                  else if (hoverCapable)
+                  if (hoverCapable)
                     AnimatedOpacity(
                       opacity: hovered ? 1 : 0,
                       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.microShort,
@@ -1246,10 +1347,6 @@ class _InboxRow extends StatelessWidget {
                         onPressed: () => onMore(item),
                       ),
                     ),
-                  if (!hoverCapable && item.isFolder) ...[
-                    const SizedBox(width: Space.xs),
-                    Icon(Icons.chevron_right_rounded, color: colors.text3),
-                  ],
                 ],
               ),
             ),
