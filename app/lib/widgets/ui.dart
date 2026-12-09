@@ -132,11 +132,12 @@ class PillSegmented<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final height = dense ? Sizes.control : Sizes.input;
+    final m = Metrics.of(context);
+    final height = dense ? Sizes.compact : m.control;
     return Container(
       height: height,
       padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.small + 1)),
+      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(m.controlRadius + 2)),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
         children: [
@@ -150,7 +151,6 @@ class PillSegmented<T> extends StatelessWidget {
   Widget _segment(BuildContext context, AppColors colors, Segment<T> s) {
     final on = s.value == selected;
     final fg = on ? colors.text : colors.text2;
-    final reduce = MediaQuery.disableAnimationsOf(context);
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -165,13 +165,13 @@ class PillSegmented<T> extends StatelessWidget {
       ],
     );
     content = AnimatedContainer(
-      duration: reduce ? Duration.zero : Motion.micro,
+      duration: Motion.of(context, Motion.micro),
       curve: MotionCurves.standard,
       padding: EdgeInsets.symmetric(horizontal: iconOnly ? Space.s : Space.m),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: on ? cardFill(colors) : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.small - 1),
+        borderRadius: BorderRadius.circular(Metrics.of(context).controlRadius),
         boxShadow: on ? restShadow(colors.isDark) : null,
       ),
       child: expand ? FittedBox(fit: BoxFit.scaleDown, child: content) : content,
@@ -183,7 +183,7 @@ class PillSegmented<T> extends StatelessWidget {
       child: InkWell(
         key: s.key,
         onTap: () => onChanged(s.value),
-        borderRadius: BorderRadius.circular(Radii.small - 1),
+        borderRadius: BorderRadius.circular(Metrics.of(context).controlRadius),
         child: content,
       ),
     );
@@ -397,8 +397,8 @@ class SkeletonList extends StatelessWidget {
   }
 }
 
-/// Blur radius of every frosted pane (Fluent Acrylic ~30, Apple regular ~20).
-const frostSigma = 24.0;
+/// Blur of every frosted pane: WinUI Acrylic's blur amount is 30.
+const frostSigma = 30.0;
 
 /// Fill of a content-layer card on the base layer (Windows 11 "card pattern":
 /// the content layer is split into cards, no outer container). Light: white
@@ -425,18 +425,22 @@ Color paneFill(BuildContext context, AppColors colors, {Color? base, Color? text
 Color baseWash(AppColors colors) =>
     colors.isDark ? Colors.white.withValues(alpha: 0.07) : Colors.black.withValues(alpha: 0.05);
 
-/// One content-layer card: fill + rest shadow, no stroke, never nested.
+/// One content-layer card: fill + 1px hairline + faint ambient, never nested.
+/// Corner radius comes from [Metrics.cardRadius] unless [radius] is given.
 class SurfaceCard extends StatelessWidget {
-  const SurfaceCard({super.key, required this.child, this.padding, this.radius = Radii.card});
+  const SurfaceCard({super.key, required this.child, this.padding, this.radius, this.hovered = false});
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
-  final double radius;
+  final double? radius;
+
+  /// Pointer is over the card: Fluent shadow4-shaped lift.
+  final bool hovered;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final r = BorderRadius.circular(radius);
+    final r = BorderRadius.circular(radius ?? Metrics.of(context).cardRadius);
     final body = Material(
       type: MaterialType.transparency,
       child: padding == null ? child : Padding(padding: padding!, child: child),
@@ -444,11 +448,17 @@ class SurfaceCard extends StatelessWidget {
     // Over a wallpaper the card is one frosted pane: blur + tint, no second
     // blur behind it. Elsewhere it is a plain fill.
     final frosted = WallpaperScope.of(context);
-    return DecoratedBox(
+    return AnimatedContainer(
+      duration: Motion.of(context, Motion.hover),
+      curve: MotionCurves.standard,
       decoration: BoxDecoration(
         color: frosted ? null : cardFill(colors),
         borderRadius: r,
-        boxShadow: restShadow(colors.isDark),
+        boxShadow: hovered ? hoverShadow(colors.isDark) : restShadow(colors.isDark),
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: r,
+        border: Border.all(color: cardStroke(colors.isDark), width: 1),
       ),
       child: frosted
           ? FrostSurface(sigma: frostSigma, tint: paneFill(context, colors), borderRadius: r, child: body)
@@ -568,3 +578,177 @@ String dateBucketLabel(DateBucket b) => switch (b) {
   DateBucket.thisMonth => '本月',
   DateBucket.earlier => '更早',
 };
+
+/// Round icon button on the base layer: neutral fill, no outline. Size is the
+/// platform control height (32 / 40); touch keeps a 48dp target.
+class RoundIconButton extends StatelessWidget {
+  const RoundIconButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+    this.buttonKey,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool active;
+  final Key? buttonKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: Material(
+          color: active ? colors.accentContainer : baseWash(colors),
+          shape: const CircleBorder(),
+          child: InkWell(
+            key: buttonKey,
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox.square(
+              dimension: m.control,
+              child: Icon(
+                icon,
+                size: m == Metrics.desktop ? 16 : 20,
+                color: active ? colors.onAccentContainer : colors.text2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The one primary action of a page ("新建"): compact accent fill, platform
+/// control height, control corner. Label hidden on narrow windows.
+class PrimaryActionChip extends StatelessWidget {
+  const PrimaryActionChip({super.key, required this.label, this.compact = false, this.menu = false});
+
+  final String label;
+  final bool compact;
+  final bool menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    return Container(
+      height: m.control,
+      width: compact ? m.control : null,
+      padding: compact ? null : const EdgeInsets.symmetric(horizontal: Space.m),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.accentFill,
+        borderRadius: BorderRadius.circular(compact ? m.control / 2 : m.controlRadius),
+      ),
+      child: compact
+          ? Tooltip(
+              message: label,
+              child: Icon(Icons.add_rounded, size: 20, color: colors.onAccent),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.add_rounded, size: 16, color: colors.onAccent),
+                const SizedBox(width: Space.xs + 2),
+                Text(label, style: AppText.bodyStrong.style.copyWith(color: colors.onAccent)),
+                if (menu) ...[
+                  const SizedBox(width: Space.xs),
+                  Icon(Icons.expand_more_rounded, size: 16, color: colors.onAccent.withValues(alpha: 0.85)),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+/// Page header used by inbox, tasks and calendar: title + status centered on
+/// the content column, the primary action compact at the top right, one
+/// centered control group below. Desktop shows the title; on phones the app
+/// bar already shows it, so only the status line remains.
+class CenteredHeader extends StatelessWidget {
+  const CenteredHeader({
+    super.key,
+    required this.title,
+    required this.status,
+    required this.controls,
+    this.action,
+    this.leading,
+    this.below = const [],
+    this.showTitle = true,
+  });
+
+  final String title;
+  final Widget status;
+  final List<Widget> controls;
+  final Widget? action;
+  final Widget? leading;
+  final List<Widget> below;
+  final bool showTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    final wide = m == Metrics.desktop;
+    final titleBlock = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showTitle)
+          Text(
+            title,
+            key: const Key('pageTitle'),
+            maxLines: 1,
+            style: (wide ? AppText.display : AppText.headline).style.copyWith(color: colors.text),
+          ),
+        if (showTitle) const SizedBox(height: 2),
+        DefaultTextStyle.merge(
+          style: AppText.caption.style.copyWith(color: colors.text2),
+          child: status,
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: wide ? 120 : 48),
+              child: titleBlock,
+            ),
+            if (leading != null) Align(alignment: Alignment.centerLeft, child: leading),
+            if (action != null) Align(alignment: Alignment.centerRight, child: action),
+          ],
+        ),
+        if (controls.isNotEmpty) ...[
+          const SizedBox(height: Space.m),
+          Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                key: const Key('headerControls'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < controls.length; i++) ...[if (i > 0) const SizedBox(width: Space.s), controls[i]],
+                ],
+              ),
+            ),
+          ),
+        ],
+        ...below,
+      ],
+    );
+  }
+}

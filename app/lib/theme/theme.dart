@@ -293,15 +293,29 @@ List<BoxShadow> elevationShadow(bool dark) => [
   BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.14), offset: const Offset(0, 8), blurRadius: 16),
 ];
 
-/// Content-layer card at rest (Fluent 2 "shadow2", cards without an edge).
-/// Dark theme separates cards by a lighter fill instead of a shadow.
+/// Content-layer card at rest. Windows 11 draws the card edge with a 1px
+/// stroke instead of a key shadow (Fluent 2 elevation, "Platform
+/// distinction"), so the shadow here is only a faint ambient (Fluent shadow2
+/// ambient 0 0 2px, at a third of its 12% so frosted cards stay airy). The
+/// edge comes from [cardStroke]. Dark theme: no shadow, stroke only.
 List<BoxShadow> restShadow(bool dark) => dark
     ? const []
     : const [
-        // Fluent-style soft pair: 0 1 2 6%, 0 2 8 4%. No hard edge.
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.06), offset: Offset(0, 1), blurRadius: 2),
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), offset: Offset(0, 2), blurRadius: 8),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), blurRadius: 2),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), offset: Offset(0, 1), blurRadius: 3),
       ];
+
+/// Hover lift for a card (Fluent shadow4 shape: 0 0 2px + 0 2px 4px), soft.
+List<BoxShadow> hoverShadow(bool dark) => dark
+    ? const []
+    : const [
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.06), blurRadius: 2),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.08), offset: Offset(0, 2), blurRadius: 4),
+      ];
+
+/// 1px card hairline: WinUI CardStrokeColorDefault (#0F000000, 5.9% black)
+/// in light, ControlStrokeColorDefault (#12FFFFFF, 7% white) in dark.
+Color cardStroke(bool dark) => dark ? const Color(0x12FFFFFF) : const Color(0x0F000000);
 
 /// Resting card: barely-there ambient plus key shadow (Fluent "shadow4").
 List<BoxShadow> cardShadow(bool dark) => [

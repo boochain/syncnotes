@@ -5,6 +5,7 @@ import 'package:syncnotes/theme/motion.dart';
 import 'package:syncnotes/theme/theme.dart';
 import 'package:syncnotes/theme/tokens.dart';
 import 'package:syncnotes/theme/typography.dart';
+import 'package:syncnotes/widgets/ui.dart';
 
 void main() {
   test('page insets are 16 on a narrow window and 24 on a wide one', () {
@@ -27,8 +28,50 @@ void main() {
     expect(Motion.pageExit <= Motion.pageEnter, isTrue);
     expect(Motion.dialogExit <= Motion.dialogEnter, isTrue);
     expect(Motion.menuExit <= Motion.menuEnter, isTrue);
-    expect(Motion.pageEnter, const Duration(milliseconds: 250));
-    expect(Motion.pageExit, const Duration(milliseconds: 200));
+    // M3 medium2; exits reverse the enter, so they share the duration.
+    expect(Motion.pageEnter, const Duration(milliseconds: 300));
+    expect(Motion.pageExit, Motion.pageEnter);
+    expect(Motion.dialogExit, Motion.dialogEnter);
+    expect(Motion.hover, const Duration(milliseconds: 100));
+    expect(Motion.listInsert, const Duration(milliseconds: 250));
+    expect(Motion.listRemove, const Duration(milliseconds: 200));
+    expect(MotionCurves.emphasizedDecelerate, const Cubic(0.05, 0.7, 0.1, 1.0));
+    expect(MotionCurves.emphasizedAccelerate, const Cubic(0.3, 0.0, 0.8, 0.15));
+  });
+
+  test('component metrics follow Fluent 2 on desktop and Material 3 on phones', () {
+    const d = Metrics.desktop;
+    const m = Metrics.mobile;
+    // Fluent: 32 controls, WinUI ListViewItemMinHeight 40, 8px cards, 4px gaps.
+    expect([d.control, d.rowOneLine, d.rowTwoLine, d.cardRadius, d.cardGap, d.rowPadH], [32, 40, 56, 8, 4, 12]);
+    expect([d.navItem, d.leadTile, d.controlRadius], [36, 32, 4]);
+    // M3: 48dp touch target, 56/72 list items, 12dp card corner, 8dp gap.
+    expect([m.hitTarget, m.rowOneLine, m.rowTwoLine, m.cardRadius, m.cardGap, m.rowPadH], [48, 56, 72, 12, 8, 16]);
+    expect([m.navItem, m.leadTile, m.appBar, m.icon], [56, 40, 64, 24]);
+    // The completed bar fits inside the row's leading padding.
+    expect(d.doneBar < d.rowPadH, isTrue);
+    expect(m.doneBar < m.rowPadH, isTrue);
+    expect(Metrics.forWidth(412), same(m));
+    expect(Metrics.forWidth(1280), same(d));
+  });
+
+  test('type ramp: Fluent caption/body, 24/32 page title, CJK line height 1.33-1.5', () {
+    expect([AppText.caption.size, AppText.caption.lineHeight], [12, 16]);
+    expect([AppText.body.size, AppText.body.lineHeight], [14, 20]);
+    expect([AppText.display.size, AppText.display.lineHeight], [24, 32]);
+    for (final t in [AppText.caption, AppText.body, AppText.title, AppText.headline, AppText.display]) {
+      expect(t.lineHeight / t.size, inInclusiveRange(1.33, 1.5));
+    }
+  });
+
+  test('card material: WinUI hairline strokes, soft shadows, Acrylic blur', () {
+    expect(cardStroke(false), const Color(0x0F000000));
+    expect(cardStroke(true), const Color(0x12FFFFFF));
+    expect(restShadow(true), isEmpty);
+    for (final s in restShadow(false)) {
+      expect(s.color.a, lessThanOrEqualTo(0.06));
+    }
+    expect(frostSigma, 30);
   });
 
   test('body text contrast meets WCAG AA against the content background', () {

@@ -63,7 +63,7 @@ abstract final class AppText {
   static const headline = TypeStyle(20, 28, FontWeight.w600);
 
   /// Page titles in the content header ("收件箱", "日历").
-  static const display = TypeStyle(26, 34, FontWeight.w600, -0.2);
+  static const display = TypeStyle(24, 32, FontWeight.w600);
 }
 
 /// Notion-like editor scale; Chinese line-height is about 1.5.
