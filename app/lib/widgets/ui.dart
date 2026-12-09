@@ -479,7 +479,7 @@ class SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: Space.l),
+      padding: const EdgeInsets.only(bottom: Space.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -488,17 +488,27 @@ class SectionCard extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: Space.s),
               child: Text(title!, style: AppText.label.style.copyWith(color: colors.text2)),
             ),
-          SurfaceCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0) Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
-                  children[i],
+          // Desktop: Windows 11 Settings pattern, one card per setting with a
+          // 4px gap. Phones: one grouped card with inset dividers (Android /
+          // iOS settings). Never a card inside a card either way.
+          if (Metrics.of(context) == Metrics.desktop)
+            for (var i = 0; i < children.length; i++)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : Metrics.desktop.cardGap),
+                child: SurfaceCard(child: children[i]),
+              )
+          else
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0) Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
+                    children[i],
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
           if (footer != null)
             Padding(
               padding: const EdgeInsets.only(top: Space.s),
@@ -645,7 +655,9 @@ class PrimaryActionChip extends StatelessWidget {
       height: m.control,
       width: compact ? m.control : null,
       padding: compact ? null : const EdgeInsets.symmetric(horizontal: Space.m),
-      alignment: Alignment.center,
+      // Only the square variant centers its glyph; a labelled chip must
+      // shrink-wrap (an aligned Container would fill the header width).
+      alignment: compact ? Alignment.center : null,
       decoration: BoxDecoration(
         color: colors.accentFill,
         borderRadius: BorderRadius.circular(compact ? m.control / 2 : m.controlRadius),
@@ -685,8 +697,10 @@ class CenteredHeader extends StatelessWidget {
     this.leading,
     this.below = const [],
     this.showTitle = true,
+    this.titleKey = const Key('pageTitle'),
   });
 
+  final Key titleKey;
   final String title;
   final Widget status;
   final List<Widget> controls;
@@ -706,7 +720,7 @@ class CenteredHeader extends StatelessWidget {
         if (showTitle)
           Text(
             title,
-            key: const Key('pageTitle'),
+            key: titleKey,
             maxLines: 1,
             style: (wide ? AppText.display : AppText.headline).style.copyWith(color: colors.text),
           ),

@@ -425,8 +425,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   /// sit on the 16dp page margin (48dp buttons, 24dp glyphs, 4dp inset) and the
   /// title is centered between them.
   Widget _narrowBar(AppColors colors, SyncController? sync) {
+    // M3 center-aligned top app bar: 64dp, title = titleLarge 22/28.
     return SizedBox(
-      height: 52,
+      height: Metrics.mobile.appBar,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -441,7 +442,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                     _dest.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.title.style.copyWith(color: colors.text),
+                    style: const TypeStyle(22, 28, FontWeight.w500).style.copyWith(color: colors.text),
                   ),
                 ),
               ],

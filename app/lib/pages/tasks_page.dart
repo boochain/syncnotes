@@ -571,10 +571,14 @@ class TasksPageState extends State<TasksPage> {
         onToggleDone: () => _toggleDone(sync, task),
         menuEntries: () => _taskMenu(sync, task),
         child: ItemRowContent(
-          // The lead says how far along the task is (no second checkbox).
-          lead: Center(
+          // A neutral type tile, same as the inbox. No ring or circle here:
+          // an empty circle reads as a checkbox, and completion is a swipe /
+          // menu action.
+          lead: TintedIconTile(
             key: Key('taskLead-${task.id}'),
-            child: ProgressRing(value: closed ? 1 : progress, size: m.leadTile * 0.62, color: ringColor),
+            icon: task.milestone ? Icons.flag_outlined : Icons.assignment_outlined,
+            tint: CategoryTint.of('task', colors),
+            size: m.leadTile,
           ),
           title: Text(
             title,
@@ -587,6 +591,8 @@ class TasksPageState extends State<TasksPage> {
             if (urgent) ...[const SizedBox(width: Space.s), StatusDot(color: colors.danger, size: 6)],
             if (progress > 0 && !closed) ...[
               const SizedBox(width: Space.s),
+              ProgressRing(value: progress, size: 14, color: ringColor),
+              const SizedBox(width: Space.xs + 2),
               Text('${(progress * 100).round()}%', style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
           ],

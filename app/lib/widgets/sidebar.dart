@@ -129,7 +129,9 @@ class AppSidebar extends StatelessWidget {
     if (overWallpaper) {
       return FrostSurface(
         sigma: frostSigma,
-        tint: paneFill(context, colors, base: colors.sidebar),
+        // Nav labels are full-strength text; text2 (section labels) is the
+        // weakest text on this pane, so it sets the frost alpha.
+        tint: paneFill(context, colors, base: colors.sidebar, text: colors.text2),
         child: body,
       );
     }
@@ -370,7 +372,10 @@ class AppSidebar extends StatelessWidget {
       _ => 0,
     };
     final danger = dest == ShellDestination.tasks;
-    final icon = Icon(iconFor(dest, filled: on), size: 20, color: on ? colors.accent : colors.text2);
+    final icon = SizedBox(
+      width: 20,
+      child: Icon(iconFor(dest, filled: on), size: Metrics.desktop.navIcon, color: on ? colors.accent : colors.text2),
+    );
     Widget? badge;
     if (count > 0) {
       badge = collapsed
@@ -423,8 +428,9 @@ class AppSidebar extends StatelessWidget {
               ],
             ),
     );
+    // WinUI NavigationViewItem: 36 high, 2px above and below (40 pitch).
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
+      padding: const EdgeInsets.symmetric(vertical: (Sizes.navPitch - Sizes.navItem) / 2),
       child: collapsed ? Tooltip(message: dest.label, child: tile) : tile,
     );
   }
