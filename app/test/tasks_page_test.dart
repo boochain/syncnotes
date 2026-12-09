@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -70,12 +71,9 @@ void main() {
       ).toPayload(),
     );
 
-    await tester.pumpWidget(SyncNotesApp(
-      themeMode: ThemeMode.light,
-      prefs: prefs,
-      controller: sync,
-      pollInterval: Duration.zero,
-    ));
+    await tester.pumpWidget(
+      SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+    );
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('tasksOverdueBadge')), findsOneWidget);
@@ -98,7 +96,11 @@ void main() {
     expect(find.byKey(const Key('taskEditor')), findsNothing);
     expect(find.byKey(const Key('taskOverview')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('taskDone-t1')));
+    // No leading checkbox: completion is in the item menu (right-click here).
+    expect(find.byKey(const Key('taskDone-t1')), findsNothing);
+    await tester.tap(find.byKey(const Key('taskRow-t1')), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('taskActionDone')));
     await tester.pumpAndSettle();
     expect(sync.items['t1']!.payload['status'], 'done');
     expect(sync.items['t1']!.payload['done'], isTrue);

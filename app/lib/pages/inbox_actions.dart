@@ -8,140 +8,177 @@ import '../sync/models.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../widgets/item_card.dart';
 import '../widgets/overlay_card.dart';
 import 'trash_page.dart';
 
-Future<void> showItemActions({
+/// Every action for an inbox item. One list feeds the right-click menu, the
+/// long-press sheet, the "…" button and the screen-reader actions.
+List<ItemMenuEntry> itemMenuEntries({
   required BuildContext context,
   required SyncController sync,
   required Item item,
   required void Function(Item item) onOpen,
-}) async {
-  final colors = AppColors.ofContext(context);
-  await showOverlayCard<void>(
-    context: context,
-    builder: (context) => OverlayCard(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text), maxLines: 2, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: Space.s),
-            Text(typeLabel(item.type), style: AppText.caption.style.copyWith(color: colors.text3)),
-            const SizedBox(height: Space.m),
-            if (item.payload['conflict'] == true && item.payload['conflict_of'] is String) ...[
-              _action(context, key: 'actionKeepCopy', label: '用这份冲突副本替换原条目', onTap: () async {
-                Navigator.pop(context);
-                await sync.resolveConflict(item.id, keepCopy: true);
-              }),
-              _action(context, key: 'actionKeepOriginal', label: '保留原条目，丢弃这份冲突副本', onTap: () async {
-                Navigator.pop(context);
-                await sync.resolveConflict(item.id, keepCopy: false);
-              }),
-            ],
-            _action(context, key: 'actionOpen', label: item.isFolder ? '打开文件夹' : '打开', onTap: () {
-              Navigator.pop(context);
-              onOpen(item);
-            }),
-            if (item.isMessage)
-              _action(context, key: 'actionCopy', label: '复制正文', onTap: () async {
-                await Clipboard.setData(ClipboardData(text: item.bodyText));
-                if (context.mounted) Navigator.pop(context);
-              }),
-            if (item.isMessage || item.bodyText.trim().isNotEmpty)
-              _action(context, key: 'actionShare', label: '分享', onTap: () async {
-                Navigator.pop(context);
-                if (context.mounted) await ShareOut.text(context, item.bodyText.isNotEmpty ? item.bodyText : item.displayTitle);
-              }),
-            _action(context, key: 'actionPriority', label: '改优先级（当前：${priorityLabel(item.priority)}）', onTap: () async {
-              Navigator.pop(context);
-              await showPriorityPicker(context: context, sync: sync, item: item);
-            }),
-            _action(
+}) {
+  final unread = sync.itemAppearsUnread(item);
+  return [
+    if (item.payload['conflict'] == true && item.payload['conflict_of'] is String) ...[
+      ItemMenuEntry(
+        key: 'actionKeepCopy',
+        label: '用这份冲突副本替换原条目',
+        icon: Icons.call_merge_rounded,
+        onSelected: () => sync.resolveConflict(item.id, keepCopy: true),
+      ),
+      ItemMenuEntry(
+        key: 'actionKeepOriginal',
+        label: '保留原条目，丢弃这份冲突副本',
+        icon: Icons.restore_rounded,
+        onSelected: () => sync.resolveConflict(item.id, keepCopy: false),
+      ),
+    ],
+    ItemMenuEntry(
+      key: 'actionOpen',
+      label: item.isFolder ? '打开文件夹' : '打开',
+      icon: Icons.open_in_new_rounded,
+      onSelected: () => onOpen(item),
+    ),
+    if (!item.isFolder)
+      ItemMenuEntry(
+        key: 'actionDone',
+        label: item.done ? '标为未完成' : '标为已完成',
+        icon: item.done ? Icons.undo_rounded : Icons.check_rounded,
+        onSelected: () => toggleItemDone(context, sync, item),
+      ),
+    if (item.isMessage)
+      ItemMenuEntry(
+        key: 'actionCopy',
+        label: '复制正文',
+        icon: Icons.content_copy_rounded,
+        onSelected: () => Clipboard.setData(ClipboardData(text: item.bodyText)),
+      ),
+    if (item.isMessage || item.bodyText.trim().isNotEmpty)
+      ItemMenuEntry(
+        key: 'actionShare',
+        label: '分享',
+        icon: Icons.ios_share_rounded,
+        onSelected: () {
+          if (context.mounted) ShareOut.text(context, item.bodyText.isNotEmpty ? item.bodyText : item.displayTitle);
+        },
+      ),
+    ItemMenuEntry(
+      key: 'actionPriority',
+      label: '优先级：${priorityLabel(item.priority)}',
+      icon: Icons.flag_outlined,
+      onSelected: () {
+        if (context.mounted) showPriorityPicker(context: context, sync: sync, item: item);
+      },
+    ),
+    ItemMenuEntry(
+      key: 'actionRead',
+      label: unread ? '标为已读' : '标为未读',
+      icon: unread ? Icons.drafts_outlined : Icons.mark_email_unread_outlined,
+      onSelected: () => sync.markItemRead(item, unread: !unread),
+    ),
+    ItemMenuEntry(
+      key: 'actionPin',
+      label: isPinned(item) ? '取消置顶' : '置顶',
+      icon: Icons.push_pin_outlined,
+      onSelected: () => sync.enqueueUpdate(item.id, payload: {'pinned': !isPinned(item)}),
+    ),
+    ItemMenuEntry(
+      key: 'actionTags',
+      label: '标签',
+      icon: Icons.sell_outlined,
+      onSelected: () async {
+        if (!context.mounted) return;
+        final tags = await showTagEditor(context: context, sync: sync, current: itemTags(item));
+        if (tags != null) await sync.enqueueUpdate(item.id, payload: {'tags': tags});
+      },
+    ),
+    ItemMenuEntry(
+      key: 'actionMove',
+      label: '移动到文件夹',
+      icon: Icons.drive_file_move_outline,
+      onSelected: () {
+        if (context.mounted) showMovePicker(context: context, sync: sync, item: item);
+      },
+    ),
+    if (item.type != 'folder')
+      ItemMenuEntry(
+        key: 'actionDuplicate',
+        label: '创建副本',
+        icon: Icons.copy_all_outlined,
+        onSelected: () async {
+          final copy = await sync.duplicateItem(item.id);
+          if (copy != null && context.mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('已创建副本：${copy.displayTitle}')));
+          }
+        },
+      ),
+    if (isNoteType(item.type))
+      ItemMenuEntry(
+        key: 'actionSaveTemplate',
+        label: '另存为模板',
+        icon: Icons.bookmark_add_outlined,
+        onSelected: () async {
+          final t = await sync.saveAsTemplate(item.id);
+          if (t != null && context.mounted) {
+            ScaffoldMessenger.maybeOf(
               context,
-              key: 'actionDone',
-              label: item.done ? '标为未完成' : '标为已完成',
-              onTap: () async {
-                Navigator.pop(context);
-                await sync.enqueueUpdate(item.id, payload: {'done': !item.done});
-              },
-            ),
-            _action(
-              context,
-              key: 'actionRead',
-              label: sync.itemAppearsUnread(item) ? '标为已读' : '标为未读',
-              onTap: () async {
-                Navigator.pop(context);
-                await sync.markItemRead(item, unread: !sync.itemAppearsUnread(item));
-              },
-            ),
-            _action(
-              context,
-              key: 'actionPin',
-              label: isPinned(item) ? '取消置顶' : '置顶',
-              onTap: () async {
-                Navigator.pop(context);
-                await sync.enqueueUpdate(item.id, payload: {'pinned': !isPinned(item)});
-              },
-            ),
-            _action(context, key: 'actionTags', label: '标签', onTap: () async {
-              Navigator.pop(context);
-              if (!context.mounted) return;
-              final tags = await showTagEditor(context: context, sync: sync, current: itemTags(item));
-              if (tags != null) await sync.enqueueUpdate(item.id, payload: {'tags': tags});
-            }),
-            _action(context, key: 'actionMove', label: '移动到文件夹', onTap: () async {
-              Navigator.pop(context);
-              await showMovePicker(context: context, sync: sync, item: item);
-            }),
-            if (item.type != 'folder')
-              _action(context, key: 'actionDuplicate', label: '创建副本', onTap: () async {
-                Navigator.pop(context);
-                final copy = await sync.duplicateItem(item.id);
-                if (copy != null && context.mounted) {
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    SnackBar(content: Text('已创建副本：${copy.displayTitle}')),
-                  );
-                }
-              }),
-            if (isNoteType(item.type))
-              _action(context, key: 'actionSaveTemplate', label: '另存为模板', onTap: () async {
-                Navigator.pop(context);
-                final t = await sync.saveAsTemplate(item.id);
-                if (t != null && context.mounted) {
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    const SnackBar(content: Text('已另存为模板，可在「新建 → 从模板新建」使用')),
-                  );
-                }
-              }),
-            _action(context, key: 'actionTrash', label: '移入回收站', danger: true, onTap: () async {
-              Navigator.pop(context);
-              await sync.trashItem(item.id);
-              if (context.mounted) showTrashUndoBar(context, sync, [item.id]);
-            }),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-            ),
-          ],
-        ),
+            )?.showSnackBar(const SnackBar(content: Text('已另存为模板，可在「新建 → 从模板新建」使用')));
+          }
+        },
+      ),
+    ItemMenuEntry(
+      key: 'actionTrash',
+      label: '移入回收站',
+      icon: Icons.delete_outline_rounded,
+      danger: true,
+      onSelected: () async {
+        await sync.trashItem(item.id);
+        if (context.mounted) showTrashUndoBar(context, sync, [item.id]);
+      },
+    ),
+  ];
+}
+
+/// Flips "done" and offers undo instead of asking first (Nielsen #3, M3
+/// snackbar guidance).
+Future<void> toggleItemDone(BuildContext context, SyncController sync, Item item) async {
+  final was = item.done;
+  await sync.enqueueUpdate(item.id, payload: {'done': !was});
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.hideCurrentSnackBar();
+  messenger?.showSnackBar(
+    SnackBar(
+      content: Text(was ? '已标为未完成' : '已完成「${item.displayTitle}」', maxLines: 1, overflow: TextOverflow.ellipsis),
+      action: SnackBarAction(
+        key: const Key('undoDone'),
+        label: '撤销',
+        onPressed: () => sync.enqueueUpdate(item.id, payload: {'done': was}),
       ),
     ),
   );
 }
 
-Widget _action(BuildContext context, {required String key, required String label, required VoidCallback onTap, bool danger = false}) {
-  final colors = AppColors.ofContext(context);
-  return ListTile(
-    key: Key(key),
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-    title: Text(label, style: AppText.body.style.copyWith(color: danger ? colors.danger : colors.text)),
-    onTap: onTap,
+/// Opens the item's menu at [position] (pointer / trigger), or as a sheet on
+/// touch layouts.
+Future<void> showItemActions({
+  required BuildContext context,
+  required SyncController sync,
+  required Item item,
+  required void Function(Item item) onOpen,
+  Offset? position,
+}) {
+  return showItemMenu(
+    context,
+    entries: itemMenuEntries(context: context, sync: sync, item: item, onOpen: onOpen),
+    position: position,
+    title: item.displayTitle,
   );
 }
+
 
 Future<void> showPriorityPicker({
   required BuildContext context,

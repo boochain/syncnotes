@@ -22,6 +22,7 @@ import 'package:syncnotes/sync/session.dart';
 import 'package:syncnotes/tasks/model.dart';
 import 'package:syncnotes/widgets/app_shell.dart';
 import 'package:syncnotes/widgets/destination.dart';
+import 'package:syncnotes/theme/tokens.dart';
 import 'package:syncnotes/widgets/ui.dart';
 
 final _outDir = Platform.environment['SYNCNOTES_DESIGN_SHOTS'] ?? '';
@@ -450,8 +451,8 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     if (row.evaluate().isEmpty) continue;
     final tile = find.descendant(of: row, matching: find.byType(TintedIconTile));
     final title = find.byKey(Key('inboxTitle-$id'));
-    final time = find.byKey(Key('inboxTime-$id'));
-    final lead = find.byKey(Key(id == 'f1' ? 'inboxLead-$id' : 'inboxDone-$id'));
+    final time = find.byKey(Key(id == 'f1' ? 'inboxChevron-$id' : 'inboxTime-$id'));
+    final lead = find.byKey(Key('inboxLead-$id'));
     leadX ??= r(lead).left;
     iconX ??= r(tile).left;
     titleX ??= r(title).left;
@@ -460,6 +461,10 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     _near('icon column ($id)', r(tile).left, iconX);
     _near('title column ($id)', r(title).left, titleX);
     _near('time right ($id)', r(time).right, timeRight);
+    // Shared text column: card edge + padH + lead tile + gap (Metrics).
+    final mt = phone ? Metrics.mobile : Metrics.desktop;
+    _near('title from card edge ($id)', r(title).left - left, mt.rowPadH + mt.leadTile + mt.leadGap);
+    expect(find.descendant(of: row, matching: find.byType(Checkbox)), findsNothing);
   }
   g.xs.addAll([iconX!, titleX!, timeRight!, leadX!]);
   final composer = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Composer');

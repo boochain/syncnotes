@@ -19,6 +19,8 @@ import '../widgets/progress_ring.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
+import '../widgets/item_card.dart';
+import 'trash_page.dart';
 import 'task_editor.dart';
 import 'task_quick_add.dart';
 
@@ -38,10 +40,24 @@ class TasksPageState extends State<TasksPage> {
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   String _query = '';
+  bool _searchOpen = false;
   final _stack = <String>[];
   final _editor = GlobalKey<TaskEditorState>();
 
   String? get openTaskId => _stack.isEmpty ? null : _stack.last;
+
+  void _openSearch() {
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    setState(() {
+      _searchOpen = false;
+      _query = '';
+    });
+  }
 
   @override
   void dispose() {
@@ -104,7 +120,7 @@ class TasksPageState extends State<TasksPage> {
     final openId = openTaskId;
     final openItem = openId == null ? null : sync?.items[openId];
     return CallbackShortcuts(
-      bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
+      bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, _openSearch),
       child: Focus(
         child: PageFrame(
           pageKey: const Key('pageTasks'),
@@ -229,6 +245,7 @@ class TasksPageState extends State<TasksPage> {
   }) {
     final open = byId.values.where((t) => t.isOpen).length;
     final hPad = wide ? PageInsets.desktop : PageInsets.mobile;
+    final m = Metrics.of(context);
     final search = TextField(
       key: const Key('taskSearch'),
       controller: _search,
@@ -236,9 +253,8 @@ class TasksPageState extends State<TasksPage> {
       decoration: InputDecoration(
         hintText: '搜索任务…',
         isDense: true,
-        prefixIcon: const Icon(Icons.search_rounded, size: 18),
-        // Same 36px height as the sort / view / create controls beside it.
-        prefixIconConstraints: const BoxConstraints(minWidth: Sizes.input, minHeight: Sizes.input),
+        prefixIcon: Icon(Icons.search_rounded, size: m.icon),
+        prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
         contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
         fillColor: paneFill(context, colors),
       ),
@@ -246,27 +262,15 @@ class TasksPageState extends State<TasksPage> {
     );
     final sort = PopupMenuButton<TaskSort>(
       key: const Key('taskSort'),
-      tooltip: '排序',
+      tooltip: '排序：${taskSortLabel(_sort)}',
       initialValue: _sort,
       onSelected: (v) => setState(() => _sort = v),
       itemBuilder: (context) => [
-        for (final s in TaskSort.values) PopupMenuItem(value: s, child: Text('按${taskSortLabel(s)}')),
+        for (final s in TaskSort.values)
+          PopupMenuItem(value: s, height: m.rowOneLine, child: Text('按${taskSortLabel(s)}')),
       ],
-      child: Container(
-        height: Sizes.input,
-        padding: EdgeInsets.symmetric(horizontal: wide ? Space.m : Space.s + 2),
-        decoration: BoxDecoration(
-          color: paneFill(context, colors),
-          borderRadius: BorderRadius.circular(Radii.small),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.swap_vert_rounded, size: wide ? 16 : 18, color: colors.text2),
-            if (wide) const SizedBox(width: Space.xs),
-            if (wide) Text('排序：${taskSortLabel(_sort)}', style: AppText.body.style.copyWith(color: colors.text)),
-          ],
-        ),
+      child: IgnorePointer(
+        child: RoundIconButton(icon: Icons.swap_vert_rounded, tooltip: '排序：${taskSortLabel(_sort)}', onTap: () {}),
       ),
     );
     final board = PillSegmented<String>(
@@ -281,30 +285,13 @@ class TasksPageState extends State<TasksPage> {
     );
     final create = sync == null
         ? null
-        : (wide
-              ? FilledButton.icon(
-                  key: const Key('taskCreate'),
-                  onPressed: () => unawaited(_create(sync)),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('新建任务'),
-                )
-              : SizedBox(
-                  width: Sizes.input,
-                  height: Sizes.input,
-                  child: Material(
-                    color: colors.accentFill,
-                    borderRadius: BorderRadius.circular(Radii.small),
-                    child: InkWell(
-                      key: const Key('taskCreate'),
-                      borderRadius: BorderRadius.circular(Radii.small),
-                      onTap: () => unawaited(_create(sync)),
-                      child: Tooltip(
-                        message: '新建任务',
-                        child: Icon(Icons.add_rounded, color: colors.onAccent),
-                      ),
-                    ),
-                  ),
-                ));
+        : InkWell(
+            key: const Key('taskCreate'),
+            borderRadius: BorderRadius.circular(m.controlRadius),
+            onTap: () => unawaited(_create(sync)),
+            child: PrimaryActionChip(label: '新建任务', compact: !wide),
+          );
+    final searchOpen = _searchOpen || _query.isNotEmpty;
 
     final listBody = rows.isEmpty
         ? EmptyState(
@@ -323,39 +310,42 @@ class TasksPageState extends State<TasksPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (wide || sync == null)
-          PageHeader(
-            title: wide ? smartListLabel(_list) : '',
-            compact: !wide,
-            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.s),
-            subtitle: sync == null
-                ? const Text('登录后可在这里管理任务：智能列表、加权进度、子任务与健康状态。')
-                : Text('$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}'),
-            actions: [if (sync != null) board, ?create],
-            bottom: sync == null
-                ? null
-                : Row(
-                    children: [
-                      Expanded(child: search),
-                      const SizedBox(width: Space.s),
-                      sort,
-                    ],
-                  ),
-          )
-        else
-          Padding(
-            padding: EdgeInsets.fromLTRB(hPad, Space.s, hPad, Space.s),
-            child: Row(
-              children: [
-                Expanded(child: search),
-                const SizedBox(width: Space.s),
-                sort,
-                const SizedBox(width: Space.s),
-                board,
-                if (create != null) ...[const SizedBox(width: Space.s), create],
-              ],
+        Padding(
+          padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.m),
+          child: CenteredHeader(
+            title: smartListLabel(_list),
+            showTitle: wide,
+            status: Text(
+              sync == null
+                  ? '登录后可在这里管理任务：智能列表、加权进度、子任务与健康状态。'
+                  : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}',
+              key: const Key('taskStatus'),
+              textAlign: TextAlign.center,
             ),
+            action: create,
+            controls: sync == null
+                ? const []
+                : [
+                    board,
+                    RoundIconButton(
+                      buttonKey: const Key('taskSearchToggle'),
+                      icon: Icons.search_rounded,
+                      tooltip: '搜索（Ctrl F）',
+                      active: searchOpen,
+                      onTap: searchOpen ? _closeSearch : _openSearch,
+                    ),
+                    sort,
+                  ],
+            below: [
+              if (sync != null && searchOpen) ...[
+                const SizedBox(height: Space.s + 2),
+                Center(
+                  child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: search),
+                ),
+              ],
+            ],
           ),
+        ),
         if (_board == 'gantt') _panel(colors, hPad, _gantt(colors, rows)),
         if (_board == 'burndown') _panel(colors, hPad, _burndown(colors, sync, byId)),
         if (_list == SmartList.overview && sync != null && _board == 'list')
@@ -431,12 +421,8 @@ class TasksPageState extends State<TasksPage> {
         CategoryTint.of('task', colors),
       ),
     ];
-    final progress = Container(
+    final progress = SurfaceCard(
       padding: const EdgeInsets.all(Space.m),
-      decoration: BoxDecoration(
-        color: colors.accentContainer.withValues(alpha: colors.isDark ? 0.55 : 0.75),
-        borderRadius: BorderRadius.circular(Radii.card),
-      ),
       child: Row(
         children: [
           ProgressRing(value: c.overallProgress, size: 52, showPercent: true, color: colors.accent),
@@ -446,13 +432,13 @@ class TasksPageState extends State<TasksPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('总进度', style: AppText.bodyStrong.style.copyWith(color: colors.onAccentContainer)),
+                Text('总进度', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
                 const SizedBox(height: 2),
                 Text(
                   c.totalActive == 0 ? '还没有任务' : '${c.doneCount}/${c.totalActive} 已完成',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.caption.style.copyWith(color: colors.onAccentContainer.withValues(alpha: 0.8)),
+                  style: AppText.caption.style.copyWith(color: colors.text2),
                 ),
               ],
             ),
@@ -491,6 +477,58 @@ class TasksPageState extends State<TasksPage> {
     );
   }
 
+  /// Completion is a swipe / menu action, not a leading control (it is not
+  /// a high-frequency action here; finished tasks move to 已完成).
+  Future<void> _toggleDone(SyncController sync, TaskRecord task) async {
+    final was = task.isDone;
+    await applyTaskStatus(sync, task.id, was ? TaskStatus.todo : TaskStatus.done);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          was ? '已标为未完成' : '已完成「${task.title.isEmpty ? '（无标题）' : task.title}」',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        action: SnackBarAction(
+          key: const Key('undoDone'),
+          label: '撤销',
+          onPressed: () => applyTaskStatus(sync, task.id, was ? TaskStatus.done : TaskStatus.todo),
+        ),
+      ),
+    );
+  }
+
+  List<ItemMenuEntry> _taskMenu(SyncController sync, TaskRecord task) => [
+    ItemMenuEntry(
+      key: 'taskActionOpen',
+      label: '打开',
+      icon: Icons.open_in_new_rounded,
+      onSelected: () {
+        final item = sync.items[task.id];
+        if (item != null) openTask(item);
+      },
+    ),
+    ItemMenuEntry(
+      key: 'taskActionDone',
+      label: task.isDone ? '标为未完成' : '标为已完成',
+      icon: task.isDone ? Icons.undo_rounded : Icons.check_rounded,
+      onSelected: () => _toggleDone(sync, task),
+    ),
+    ItemMenuEntry(
+      key: 'taskActionTrash',
+      label: '移入回收站',
+      icon: Icons.delete_outline_rounded,
+      danger: true,
+      onSelected: () async {
+        await sync.trashItem(task.id);
+        if (mounted) showTrashUndoBar(context, sync, [task.id]);
+      },
+    ),
+  ];
+
   Widget _row(
     BuildContext context,
     AppColors colors,
@@ -499,93 +537,72 @@ class TasksPageState extends State<TasksPage> {
     TaskRecord task,
     DateTime now,
   ) {
+    final m = Metrics.of(context);
     final progress = taskProgress(task.id, byId);
     final health = taskHealth(task.id, byId);
     final closed = task.isDone || task.isCancelled;
-    final chips = <Widget>[
-      if (task.dueAt != null)
-        MetaChip(
-          icon: Icons.event_outlined,
-          label: _dueLabel(task, now),
-          tint: health == TaskHealth.overdue
-              ? CategoryTint(colors.danger, colors.danger.withValues(alpha: colors.isDark ? 0.18 : 0.10))
-              : null,
-        ),
-      if (task.importance != TaskImportance.none && !closed)
-        MetaChip(
-          label: importanceLabel(task.importance),
-          icon: Icons.priority_high_rounded,
-          tint: _importanceTint(colors, task.importance),
-        ),
-      if (health != TaskHealth.notStarted && health != TaskHealth.overdue)
-        MetaChip(label: healthLabel(health), tint: _healthTint(colors, health)),
-      if (task.items.isNotEmpty)
-        MetaChip(
-          icon: Icons.checklist_rounded,
-          label: '${task.items.where((i) => i.done).length}/${task.items.length}',
-        ),
-      if (task.milestone) MetaChip(icon: Icons.flag_outlined, label: '里程碑', tint: CategoryTint.of('calendar', colors)),
-      if (task.flagged)
-        MetaChip(icon: Icons.bookmark_outline_rounded, label: '旗标', tint: CategoryTint.of('note', colors)),
-    ];
+    final overdue = health == TaskHealth.overdue && !closed;
+    final urgent = task.importance == TaskImportance.urgent && !closed;
+    // At most two quiet secondary items: due, then importance or subtasks.
+    final meta = <String>[
+      if (task.dueAt != null) _dueLabel(task, now),
+      if (task.importance != TaskImportance.none && !closed && !urgent) importanceLabel(task.importance),
+      if (task.items.isNotEmpty) '子任务 ${task.items.where((i) => i.done).length}/${task.items.length}',
+      if (task.milestone) '里程碑',
+      if (health == TaskHealth.atRisk) healthLabel(health),
+    ].take(2).toList();
     final ringColor = switch (health) {
       TaskHealth.done => colors.success,
       TaskHealth.overdue => colors.danger,
-      TaskHealth.atRisk => colors.warning,
-      _ => colors.accent,
+      _ => colors.text2,
     };
-    // One task = one content-layer card (same pattern as the inbox).
+    final title = task.title.isEmpty ? '（无标题）' : task.title;
     return Padding(
-      padding: const EdgeInsets.only(bottom: Space.s),
-      child: SurfaceCard(
-        child: InkWell(
-          key: Key('taskRow-${task.id}'),
-          onTap: () {
-            final item = sync.items[task.id];
-            if (item != null) openTask(item);
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
-            child: Row(
-              children: [
-                _TaskCheck(
-                  key: Key('taskDone-${task.id}'),
-                  done: task.isDone,
-                  color: health == TaskHealth.overdue ? colors.danger : colors.text3,
-                  onChanged: (v) => unawaited(applyTaskStatus(sync, task.id, v ? TaskStatus.done : TaskStatus.todo)),
-                ),
-                const SizedBox(width: Space.m),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        task.title.isEmpty ? '（无标题）' : task.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.body.style.copyWith(
-                          color: closed ? colors.text3 : colors.text,
-                          decoration: closed ? TextDecoration.lineThrough : null,
-                          decorationColor: colors.text3,
-                        ),
-                      ),
-                      if (chips.isNotEmpty) ...[
-                        const SizedBox(height: Space.xs + 1),
-                        Wrap(spacing: Space.xs, runSpacing: Space.xs, children: chips),
-                      ],
-                    ],
+      padding: EdgeInsets.only(bottom: m.cardGap),
+      child: ItemCard(
+        key: Key('taskRow-${task.id}'),
+        done: task.isDone,
+        menuTitle: title,
+        semanticLabel: title,
+        onTap: () {
+          final item = sync.items[task.id];
+          if (item != null) openTask(item);
+        },
+        onToggleDone: () => _toggleDone(sync, task),
+        menuEntries: () => _taskMenu(sync, task),
+        child: ItemRowContent(
+          // The lead says how far along the task is (no second checkbox).
+          lead: Center(
+            key: Key('taskLead-${task.id}'),
+            child: ProgressRing(value: closed ? 1 : progress, size: m.leadTile * 0.62, color: ringColor),
+          ),
+          title: Text(
+            title,
+            key: Key('taskTitle-${task.id}'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: RowText.title(context).copyWith(color: closed ? colors.text3 : colors.text),
+          ),
+          titleTrailing: [
+            if (urgent) ...[const SizedBox(width: Space.s), StatusDot(color: colors.danger, size: 6)],
+            if (progress > 0 && !closed) ...[
+              const SizedBox(width: Space.s),
+              Text('${(progress * 100).round()}%', style: AppText.caption.style.copyWith(color: colors.text3)),
+            ],
+          ],
+          secondary: meta.isEmpty
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    closed ? '已完成' : meta.join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: RowText.secondary(
+                      context,
+                    ).copyWith(color: overdue && meta.isNotEmpty ? colors.danger : colors.text2),
                   ),
                 ),
-                const SizedBox(width: Space.m),
-                if (progress > 0 && !task.isDone) ...[
-                  Text('${(progress * 100).round()}%', style: AppText.caption.style.copyWith(color: colors.text2)),
-                  const SizedBox(width: Space.s),
-                ],
-                ProgressRing(value: progress, size: 22, color: ringColor),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -603,28 +620,6 @@ class TasksPageState extends State<TasksPage> {
     if (task.allDay) return day;
     String two(int n) => n.toString().padLeft(2, '0');
     return '$day ${two(due.hour)}:${two(due.minute)}';
-  }
-
-  static CategoryTint? _importanceTint(AppColors colors, TaskImportance p) {
-    Color? c = switch (p) {
-      TaskImportance.urgent => colors.danger,
-      TaskImportance.high => colors.warning,
-      TaskImportance.medium => colors.accent,
-      _ => null,
-    };
-    if (c == null) return null;
-    return CategoryTint(c, c.withValues(alpha: colors.isDark ? 0.18 : 0.10));
-  }
-
-  static CategoryTint _healthTint(AppColors colors, TaskHealth h) {
-    final c = switch (h) {
-      TaskHealth.done => colors.success,
-      TaskHealth.atRisk => colors.warning,
-      TaskHealth.overdue => colors.danger,
-      TaskHealth.onTrack || TaskHealth.inProgress => colors.accent,
-      _ => colors.text2,
-    };
-    return CategoryTint(c, c.withValues(alpha: colors.isDark ? 0.18 : 0.10));
   }
 
   String _shortDate(int ms) {
@@ -901,42 +896,3 @@ class _RailItem extends StatelessWidget {
 }
 
 /// Round completion check, ringed in the importance color like Things/TickTick.
-class _TaskCheck extends StatelessWidget {
-  const _TaskCheck({super.key, required this.done, required this.color, required this.onChanged});
-
-  final bool done;
-  final Color color;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.ofContext(context);
-    return Semantics(
-      checked: done,
-      label: done ? '标为未完成' : '标为完成',
-      child: InkResponse(
-        onTap: () => onChanged(!done),
-        radius: 18,
-        child: SizedBox(
-          width: 28,
-          height: 28,
-          child: Center(
-            child: AnimatedContainer(
-              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: done ? colors.success : color.withValues(alpha: 0.08),
-                border: Border.all(color: done ? colors.success : color, width: 1.6),
-              ),
-              child: done
-                  ? Icon(Icons.check_rounded, size: 14, color: colors.isDark ? Colors.black : Colors.white)
-                  : null,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

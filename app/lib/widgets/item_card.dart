@@ -1,0 +1,384 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+
+import '../theme/colors.dart';
+import '../theme/motion.dart';
+import '../theme/tokens.dart';
+import '../theme/typography.dart';
+import 'ui.dart';
+
+/// One action in an item's menu. The same list feeds the right-click
+/// context menu, the long-press sheet and the "…" overflow menu, so every
+/// action is reachable by mouse, touch, keyboard and screen reader.
+class ItemMenuEntry {
+  const ItemMenuEntry({
+    required this.key,
+    required this.label,
+    required this.onSelected,
+    this.icon,
+    this.danger = false,
+  });
+
+  final String key;
+  final String label;
+  final IconData? icon;
+  final bool danger;
+  final VoidCallback onSelected;
+}
+
+/// Desktop / web: a Fluent-style context menu at [position] (pointer or the
+/// trigger). Touch: an M3 modal bottom sheet. Menus are light-dismiss.
+Future<void> showItemMenu(
+  BuildContext context, {
+  required List<ItemMenuEntry> entries,
+  Offset? position,
+  String? title,
+}) async {
+  final colors = AppColors.ofContext(context);
+  final m = Metrics.of(context);
+  final wide = m == Metrics.desktop;
+  if (wide) {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final at = position ?? (globalRectOfContext(context)?.bottomLeft ?? overlay.size.center(Offset.zero));
+    final chosen = await showMenu<ItemMenuEntry>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      popUpAnimationStyle: AnimationStyle(
+        duration: Motion.of(context, Motion.menuEnter),
+        reverseDuration: Motion.of(context, Motion.menuExit),
+      ),
+      items: [
+        for (final e in entries)
+          PopupMenuItem<ItemMenuEntry>(
+            key: Key(e.key),
+            value: e,
+            height: Sizes.navItem,
+            child: _MenuRow(entry: e, colors: colors, iconSize: 16),
+          ),
+      ],
+    );
+    chosen?.onSelected();
+    return;
+  }
+  final chosen = await showModalBottomSheet<ItemMenuEntry>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    sheetAnimationStyle: AnimationStyle(
+      duration: Motion.of(context, Motion.dialogEnter),
+      reverseDuration: Motion.of(context, Motion.dialogExit),
+    ),
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.xxl, 0, Space.xxl, Space.s),
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.bodyStrong.style.copyWith(color: colors.text2),
+              ),
+            ),
+          for (final e in entries)
+            InkWell(
+              key: Key(e.key),
+              onTap: () => Navigator.pop(context, e),
+              child: SizedBox(
+                height: Metrics.mobile.rowOneLine,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
+                  child: _MenuRow(entry: e, colors: colors, iconSize: 24),
+                ),
+              ),
+            ),
+          const SizedBox(height: Space.s),
+        ],
+      ),
+    ),
+  );
+  chosen?.onSelected();
+}
+
+Rect? globalRectOfContext(BuildContext context) {
+  final ro = context.findRenderObject();
+  if (ro is RenderBox && ro.hasSize) return ro.localToGlobal(Offset.zero) & ro.size;
+  return null;
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.entry, required this.colors, required this.iconSize});
+  final ItemMenuEntry entry;
+  final AppColors colors;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = entry.danger ? colors.danger : colors.text;
+    return Row(
+      children: [
+        SizedBox(
+          width: iconSize,
+          child: entry.icon == null
+              ? null
+              : Icon(entry.icon, size: iconSize, color: entry.danger ? colors.danger : colors.text2),
+        ),
+        SizedBox(width: iconSize > 20 ? Space.l : Space.m),
+        Expanded(
+          child: Text(
+            entry.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.body.style.copyWith(color: fg),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A content-layer item card: one item, one card (no card-in-card).
+///
+/// - Completion is not a leading control. It is a swipe (start → end), the
+///   long-press / right-click menu and the overflow menu. Screen readers get
+///   a custom action with the same label.
+/// - Completed items show a thin success bar with a check, inside the card's
+///   left edge (it sits in the row's leading padding, so text never moves).
+/// - Hover lifts the card with a soft shadow (Fluent shadow4 shape).
+class ItemCard extends StatefulWidget {
+  const ItemCard({
+    super.key,
+    required this.child,
+    required this.onTap,
+    required this.menuEntries,
+    this.menuTitle,
+    this.done = false,
+    this.onToggleDone,
+    this.completeLabel = '标为已完成',
+    this.reopenLabel = '标为未完成',
+    this.semanticLabel,
+  });
+
+  final Widget child;
+  final VoidCallback onTap;
+  final List<ItemMenuEntry> Function() menuEntries;
+  final String? menuTitle;
+  final bool done;
+
+  /// Null when the item cannot be completed (folders): no swipe either.
+  final VoidCallback? onToggleDone;
+  final String completeLabel;
+  final String reopenLabel;
+  final String? semanticLabel;
+
+  @override
+  State<ItemCard> createState() => ItemCardState();
+}
+
+class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin {
+  /// Fraction of the card width that commits a swipe.
+  static const commitFraction = 0.35;
+
+  late final AnimationController _settle = AnimationController(vsync: this, duration: Motion.swipeSettle);
+  double _dx = 0;
+  double _from = 0;
+  double _width = 1;
+  bool _hover = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _settle.addListener(() {
+      setState(() => _dx = _from * (1 - MotionCurves.standard.transform(_settle.value)));
+    });
+  }
+
+  @override
+  void dispose() {
+    _settle.dispose();
+    super.dispose();
+  }
+
+  void openMenu([Offset? at]) {
+    showItemMenu(context, entries: widget.menuEntries(), position: at, title: widget.menuTitle);
+  }
+
+  void _dragUpdate(DragUpdateDetails d) {
+    if (widget.onToggleDone == null) return;
+    _settle.stop();
+    setState(() => _dx = (_dx + d.delta.dx).clamp(0.0, _width * 0.6));
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    if (widget.onToggleDone == null) return;
+    final commit = _dx >= _width * commitFraction || (d.primaryVelocity ?? 0) > 900 && _dx > 24;
+    if (commit) {
+      HapticFeedback.mediumImpact();
+      widget.onToggleDone!();
+    }
+    _from = _dx;
+    _settle.duration = Motion.of(context, Motion.swipeSettle);
+    _settle.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    final r = BorderRadius.circular(m.cardRadius);
+    final progress = (_dx / (_width * commitFraction)).clamp(0.0, 1.0);
+    final card = SurfaceCard(
+      hovered: _hover,
+      child: Stack(
+        children: [
+          InkWell(
+            onTap: widget.onTap,
+            onLongPress: () => openMenu(),
+            onSecondaryTapUp: (d) => openMenu(d.globalPosition),
+            hoverColor: Colors.transparent,
+            child: widget.child,
+          ),
+          if (widget.done)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Container(
+                  key: const Key('doneBar'),
+                  width: m.doneBar,
+                  color: colors.success,
+                  alignment: Alignment.center,
+                  child: Icon(Icons.check_rounded, size: m.doneBar - 2, color: Colors.white),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    final actions = <CustomSemanticsAction, VoidCallback>{
+      if (widget.onToggleDone != null)
+        CustomSemanticsAction(label: widget.done ? widget.reopenLabel : widget.completeLabel): widget.onToggleDone!,
+      const CustomSemanticsAction(label: '更多操作'): () => openMenu(),
+    };
+    return Semantics(
+      label: widget.semanticLabel,
+      customSemanticsActions: actions,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            _width = c.maxWidth.isFinite && c.maxWidth > 0 ? c.maxWidth : 1;
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragUpdate: widget.onToggleDone == null ? null : _dragUpdate,
+              onHorizontalDragEnd: widget.onToggleDone == null ? null : _dragEnd,
+              child: Stack(
+                children: [
+                  // Swipe track: revealed behind the card as it slides.
+                  if (_dx > 0)
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        key: const Key('swipeTrack'),
+                        decoration: BoxDecoration(
+                          borderRadius: r,
+                          color: Color.lerp(colors.success.withValues(alpha: 0.25), colors.success, progress),
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: EdgeInsets.only(left: m.rowPadH + 4),
+                            child: Opacity(
+                              opacity: progress,
+                              child: Icon(
+                                widget.done ? Icons.undo_rounded : Icons.check_rounded,
+                                color: Colors.white,
+                                size: m.icon + 4,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Transform.translate(offset: Offset(_dx, 0), child: card),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Item row content on the shared grid: [padH][tile][gap][text…][trailing].
+/// Text starts at padH + leadTile + leadGap on every row of every page.
+class ItemRowContent extends StatelessWidget {
+  const ItemRowContent({
+    super.key,
+    required this.lead,
+    required this.title,
+    this.secondary,
+    this.titleTrailing = const [],
+    this.trailing,
+    this.twoLine = true,
+  });
+
+  final Widget lead;
+  final Widget title;
+  final Widget? secondary;
+  final List<Widget> titleTrailing;
+  final Widget? trailing;
+  final bool twoLine;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = Metrics.of(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: secondary != null ? m.rowTwoLine : m.rowOneLine),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(m.rowPadH, m.rowPadV, trailing != null ? m.rowPadH / 3 : m.rowPadH, m.rowPadV),
+        child: Row(
+          children: [
+            SizedBox(width: m.leadTile, height: m.leadTile, child: lead),
+            SizedBox(width: m.leadGap),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      ...titleTrailing,
+                    ],
+                  ),
+                  ?secondary,
+                ],
+              ),
+            ),
+            if (trailing != null) ...[SizedBox(width: m.rowPadH / 3), SizedBox(width: m.trailing, child: trailing)],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Row type styles per platform: Fluent body / caption on desktop, M3 list
+/// headline (bodyLarge) / supporting text (bodyMedium) on Android.
+abstract final class RowText {
+  static TextStyle title(BuildContext context) =>
+      (Metrics.of(context) == Metrics.desktop
+              ? const TypeStyle(14, 20, FontWeight.w500)
+              : const TypeStyle(16, 24, FontWeight.w500))
+          .style;
+
+  static TextStyle secondary(BuildContext context) =>
+      (Metrics.of(context) == Metrics.desktop ? AppText.caption : const TypeStyle(14, 20, FontWeight.w400)).style;
+}
