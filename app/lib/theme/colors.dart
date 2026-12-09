@@ -128,7 +128,7 @@ class AppColors {
     hover: Color(0x0FFFFFFF), // 6% white
     pressed: Color(0x1AFFFFFF), // 10% white
     selected: Color(0x17FFFFFF), // 9% white
-    scrim: Color(0x66000000), // 40% black
+    scrim: Color(0x52000000), // 32% black (M3 scrim opacity)
   );
 
   static AppColors of(Brightness brightness) => brightness == Brightness.dark ? dark : light;

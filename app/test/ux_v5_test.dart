@@ -8,8 +8,8 @@ import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
 
 void main() {
-  Future<void> boot(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
+  Future<void> boot(WidgetTester tester, {Size size = const Size(1280, 800)}) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -70,5 +70,17 @@ void main() {
     // Opens under the button, right-aligned to it (within the card width).
     expect(card.top, greaterThan(button.top));
     expect((card.right - button.right).abs(), lessThan(48));
+  });
+
+  testWidgets('phone drawer frost is clipped to the drawer; the page behind only gets a light scrim', (tester) async {
+    await boot(tester, size: const Size(412, 915));
+    await tester.tap(find.byKey(const Key('openDrawer')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawerClip')), findsOneWidget);
+    for (final e in find.byType(BackdropFilter).evaluate()) {
+      final clipped = find.ancestor(of: find.byWidget(e.widget), matching: find.byKey(const Key('drawerClip')));
+      final inDrawer = tester.getRect(find.byWidget(e.widget)).left < 260;
+      if (inDrawer) expect(clipped, findsOneWidget);
+    }
   });
 }

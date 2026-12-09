@@ -357,7 +357,16 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                 child: Material(
                   elevation: 0,
                   color: colors.sidebar,
-                  child: SizedBox(width: Sizes.sidebarWidth, height: MediaQuery.sizeOf(context).height, child: sidebar),
+                  // ClipRect bounds the sidebar's frost to the drawer: without it the
+                  // BackdropFilter blurs the whole page behind the scrim.
+                  child: ClipRect(
+                    key: const Key('drawerClip'),
+                    child: SizedBox(
+                      width: Sizes.sidebarWidth,
+                      height: MediaQuery.sizeOf(context).height,
+                      child: sidebar,
+                    ),
+                  ),
                 ),
               ),
             ),
