@@ -27,20 +27,29 @@ import 'page_tree.dart';
 import 'slash.dart';
 import 'slash_menu.dart';
 
-const _coverPalette = [
-  'FFE8E8',
-  'FFF4E0',
-  'FFFBE6',
-  'E8F8EE',
-  'E8F3FF',
-  'F3E8FF',
-  'F2F2F7',
-  '1D1D1F',
-];
+const _coverPalette = ['FFE8E8', 'FFF4E0', 'FFFBE6', 'E8F8EE', 'E8F3FF', 'F3E8FF', 'F2F2F7', '1D1D1F'];
 
 const _emojiPalette = [
-  '📄', '📝', '✅', '💡', '🎯', '📌', '⭐', '🏠', '📂', '🔖',
-  '🌸', '🍀', '⚡️', '🔥', '🌈', '🎵', '📷', '🧪', '🗓️', '🧩',
+  '📄',
+  '📝',
+  '✅',
+  '💡',
+  '🎯',
+  '📌',
+  '⭐',
+  '🏠',
+  '📂',
+  '🔖',
+  '🌸',
+  '🍀',
+  '⚡️',
+  '🔥',
+  '🌈',
+  '🎵',
+  '📷',
+  '🧪',
+  '🗓️',
+  '🧩',
 ];
 
 /// Full-screen (in the inbox card) block editor for a page or legacy note.
@@ -132,9 +141,7 @@ class PageEditorState extends State<PageEditor> {
       ..addAll([for (final b in _session.doc.blocks) b.id]);
     _title.text = _session.doc.title;
     _ready = true;
-    _focusId ??= _session.doc.visibleBlocks().cast<dynamic>().isEmpty
-        ? null
-        : _session.doc.visibleBlocks().first.id;
+    _focusId ??= _session.doc.visibleBlocks().cast<dynamic>().isEmpty ? null : _session.doc.visibleBlocks().first.id;
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
   }
@@ -156,7 +163,10 @@ class PageEditorState extends State<PageEditor> {
 
   void _pruneNodes() {
     final live = {for (final b in _session.doc.blocks) b.id};
-    final gone = [for (final id in _nodes.keys) if (!live.contains(id)) id];
+    final gone = [
+      for (final id in _nodes.keys)
+        if (!live.contains(id)) id,
+    ];
     for (final id in gone) {
       _nodes.remove(id)?.dispose();
     }
@@ -224,16 +234,18 @@ class PageEditorState extends State<PageEditor> {
       final key = '${block.id}:$blobId';
       if (_imageCache.containsKey(block.id) || _imageLoading.contains(key)) continue;
       _imageLoading.add(key);
-      unawaited(_session.imageBytes(block.id).then((bytes) {
-        _imageLoading.remove(key);
-        if (!mounted) return;
-        if (bytes != null) {
-          _imageCache[block.id] = bytes;
-        } else {
-          _imageCache[block.id] = Uint8List(0);
-        }
-        setState(() {});
-      }));
+      unawaited(
+        _session.imageBytes(block.id).then((bytes) {
+          _imageLoading.remove(key);
+          if (!mounted) return;
+          if (bytes != null) {
+            _imageCache[block.id] = bytes;
+          } else {
+            _imageCache[block.id] = Uint8List(0);
+          }
+          setState(() {});
+        }),
+      );
     }
   }
 
@@ -242,14 +254,14 @@ class PageEditorState extends State<PageEditor> {
       final file = ImagePickHook.debugPick != null
           ? await ImagePickHook.debugPick!()
           : await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(
-            label: '图片',
-            extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
-            mimeTypes: ['image/*'],
-          ),
-        ],
-      );
+              acceptedTypeGroups: const [
+                XTypeGroup(
+                  label: '图片',
+                  extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
+                  mimeTypes: ['image/*'],
+                ),
+              ],
+            );
       if (file == null) return;
       final bytes = await file.readAsBytes();
       if (bytes.length > maxImageBlockBytes) {
@@ -503,11 +515,7 @@ class PageEditorState extends State<PageEditor> {
                 title: const Text('在任务仪表盘中跟踪'),
                 onTap: () => Navigator.pop(context, 'track'),
               ),
-            ListTile(
-              dense: true,
-              title: const Text('在下方插入'),
-              onTap: () => Navigator.pop(context, 'insert'),
-            ),
+            ListTile(dense: true, title: const Text('在下方插入'), onTap: () => Navigator.pop(context, 'insert')),
             ListTile(
               dense: true,
               title: Text('删除', style: TextStyle(color: colors.danger)),
@@ -584,10 +592,7 @@ class PageEditorState extends State<PageEditor> {
     final doc = _session.doc;
     final crumbs = pageAncestors(widget.item.id, widget.sync.items);
     final vis = doc.visibleBlocks();
-    final firstText = vis.cast<EditorBlock?>().firstWhere(
-          (b) => b != null && blockHasText(b.type),
-          orElse: () => null,
-        );
+    final firstText = vis.cast<EditorBlock?>().firstWhere((b) => b != null && blockHasText(b.type), orElse: () => null);
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyS, control: true): () => unawaited(flush()),
@@ -775,7 +780,9 @@ class PageEditorState extends State<PageEditor> {
     return Container(
       key: const Key('editorFindBar'),
       padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.separator))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.separator)),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -793,7 +800,11 @@ class PageEditorState extends State<PageEditor> {
                   onSubmitted: (_) => _stepFind(1),
                 ),
               ),
-              Text(label, key: const Key('editorFindCount'), style: AppText.caption.style.copyWith(color: colors.text3)),
+              Text(
+                label,
+                key: const Key('editorFindCount'),
+                style: AppText.caption.style.copyWith(color: colors.text3),
+              ),
               IconButton(
                 key: const Key('editorFindPrev'),
                 tooltip: '上一个',
@@ -873,131 +884,182 @@ class PageEditorState extends State<PageEditor> {
     } else {
       status = '已保存';
     }
-    return Row(
-      children: [
-        IconButton(
-          key: const Key('noteBack'),
-          tooltip: '返回',
-          onPressed: () => unawaited(close()),
-          icon: const Icon(Icons.arrow_back),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < crumbs.length; i++) ...[
-                  if (i > 0) Text(' / ', style: AppText.caption.style.copyWith(color: colors.text3)),
-                  InkWell(
-                    onTap: i == crumbs.length - 1
-                        ? null
-                        : () {
-                            final item = crumbs[i];
-                            if (item.type == 'page' || item.type == 'note') {
-                              widget.onOpenPage?.call(item);
-                            }
-                          },
-                    child: Text(
-                      crumbs[i].displayTitle,
-                      style: AppText.caption.style.copyWith(
-                        color: i == crumbs.length - 1 ? colors.text : colors.text2,
+    final m = Metrics.of(context);
+    Widget cmd(String tip, IconData icon, VoidCallback? onTap, {Key? key}) => IconButton(
+      key: key,
+      tooltip: tip,
+      onPressed: onTap,
+      icon: Icon(icon, size: m.icon + (m == Metrics.desktop ? 2 : 0)),
+      style: IconButton.styleFrom(
+        minimumSize: Size.square(m.hitTarget),
+        fixedSize: Size.square(m == Metrics.desktop ? m.control : m.hitTarget),
+        padding: EdgeInsets.zero,
+        foregroundColor: colors.text2,
+      ),
+    );
+    // Notion-like page chrome: one quiet bar (48 desktop / 64 phone), back +
+    // breadcrumb on the left, save state as quiet text, a few 16px commands.
+    return SizedBox(
+      height: m == Metrics.desktop ? 48 : m.appBar,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: m == Metrics.desktop ? Space.s : Space.xs),
+        child: Row(
+          children: [
+            cmd('返回', Icons.arrow_back_rounded, () => unawaited(close()), key: const Key('noteBack')),
+            const SizedBox(width: Space.xs),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < crumbs.length; i++) ...[
+                      if (i > 0)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                          child: Text('/', style: AppText.body.style.copyWith(color: colors.text3)),
+                        ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(m.controlRadius),
+                        onTap: i == crumbs.length - 1
+                            ? null
+                            : () {
+                                final item = crumbs[i];
+                                if (item.type == 'page' || item.type == 'note') widget.onOpenPage?.call(item);
+                              },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
+                          child: Text(
+                            crumbs[i].displayTitle,
+                            maxLines: 1,
+                            style: AppText.body.style.copyWith(
+                              color: i == crumbs.length - 1 ? colors.text : colors.text2,
+                            ),
+                          ),
+                        ),
                       ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            Tooltip(
+              message: _session.lastError != null ? '点按重试保存' : '点按立即保存（Ctrl S）',
+              child: InkWell(
+                key: const Key('noteSave'),
+                borderRadius: BorderRadius.circular(m.controlRadius),
+                onTap: () => unawaited(flush()),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+                  child: Text(
+                    status,
+                    style: AppText.caption.style.copyWith(
+                      color: _session.lastError != null ? colors.danger : colors.text3,
                     ),
                   ),
-                ],
+                ),
+              ),
+            ),
+            cmd('快速切换（Ctrl K）', Icons.search_rounded, widget.onQuickSwitch, key: const Key('noteQuickSwitch')),
+            cmd(
+              '撤销（Ctrl Z）',
+              Icons.undo_rounded,
+              _session.doc.canUndo
+                  ? () {
+                      _session.doc.undo();
+                      _title.text = _session.doc.title;
+                      _structure();
+                    }
+                  : null,
+            ),
+            cmd(
+              '重做（Ctrl Shift Z）',
+              Icons.redo_rounded,
+              _session.doc.canRedo
+                  ? () {
+                      _session.doc.redo();
+                      _title.text = _session.doc.title;
+                      _structure();
+                    }
+                  : null,
+            ),
+            PopupMenuButton<String>(
+              key: const Key('noteMore'),
+              tooltip: '更多',
+              icon: Icon(Icons.more_horiz_rounded, size: m.icon + 2, color: colors.text2),
+              onSelected: (value) {
+                if (value == 'markdown') unawaited(_exportMarkdown());
+                if (value == 'copy') unawaited(_copyMarkdown());
+                if (value == 'find') _openFind();
+                if (value == 'import') unawaited(_importMarkdown());
+                if (value == 'template') unawaited(_saveTemplate());
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(value: 'find', height: m.rowOneLine, child: const Text('在本页查找')),
+                PopupMenuItem(value: 'markdown', height: m.rowOneLine, child: const Text('导出为 Markdown')),
+                PopupMenuItem(value: 'copy', height: m.rowOneLine, child: const Text('复制为 Markdown')),
+                PopupMenuItem(value: 'import', height: m.rowOneLine, child: const Text('导入 Markdown…')),
+                if (_session.sync.items[_session.pageId] case final p? when !isTemplate(p))
+                  PopupMenuItem(value: 'template', height: m.rowOneLine, child: const Text('另存为模板')),
               ],
             ),
-          ),
-        ),
-        IconButton(
-          key: const Key('noteQuickSwitch'),
-          tooltip: '快速切换 (Ctrl+K)',
-          onPressed: widget.onQuickSwitch,
-          icon: const Icon(Icons.search, size: 20),
-        ),
-        IconButton(
-          tooltip: '撤销',
-          onPressed: _session.doc.canUndo
-              ? () {
-                  _session.doc.undo();
-                  _title.text = _session.doc.title;
-                  _structure();
-                }
-              : null,
-          icon: const Icon(Icons.undo, size: 20),
-        ),
-        IconButton(
-          tooltip: '重做',
-          onPressed: _session.doc.canRedo
-              ? () {
-                  _session.doc.redo();
-                  _title.text = _session.doc.title;
-                  _structure();
-                }
-              : null,
-          icon: const Icon(Icons.redo, size: 20),
-        ),
-        PopupMenuButton<String>(
-          key: const Key('noteMore'),
-          tooltip: '更多',
-          icon: const Icon(Icons.more_horiz, size: 20),
-          onSelected: (value) {
-            if (value == 'markdown') unawaited(_exportMarkdown());
-            if (value == 'copy') unawaited(_copyMarkdown());
-            if (value == 'find') _openFind();
-            if (value == 'import') unawaited(_importMarkdown());
-            if (value == 'template') unawaited(_saveTemplate());
-          },
-          itemBuilder: (context) => [
-            PopupMenuItem(value: 'markdown', child: Text('导出为 Markdown')),
-            PopupMenuItem(value: 'copy', child: Text('复制为 Markdown')),
-            PopupMenuItem(value: 'find', child: Text('在本页查找')),
-            PopupMenuItem(value: 'import', child: Text('导入 Markdown…')),
-            if (_session.sync.items[_session.pageId] case final p? when !isTemplate(p)) PopupMenuItem(value: 'template', child: Text('另存为模板')),
           ],
         ),
-        TextButton(
-          key: const Key('noteSave'),
-          onPressed: () => unawaited(flush()),
-          child: Text(status),
-        ),
-      ],
+      ),
     );
   }
 
   Widget _header(AppColors colors) {
     final doc = _session.doc;
+    final m = Metrics.of(context);
+    Widget quiet(String label, IconData icon, VoidCallback onTap, {Key? key}) => TextButton.icon(
+      key: key,
+      onPressed: onTap,
+      icon: Icon(icon, size: 16),
+      label: Text(label),
+      style: TextButton.styleFrom(
+        foregroundColor: colors.text3,
+        backgroundColor: Colors.transparent,
+        minimumSize: Size(0, m == Metrics.desktop ? 28 : m.hitTarget),
+        padding: const EdgeInsets.symmetric(horizontal: Space.s),
+        textStyle: AppText.caption.style,
+      ),
+    );
     return Padding(
-      padding: const EdgeInsets.only(left: 28, right: Space.m, bottom: Space.m),
+      padding: EdgeInsets.only(left: 28, right: Space.m, top: doc.coverColor == null ? Space.xxl : 0, bottom: Space.m),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              InkWell(
-                key: const Key('pageIcon'),
-                onTap: _pickEmoji,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: Space.s),
-                  child: Text(doc.icon ?? '📄', style: const TextStyle(fontSize: 40)),
-                ),
+          // Notion: the icon is shown only when set; otherwise "添加图标" and
+          // "添加封面" sit quietly above the title. No default emoji.
+          if (doc.icon != null)
+            InkWell(
+              key: const Key('pageIcon'),
+              onTap: _pickEmoji,
+              borderRadius: BorderRadius.circular(m.controlRadius),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: Space.s),
+                child: Text(doc.icon!, style: const TextStyle(fontSize: 48, height: 1.1)),
               ),
-              TextButton(
+            ),
+          Wrap(
+            spacing: Space.xs,
+            children: [
+              if (doc.icon == null) quiet('添加图标', Icons.mood_outlined, _pickEmoji, key: const Key('pageIcon')),
+              quiet(
+                doc.coverColor == null ? '添加封面' : '更换封面',
+                Icons.image_outlined,
+                _pickCover,
                 key: const Key('pageCoverBtn'),
-                onPressed: _pickCover,
-                child: Text(doc.coverColor == null ? '添加封面' : '更换封面'),
               ),
               if (doc.coverColor != null)
-                TextButton(
-                  onPressed: () {
-                    doc.coverColor = null;
-                    _session.markPageDirty();
-                    setState(() {});
-                  },
-                  child: const Text('移除封面'),
-                ),
+                quiet('移除封面', Icons.hide_image_outlined, () {
+                  doc.coverColor = null;
+                  _session.markPageDirty();
+                  setState(() {});
+                }),
             ],
           ),
+          const SizedBox(height: Space.xs),
           TextField(
             key: const Key('noteTitle'),
             controller: _title,
@@ -1021,7 +1083,13 @@ class PageEditorState extends State<PageEditor> {
         key: key,
         tooltip: tip,
         onPressed: onTap,
-        icon: Icon(icon, size: 18),
+        icon: Icon(icon, size: 16),
+        style: IconButton.styleFrom(
+          foregroundColor: colors.text3,
+          minimumSize: const Size.square(28),
+          fixedSize: const Size.square(28),
+          padding: EdgeInsets.zero,
+        ),
       );
     }
 
@@ -1058,10 +1126,7 @@ class PageEditorState extends State<PageEditor> {
       key: const Key('pageCover'),
       height: 120,
       margin: const EdgeInsets.only(bottom: Space.s),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(Radii.card),
-      ),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.card)),
     );
   }
 

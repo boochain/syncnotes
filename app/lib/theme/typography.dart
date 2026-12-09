@@ -74,7 +74,9 @@ abstract final class EditorType {
   static const h3 = TypeStyle(20, 28, FontWeight.w600);
   static const body = TypeStyle(16, 24, FontWeight.w400);
   static const code = TypeStyle(14, 20, FontWeight.w400);
-  static const maxWidth = 900.0;
+  /// Notion's default (non full-width) page column is 708px of text; the
+  /// extra 28 holds the block drag handles in the left margin.
+  static const maxWidth = 736.0;
 }
 
 TextTheme buildTextTheme(Color color) {

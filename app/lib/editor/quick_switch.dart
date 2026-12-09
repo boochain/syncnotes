@@ -140,10 +140,14 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                                 padding: const EdgeInsets.symmetric(horizontal: Space.l),
                                 child: Row(
                                   children: [
-                                    Text(
-                                      (item.payload['icon'] as String?) ?? (item.type == 'task' ? '✅' : '📄'),
-                                      style: AppText.body.style,
-                                    ),
+                                    if (item.payload['icon'] case final String icon)
+                                      Text(icon, style: AppText.body.style)
+                                    else
+                                      Icon(
+                                        item.type == 'task' ? Icons.assignment_outlined : Icons.description_outlined,
+                                        size: 16,
+                                        color: colors.text2,
+                                      ),
                                     const SizedBox(width: Space.s),
                                     Expanded(
                                       child: Text(

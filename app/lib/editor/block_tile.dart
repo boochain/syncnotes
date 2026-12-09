@@ -525,7 +525,7 @@ class _BlockTileState extends State<BlockTile> {
             padding: const EdgeInsets.symmetric(horizontal: Space.m),
             child: Row(
               children: [
-                const Text('📄'),
+                Icon(Icons.description_outlined, size: 16, color: colors.text2),
                 const SizedBox(width: Space.s),
                 Expanded(
                   child: Text(

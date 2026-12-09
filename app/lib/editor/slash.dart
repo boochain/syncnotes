@@ -85,7 +85,7 @@ const slashCatalog = <SlashCommand>[
     type: BlockType.callout,
     label: '提示框',
     hint: '强调说明',
-    icon: '💡',
+    icon: '!',
     needles: ['提示框', '提示', 'tishikuang', 'tsk', 'tishi', 'ts', 'callout', 'hint'],
   ),
   SlashCommand(
@@ -106,14 +106,14 @@ const slashCatalog = <SlashCommand>[
     type: BlockType.image,
     label: '图片',
     hint: '用链接嵌入（不上传文件）',
-    icon: '🖼',
+    icon: '▣',
     needles: ['图片', '图像', 'tupian', 'tp', 'tuxiang', 'tx', 'image', 'img', 'picture'],
   ),
   SlashCommand(
     type: BlockType.childPage,
     label: '子页面',
     hint: '嵌套一页',
-    icon: '📄',
+    icon: '□',
     needles: ['子页面', '页面', 'zimianye', 'zym', 'yemian', 'ym', 'page', 'subpage', 'child'],
   ),
 ];
