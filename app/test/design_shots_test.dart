@@ -307,8 +307,9 @@ Future<void> _render(
     });
     await prefs.setString('settings.wallpaper', path!);
   }
-  final sync = signedIn ? _controller(prefs) : null;
-  if (sync != null) addTearDown(sync.dispose);
+  // Signed out renders the real login screen (no session, controller ready).
+  final sync = signedIn ? _controller(prefs) : (SyncController(prefs: prefs, pollInterval: Duration.zero)..ready = true);
+  addTearDown(sync.dispose);
   final boundary = GlobalKey();
   await tester.pumpWidget(
     RepaintBoundary(
@@ -317,7 +318,7 @@ Future<void> _render(
         themeMode: mode,
         prefs: prefs,
         controller: sync,
-        requireAuth: signedIn,
+        requireAuth: true,
         pollInterval: Duration.zero,
       ),
     ),
