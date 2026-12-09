@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncnotes/app.dart';
 import 'package:syncnotes/theme/tokens.dart';
 import 'package:syncnotes/widgets/destination.dart';
+import 'package:syncnotes/widgets/ui.dart';
 
 void main() {
   testWidgets(
@@ -70,18 +71,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final card = tester.getRect(find.byKey(const Key('pageInbox')));
+    // v3 framework: the page itself sits on the base layer edge to edge; the
+    // things that look like surfaces (cards, fields) keep the 12dp margin.
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-    // Narrow shell also has an app bar; left/right/bottom still use the 12dp margin.
-    expect(card.left, greaterThanOrEqualTo(PageInsets.mobile - 0.5));
-    expect(
-      size.width - card.right,
-      greaterThanOrEqualTo(PageInsets.mobile - 0.5),
+    final page = find.byKey(const Key('pageInbox'));
+    final surfaces = find.descendant(
+      of: page,
+      matching: find.byWidgetPredicate((w) => w is SurfaceCard || w is TextField),
     );
-    expect(
-      size.height - card.bottom,
-      greaterThanOrEqualTo(PageInsets.mobile - 0.5),
-    );
+    expect(surfaces, findsWidgets);
+    for (final element in surfaces.evaluate()) {
+      final rect = tester.getRect(find.byWidget(element.widget));
+      expect(rect.left, greaterThanOrEqualTo(PageInsets.mobile - 0.5));
+      expect(size.width - rect.right, greaterThanOrEqualTo(PageInsets.mobile - 0.5));
+      expect(size.height - rect.bottom, greaterThanOrEqualTo(PageInsets.mobile - 0.5));
+    }
   });
 
   testWidgets('Android back steps from a section to inbox, then warns once', (

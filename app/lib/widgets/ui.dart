@@ -11,6 +11,7 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import 'wallpaper.dart';
 
 /// True when the pointer is a mouse (desktop, web). Hover-only affordances
 /// stay visible on touch platforms.
@@ -47,18 +48,20 @@ class PageHeader extends StatelessWidget {
     return Padding(
       padding:
           padding ??
+          // Same gutter as the content below it (one layout grid).
           EdgeInsets.fromLTRB(
-            compact ? Space.l : Space.xxl,
+            compact ? PageInsets.mobile : PageInsets.desktop,
             compact ? Space.m : Space.xl,
-            compact ? Space.m : Space.xl,
-            Space.s,
+            compact ? PageInsets.mobile : PageInsets.desktop,
+            Space.l,
           ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            // Actions line up with the title line (not the title+subtitle block).
+            crossAxisAlignment: title.isEmpty ? CrossAxisAlignment.center : CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
@@ -128,11 +131,7 @@ class PillSegmented<T> extends StatelessWidget {
     return Container(
       height: height,
       padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: colors.fill,
-        borderRadius: BorderRadius.circular(Radii.small + 1),
-        border: Border.all(color: colors.separator),
-      ),
+      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.small + 1)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [for (final s in segments) _segment(context, colors, s)]),
     );
   }
@@ -159,10 +158,9 @@ class PillSegmented<T> extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: iconOnly ? Space.s : Space.m),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: on ? colors.elevated : Colors.transparent,
+        color: on ? cardFill(colors) : Colors.transparent,
         borderRadius: BorderRadius.circular(Radii.small - 1),
-        boxShadow: on ? cardShadow(colors.isDark) : null,
-        border: on && colors.isDark ? Border.all(color: colors.stroke) : null,
+        boxShadow: on ? restShadow(colors.isDark) : null,
       ),
       child: content,
     );
@@ -191,11 +189,7 @@ class KeyCap extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: colors.elevated,
-        borderRadius: BorderRadius.circular(Radii.extraSmall),
-        border: Border.all(color: colors.stroke),
-      ),
+      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.extraSmall)),
       child: Text(
         label,
         style: AppText.label.style.copyWith(color: colors.text3, fontSize: 11, height: 14 / 11),
@@ -390,6 +384,49 @@ class SkeletonList extends StatelessWidget {
   }
 }
 
+/// Fill of a content-layer card on the base layer (Windows 11 "card pattern":
+/// the content layer is split into cards, no outer container). Light: white
+/// on the grey base; dark: a lighter grey on the dark base. Over a wallpaper
+/// the card stays nearly opaque so text keeps 4.5:1.
+Color cardFill(AppColors colors, {bool wallpaper = false}) {
+  final base = colors.isDark ? colors.elevated : colors.background;
+  return wallpaper ? base.withValues(alpha: colors.isDark ? 0.90 : 0.92) : base;
+}
+
+/// Neutral wash for controls that sit directly on the base layer (segmented
+/// track, chips). Replaces outlines.
+Color baseWash(AppColors colors) =>
+    colors.isDark ? Colors.white.withValues(alpha: 0.07) : Colors.black.withValues(alpha: 0.05);
+
+/// One content-layer card: fill + rest shadow, no stroke, never nested.
+class SurfaceCard extends StatelessWidget {
+  const SurfaceCard({super.key, required this.child, this.padding, this.radius = Radii.card});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final r = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
+        borderRadius: r,
+        boxShadow: restShadow(colors.isDark),
+      ),
+      child: ClipRRect(
+        borderRadius: r,
+        child: Material(
+          type: MaterialType.transparency,
+          child: padding == null ? child : Padding(padding: padding!, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 /// Grouped settings card (Windows 11 Settings / Android Settings).
 class SectionCard extends StatelessWidget {
   const SectionCard({super.key, this.title, required this.children, this.footer});
@@ -408,15 +445,14 @@ class SectionCard extends StatelessWidget {
         children: [
           if (title != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.s),
+              padding: const EdgeInsets.only(bottom: Space.s),
               child: Text(title!, style: AppText.label.style.copyWith(color: colors.text2)),
             ),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: colors.elevated,
+              color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
               borderRadius: BorderRadius.circular(Radii.card),
-              border: Border.all(color: colors.stroke),
-              boxShadow: cardShadow(colors.isDark),
+              boxShadow: restShadow(colors.isDark),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(Radii.card),
@@ -436,7 +472,7 @@ class SectionCard extends StatelessWidget {
           ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xs, Space.s, Space.xs, 0),
+              padding: const EdgeInsets.only(top: Space.s),
               child: Text(footer!, style: AppText.caption.style.copyWith(color: colors.text3)),
             ),
         ],

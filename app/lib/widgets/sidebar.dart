@@ -124,8 +124,10 @@ class AppSidebar extends StatelessWidget {
         ),
       ),
     );
-    final tint = overWallpaper ? colors.sidebar.withValues(alpha: colors.isDark ? 0.86 : 0.84) : null;
-    return FrostSurface(enableBlur: enableBlur && !collapsed && overWallpaper, tint: tint, child: body);
+    // Over a wallpaper the shell paints one base-layer frost behind both the
+    // sidebar and the pages (no second acrylic pane, no seam).
+    if (overWallpaper) return body;
+    return FrostSurface(enableBlur: false, child: body);
   }
 
   Widget _account(BuildContext context, AppColors colors) {
@@ -165,7 +167,9 @@ class AppSidebar extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.m + 2, Space.m, Space.xs + 2, Space.s),
+      // Sidebar grid: surfaces start at x=10, leading glyphs at x=20, labels
+      // at x=50 (nav) / x=62 (account, larger avatar).
+      padding: const EdgeInsets.fromLTRB(20, Space.m, Space.s, Space.s),
       child: Row(
         children: [
           avatar,
@@ -214,7 +218,7 @@ class AppSidebar extends StatelessWidget {
 
   Widget _search(AppColors colors) {
     return Material(
-      color: colors.isDark ? colors.fill : colors.elevated,
+      color: colors.isDark ? colors.fill : colors.background,
       borderRadius: BorderRadius.circular(Radii.small),
       child: InkWell(
         key: const Key('sidebarQuickSwitch'),
@@ -223,14 +227,10 @@ class AppSidebar extends StatelessWidget {
         child: Container(
           height: Sizes.control,
           padding: const EdgeInsets.symmetric(horizontal: Space.s + 2),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Radii.small),
-            border: Border.all(color: colors.stroke),
-          ),
           child: Row(
             children: [
-              Icon(Icons.search_rounded, size: 16, color: colors.text3),
-              const SizedBox(width: Space.s),
+              SizedBox(width: 20, child: Icon(Icons.search_rounded, size: 18, color: colors.text3)),
+              const SizedBox(width: Space.s + 2),
               Expanded(
                 child: Text('搜索', style: AppText.body.style.copyWith(color: colors.text3)),
               ),
@@ -244,7 +244,7 @@ class AppSidebar extends StatelessWidget {
 
   Widget _sectionHeader(AppColors colors) {
     return Padding(
-      padding: const EdgeInsets.only(left: Space.s, bottom: Space.xs),
+      padding: const EdgeInsets.only(left: Space.s + 2, bottom: Space.xs),
       child: Row(
         children: [
           Expanded(
@@ -271,9 +271,9 @@ class AppSidebar extends StatelessWidget {
       height: Sizes.control,
       child: Row(
         children: [
-          const SizedBox(width: Space.s),
-          Icon(Icons.note_add_outlined, size: 16, color: colors.text3),
-          const SizedBox(width: Space.s),
+          const SizedBox(width: Space.s + 2),
+          SizedBox(width: 20, child: Icon(Icons.note_add_outlined, size: 18, color: colors.text3)),
+          const SizedBox(width: Space.s + 2),
           Text('新建第一个页面', style: AppText.body.style.copyWith(color: colors.text3)),
         ],
       ),
@@ -305,7 +305,7 @@ class AppSidebar extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.s, Space.xs, Space.s, Space.s),
+      padding: const EdgeInsets.fromLTRB(15, Space.xs, Space.s, Space.s),
       child: Row(children: [?window, const Spacer()]),
     );
   }
@@ -433,7 +433,11 @@ class AppSidebar extends StatelessWidget {
     final on = entry.item.id == activePageId;
     final expanded = expandedPageIds.contains(entry.item.id);
     final emoji = entry.item.payload['icon'] as String?;
-    const indent = 14.0;
+    // Same columns as the nav rows: glyph slot at x=20 (20 wide), label at
+    // x=50. Each level indents by one glyph slot + gap (30) and draws its
+    // guide under the parent's glyph centre. The disclosure chevron sits at
+    // the trailing edge so it never shifts the label column.
+    const step = 30.0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 0.5),
       child: _NavSurface(
@@ -443,45 +447,47 @@ class AppSidebar extends StatelessWidget {
         height: 30,
         child: Row(
           children: [
-            const SizedBox(width: Space.xs),
-            // Indent guides: one hairline per ancestor level.
+            const SizedBox(width: Space.s + 2),
             for (var d = 0; d < entry.depth; d++)
               SizedBox(
-                width: indent,
+                width: step,
                 height: 30,
-                child: Center(child: Container(width: 1, color: colors.separator)),
+                child: Align(
+                  alignment: const Alignment(-1 + 20 / step, 0),
+                  child: Container(width: 1, color: colors.separator),
+                ),
               ),
             SizedBox(
-              width: 18,
-              child: entry.hasChildren
-                  ? InkWell(
-                      borderRadius: BorderRadius.circular(Radii.extraSmall),
-                      onTap: onTogglePageExpand == null ? null : () => onTogglePageExpand!(entry.item.id),
-                      child: AnimatedRotation(
-                        turns: expanded ? 0.25 : 0,
-                        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.micro,
-                        child: Icon(Icons.chevron_right_rounded, size: 16, color: colors.text3),
-                      ),
-                    )
-                  : null,
+              width: 20,
+              child: Center(
+                child: emoji != null && emoji.isNotEmpty
+                    ? Text(emoji, style: const TextStyle(fontSize: 14, height: 1))
+                    : Icon(Icons.description_outlined, size: 18, color: on ? colors.accent : colors.text3),
+              ),
             ),
-            const SizedBox(width: 2),
-            if (emoji != null && emoji.isNotEmpty)
-              SizedBox(width: 18, child: Text(emoji, style: const TextStyle(fontSize: 13, height: 1)))
-            else
-              Icon(Icons.description_outlined, size: 16, color: on ? colors.accent : colors.text3),
-            const SizedBox(width: Space.s - 2),
+            const SizedBox(width: Space.s + 2),
             Expanded(
               child: Text(
                 entry.item.displayTitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(
-                  color: on ? colors.text : colors.text2,
-                  fontSize: 13.5,
-                ),
+                style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(color: on ? colors.text : colors.text2),
               ),
             ),
+            if (entry.hasChildren)
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(Radii.extraSmall),
+                  onTap: onTogglePageExpand == null ? null : () => onTogglePageExpand!(entry.item.id),
+                  child: AnimatedRotation(
+                    turns: expanded ? 0.25 : 0,
+                    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.micro,
+                    child: Icon(Icons.chevron_right_rounded, size: 16, color: colors.text3),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

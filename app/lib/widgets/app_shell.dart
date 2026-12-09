@@ -17,6 +17,7 @@ import '../tasks/model.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
 import '../theme/colors.dart';
+import 'frost.dart';
 import 'wallpaper.dart';
 import '../theme/motion.dart';
 import '../theme/typography.dart';
@@ -41,8 +42,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   ShellDestination _dest = ShellDestination.inbox;
   bool _collapsed = false;
   bool _wide = false;
@@ -68,9 +68,7 @@ class AppShellState extends State<AppShell>
     DesktopShell.instance.expanded.addListener(_onWindowMode);
     _drawer = AnimationController(vsync: this, duration: Motion.dialogEnter)
       ..addStatusListener((status) {
-        final moving =
-            status == AnimationStatus.forward ||
-            status == AnimationStatus.reverse;
+        final moving = status == AnimationStatus.forward || status == AnimationStatus.reverse;
         if (moving != _sidebarMoving) setState(() => _sidebarMoving = moving);
       });
   }
@@ -119,11 +117,7 @@ class AppShellState extends State<AppShell>
       return;
     }
     final unread = sync.items.values
-        .where(
-          (item) =>
-              item.lifecycle == Lifecycle.active &&
-              sync.itemAppearsUnread(item),
-        )
+        .where((item) => item.lifecycle == Lifecycle.active && sync.itemAppearsUnread(item))
         .length;
     unawaited(DesktopShell.instance.updateUnread(unread));
   }
@@ -142,18 +136,12 @@ class AppShellState extends State<AppShell>
     if (!mounted || count == 0) return;
     select(ShellDestination.inbox);
     final files = payload.files.isNotEmpty;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(files ? '已保存分享的内容，文件正在排队上传。' : '已保存分享的内容'),
-      ),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(files ? '已保存分享的内容，文件正在排队上传。' : '已保存分享的内容')));
   }
 
   Future<void> _rescheduleReminders() async {
     if (_sync == null) return;
-    final platform = await createPlatformNotificationSink(
-      onTap: calendarReminders.openFromNotification,
-    );
+    final platform = await createPlatformNotificationSink(onTap: calendarReminders.openFromNotification);
     if (platform != null) calendarReminders.attachSink(platform);
     if (!(_sync!.appSettings.notificationsEnabled)) {
       await calendarReminders.sink.cancelAll();
@@ -224,24 +212,19 @@ class AppShellState extends State<AppShell>
       _drawer.reverse();
       return true;
     }
-    if (_dest == ShellDestination.inbox &&
-        (_inbox.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.inbox && (_inbox.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.tasks &&
-        (_tasks.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.tasks && (_tasks.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.calendar &&
-        (_calendar.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.calendar && (_calendar.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.trash &&
-        (_trash.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.trash && (_trash.currentState?.handleBack() ?? false)) {
       return true;
     }
-    if (_dest == ShellDestination.settings &&
-        (_settings.currentState?.handleBack() ?? false)) {
+    if (_dest == ShellDestination.settings && (_settings.currentState?.handleBack() ?? false)) {
       return true;
     }
     if (_dest != ShellDestination.inbox) {
@@ -328,9 +311,7 @@ class AppShellState extends State<AppShell>
       onToggleCollapsed: toggleSidebar,
       enableBlur: !_sidebarMoving,
       wide: wide,
-      pages: sync == null
-          ? const []
-          : buildPageTree(sync.items, expanded: _expandedPages),
+      pages: sync == null ? const [] : buildPageTree(sync.items, expanded: _expandedPages),
       activePageId: _inbox.currentState?.openItemId,
       expandedPageIds: _expandedPages,
       onOpenPage: _openPageFromTree,
@@ -347,9 +328,7 @@ class AppShellState extends State<AppShell>
       onToggleTheme: _toggleTheme,
       overWallpaper: wallpaper,
       windowExpanded: isDesktop ? windowExpanded : null,
-      onToggleWindow: isDesktop
-          ? () => unawaited(DesktopShell.instance.toggleExpanded())
-          : null,
+      onToggleWindow: isDesktop ? () => unawaited(DesktopShell.instance.toggleExpanded()) : null,
     );
 
     final content = SharedAxisSwitcher(
@@ -357,60 +336,44 @@ class AppShellState extends State<AppShell>
     );
 
     final drawer = AnimatedBuilder(
-                animation: _drawer,
-                builder: (context, _) {
-                  if (_drawer.value == 0) return const SizedBox.shrink();
-                  return Stack(
-                    children: [
-                      GestureDetector(
-                        onTap: _closeDrawer,
-                        child: ColoredBox(
-                          color: colors.scrim.withValues(
-                            alpha: colors.scrim.a * _drawer.value,
-                          ),
-                          child: const SizedBox.expand(),
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: SlideTransition(
-                          position:
-                              Tween<Offset>(
-                                begin: const Offset(-1, 0),
-                                end: Offset.zero,
-                              ).animate(
-                                CurvedAnimation(
-                                  parent: _drawer,
-                                  curve: MotionCurves.emphasizedDecelerate,
-                                ),
-                              ),
-                          child: Material(
-                            elevation: 0,
-                            color: colors.sidebar,
-                            child: SizedBox(
-                              width: Sizes.sidebarWidth,
-                              height: MediaQuery.sizeOf(context).height,
-                              child: sidebar,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              );
+      animation: _drawer,
+      builder: (context, _) {
+        if (_drawer.value == 0) return const SizedBox.shrink();
+        return Stack(
+          children: [
+            GestureDetector(
+              onTap: _closeDrawer,
+              child: ColoredBox(
+                color: colors.scrim.withValues(alpha: colors.scrim.a * _drawer.value),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(-1, 0),
+                  end: Offset.zero,
+                ).animate(CurvedAnimation(parent: _drawer, curve: MotionCurves.emphasizedDecelerate)),
+                child: Material(
+                  elevation: 0,
+                  color: colors.sidebar,
+                  child: SizedBox(width: Sizes.sidebarWidth, height: MediaQuery.sizeOf(context).height, child: sidebar),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
 
     final body = wide
         ? Row(
             children: [
               AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : Motion.sidebar,
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.sidebar,
                 curve: MotionCurves.emphasizedDecelerate,
-                width: _collapsed
-                    ? Sizes.sidebarCollapsedWidth
-                    : Sizes.sidebarWidth,
+                width: _collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth,
                 clipBehavior: Clip.hardEdge,
                 decoration: const BoxDecoration(),
                 child: sidebar,
@@ -448,7 +411,12 @@ class AppShellState extends State<AppShell>
             body: WallpaperLayer(
               path: wallpaperPath,
               color: colors.sidebar,
-              child: body,
+              // Base layer over a wallpaper: one ordinary frost (matte on
+              // Windows/web) behind sidebar and pages, like Mica. Content
+              // cards sit on top of it.
+              child: wallpaper
+                  ? FrostSurface(sigma: 24, tint: colors.sidebar.withValues(alpha: 0.86), child: body)
+                  : body,
             ),
           ),
         ),
@@ -488,10 +456,7 @@ class AppShellState extends State<AppShell>
                     child: Container(
                       width: 8,
                       height: 8,
-                      decoration: BoxDecoration(
-                        color: syncStatusColor(sync.status, colors),
-                        shape: BoxShape.circle,
-                      ),
+                      decoration: BoxDecoration(color: syncStatusColor(sync.status, colors), shape: BoxShape.circle),
                     ),
                   ),
                 ],
@@ -511,7 +476,13 @@ class AppShellState extends State<AppShell>
   }
 
   int _unreadCount(SyncController sync) => sync.items.values
-      .where((item) => item.lifecycle == Lifecycle.active && !isCalendarType(item.type) && item.type != 'block' && sync.itemAppearsUnread(item))
+      .where(
+        (item) =>
+            item.lifecycle == Lifecycle.active &&
+            !isCalendarType(item.type) &&
+            item.type != 'block' &&
+            sync.itemAppearsUnread(item),
+      )
       .length;
 
   void _toggleTheme() {
@@ -529,15 +500,8 @@ class AppShellState extends State<AppShell>
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
-    ShellDestination.inbox => InboxPage(
-      key: _inbox,
-      onOpenTask: _openTaskFromInbox,
-      onOpenCalendar: _openCalendar,
-    ),
-    ShellDestination.tasks => TasksPage(
-      key: _tasks,
-      onOpenSourcePage: _openSourcePage,
-    ),
+    ShellDestination.inbox => InboxPage(key: _inbox, onOpenTask: _openTaskFromInbox, onOpenCalendar: _openCalendar),
+    ShellDestination.tasks => TasksPage(key: _tasks, onOpenSourcePage: _openSourcePage),
     ShellDestination.calendar => CalendarPage(key: _calendar),
     ShellDestination.settings => SettingsPage(key: _settings),
     ShellDestination.trash => TrashPage(key: _trash),

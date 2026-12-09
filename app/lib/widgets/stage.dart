@@ -1,12 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/colors.dart';
-import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
-import 'frost.dart';
-import 'wallpaper.dart';
 
 /// The content stage: a rounded card that floats on the shell layer, never
 /// touching the window edge. Over a wallpaper it becomes an ordinary frosted
@@ -23,44 +19,12 @@ class PageFrame extends StatelessWidget {
   static double wallpaperAlpha({required bool dark, required bool blurred}) =>
       blurred ? (dark ? 0.84 : 0.86) : (dark ? 0.92 : 0.93);
 
+  /// The page sits directly on the base layer: no outer card, border or
+  /// shadow (Windows 11 card pattern, 0.8.5 framework). Each page draws its
+  /// own content-layer cards and aligns them to [PageInsets].
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.ofContext(context);
-    final wallpaper = WallpaperScope.of(context);
-    final radius = BorderRadius.circular(Radii.card);
-    Widget body = Material(key: pageKey, type: MaterialType.transparency, child: child);
-    if (wallpaper) {
-      final windows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
-      final blurred = !kIsWeb && !windows && !FrostSurface.envDisabled && !MediaQuery.disableAnimationsOf(context);
-      body = FrostSurface(
-        borderRadius: radius,
-        sigma: 24,
-        tint: colors.background.withValues(
-          alpha: wallpaperAlpha(dark: colors.isDark, blurred: blurred),
-        ),
-        child: body,
-      );
-    } else {
-      body = ColoredBox(color: colors.background, child: body);
-    }
-    return Padding(
-      padding: PageInsets.of(context),
-      child: DecoratedBox(
-        decoration: BoxDecoration(borderRadius: radius, boxShadow: cardShadow(colors.isDark)),
-        position: DecorationPosition.background,
-        child: ClipRRect(
-          borderRadius: radius,
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(color: colors.stroke.withValues(alpha: wallpaper ? 0.6 : 1)),
-            ),
-            child: body,
-          ),
-        ),
-      ),
-    );
+    return Material(key: pageKey, type: MaterialType.transparency, child: child);
   }
 }
 

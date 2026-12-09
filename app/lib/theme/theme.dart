@@ -39,10 +39,9 @@ ThemeData buildAppTheme(Brightness brightness) {
     borderRadius: BorderRadius.circular(Radii.small),
     borderSide: BorderSide(color: colors.accent, width: 2),
   );
-  final resting = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(Radii.small),
-    borderSide: BorderSide(color: colors.stroke),
-  );
+  // Fields are filled, not outlined (Refactoring UI "use fewer borders";
+  // Fluent 2 text fields on layers). Focus still draws the 2px accent ring.
+  final resting = OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small), borderSide: BorderSide.none);
   // One state-layer recipe for every interactive surface.
   WidgetStateProperty<Color?> overlay([Color? base]) => WidgetStateProperty.resolveWith((states) {
     if (states.contains(WidgetState.pressed)) return base?.withValues(alpha: 0.16) ?? colors.pressed;
@@ -292,6 +291,15 @@ List<BoxShadow> elevationShadow(bool dark) => [
   BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.24 : 0.12), blurRadius: 2),
   BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.14), offset: const Offset(0, 8), blurRadius: 16),
 ];
+
+/// Content-layer card at rest (Fluent 2 "shadow2", cards without an edge).
+/// Dark theme separates cards by a lighter fill instead of a shadow.
+List<BoxShadow> restShadow(bool dark) => dark
+    ? const []
+    : const [
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), blurRadius: 1),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.06), offset: Offset(0, 1), blurRadius: 3),
+      ];
 
 /// Resting card: barely-there ambient plus key shadow (Fluent "shadow4").
 List<BoxShadow> cardShadow(bool dark) => [
