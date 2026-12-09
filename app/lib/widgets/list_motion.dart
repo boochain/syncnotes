@@ -157,7 +157,7 @@ class _MotionRowState extends State<MotionRow> with SingleTickerProviderStateMix
       ignoring: _leaving,
       child: SizeTransition(
         sizeFactor: a,
-        axisAlignment: -1,
+        alignment: Alignment.topCenter,
         child: FadeTransition(opacity: a, child: widget.child),
       ),
     );

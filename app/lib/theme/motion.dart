@@ -1,4 +1,3 @@
-import 'package:flutter/animation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Motion tokens (docs/v0.9-design-system.md §12). Call sites must not invent
