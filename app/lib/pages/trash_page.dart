@@ -13,6 +13,7 @@ import '../widgets/confirm_card.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
+import '../widgets/ui.dart';
 
 void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String> ids) {
   final list = ids.toList();
@@ -23,11 +24,7 @@ void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String
     SnackBar(
       key: const Key('trashUndoBar'),
       content: Text(list.length == 1 ? '已移入回收站' : '已将 ${list.length} 项移入回收站'),
-      action: SnackBarAction(
-        key: const Key('trashUndoAction'),
-        label: '撤销',
-        onPressed: () => sync.restoreItems(list),
-      ),
+      action: SnackBarAction(key: const Key('trashUndoAction'), label: '撤销', onPressed: () => sync.restoreItems(list)),
     ),
   );
 }
@@ -137,14 +134,11 @@ class TrashPageState extends State<TrashPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = AppColors.ofContext(context);
     final sync = AppScope.maybeOf(context);
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     final items = selectTrashItems(items: sync?.items.values ?? const [], query: _search.text);
     final days = sync?.trashRetentionDays ?? 30;
-    final retention = days == 0
-        ? '服务端已关闭自动清理。条目会一直留在回收站，直到你永久删除。'
-        : '服务端会保留 $days 天。到期后会写成墓碑并级联仍在回收站的子项，旧编号不能再恢复。';
+    final retention = days == 0 ? '服务端已关闭自动清理。条目会一直留在回收站，直到你永久删除。' : '服务端会保留 $days 天。到期后会写成墓碑并级联仍在回收站的子项，旧编号不能再恢复。';
 
     final shortcuts = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.escape): handleBack,
@@ -165,9 +159,7 @@ class TrashPageState extends State<TrashPage> {
     };
 
     return CallbackShortcuts(
-      bindings: {
-        for (final e in shortcuts.entries) e.key: e.value,
-      },
+      bindings: {for (final e in shortcuts.entries) e.key: e.value},
       child: Focus(
         autofocus: true,
         child: PageFrame(
@@ -175,50 +167,30 @@ class TrashPageState extends State<TrashPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.xs),
-                child: wide
-                    ? Row(
-                        children: [
-                          Text('回收站', style: AppText.title.style.copyWith(color: colors.text)),
-                          const SizedBox(width: Space.m),
-                          Expanded(child: _searchField()),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text('回收站', style: AppText.title.style.copyWith(color: colors.text)),
-                          const SizedBox(height: Space.s),
-                          _searchField(),
-                        ],
-                      ),
+              PageHeader(
+                title: wide ? '回收站' : '',
+                compact: !wide,
+                subtitle: Text(retention, key: const Key('trashRetention')),
+                actions: [if (wide) SizedBox(width: 280, child: _searchField())],
+                bottom: wide ? null : _searchField(),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.m),
-                child: Text(
-                  retention,
-                  key: const Key('trashRetention'),
-                  style: AppText.caption.style.copyWith(color: colors.text2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.xs),
+                padding: EdgeInsets.fromLTRB(wide ? Space.xxl : Space.l, Space.xs, wide ? Space.xl : Space.m, Space.s),
                 child: _toolbar(context, sync, items, wide),
               ),
               Expanded(
                 child: items.isEmpty
-                    ? Center(
-                        child: Text(
-                          _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
-                          key: const Key('trashEmpty'),
-                          style: AppText.body.style.copyWith(color: colors.text3),
-                        ),
+                    ? EmptyState(
+                        key: const Key('trashEmpty'),
+                        icon: _search.text.trim().isEmpty ? Icons.delete_outline_rounded : Icons.search_off_rounded,
+                        title: _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
+                        message: _search.text.trim().isEmpty ? '删除的内容会先放在这里，可以随时恢复。' : '换个关键词再试试。',
+                        tint: 'folder',
                       )
-                    : ListView.separated(
+                    : ListView.builder(
                         key: const Key('trashList'),
+                        padding: EdgeInsets.fromLTRB(wide ? Space.l : Space.s, 0, wide ? Space.l : Space.s, Space.xl),
                         itemCount: items.length,
-                        separatorBuilder: (context, index) => Divider(height: 1, color: colors.separator),
                         itemBuilder: (context, i) => _row(context, sync, items[i], wide),
                       ),
               ),
@@ -234,17 +206,14 @@ class TrashPageState extends State<TrashPage> {
       key: const Key('trashSearch'),
       controller: _search,
       focusNode: _searchFocus,
-      decoration: const InputDecoration(
-        hintText: '搜索已删除的条目',
-        prefixIcon: Icon(Icons.search, size: 18),
-        isDense: true,
-      ),
+      decoration: const InputDecoration(hintText: '搜索已删除的条目', prefixIcon: Icon(Icons.search, size: 18), isDense: true),
       onChanged: (_) => setState(() {}),
     );
   }
 
   Widget _toolbar(BuildContext context, SyncController? sync, List<Item> items, bool wide) {
     if (sync == null) return const SizedBox.shrink();
+    final colors = AppColors.ofContext(context);
     final selected = _selected.isNotEmpty;
     return Wrap(
       spacing: Space.s,
@@ -252,9 +221,9 @@ class TrashPageState extends State<TrashPage> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (selected)
-          Text('已选 ${_selected.length} 项', style: AppText.caption.style)
+          Text('已选 ${_selected.length} 项', style: AppText.bodyStrong.style.copyWith(color: colors.accent))
         else
-          Text('${items.length} 项', style: AppText.caption.style),
+          Text('${items.length} 项', style: AppText.caption.style.copyWith(color: colors.text2)),
         if (selected) ...[
           FilledButton(
             key: const Key('trashRestoreSelected'),
@@ -262,6 +231,7 @@ class TrashPageState extends State<TrashPage> {
             child: const Text('恢复'),
           ),
           OutlinedButton(
+            style: OutlinedButton.styleFrom(foregroundColor: colors.danger),
             key: const Key('trashPurgeSelected'),
             onPressed: () => _purge(sync, List.of(_selected), anchor: globalRectOf(context)),
             child: const Text('永久删除'),
@@ -275,10 +245,12 @@ class TrashPageState extends State<TrashPage> {
             child: const Text('取消选择'),
           ),
         ] else ...[
-          OutlinedButton(
+          OutlinedButton.icon(
+            icon: const Icon(Icons.delete_sweep_outlined, size: 16),
+            style: OutlinedButton.styleFrom(foregroundColor: colors.danger),
             key: const Key('trashEmptyButton'),
             onPressed: items.isEmpty ? null : () => _empty(sync, anchor: globalRectOf(context)),
-            child: const Text('清空回收站'),
+            label: const Text('清空回收站'),
           ),
         ],
       ],
@@ -289,22 +261,38 @@ class TrashPageState extends State<TrashPage> {
     final colors = AppColors.ofContext(context);
     final checked = _selected.contains(item.id);
     final when = _formatTime(item.updatedAt != 0 ? item.updatedAt : item.createdAt);
-    final subtitle = [
-      typeLabel(item.type),
-      if (when.isNotEmpty) when,
-      if (item.pending) '待同步',
-    ].join(' · ');
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
+    final subtitle = [typeLabel(item.type), if (when.isNotEmpty) '删除于 $when', if (item.pending) '待同步'].join(' · ');
+    final kind = switch (item.type) {
+      'note' => 'note',
+      'page' => 'page',
+      'file' => 'file',
+      'folder' => 'folder',
+      'task' => 'task',
+      'event' || 'calendar' => 'calendar',
+      _ => 'message',
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
       child: ListTile(
         key: Key('trashItem-${item.id}'),
-        contentPadding: const EdgeInsets.symmetric(horizontal: Space.xs),
-        leading: Checkbox(
-          key: Key('trashCheck-${item.id}'),
-          value: checked,
-          onChanged: (_) => _toggle(item.id),
+        mouseCursor: SystemMouseCursors.click,
+        selected: checked,
+        selectedTileColor: colors.accentContainer.withValues(alpha: 0.7),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.medium)),
+        contentPadding: const EdgeInsets.only(left: Space.xs, right: Space.s),
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Checkbox(key: Key('trashCheck-${item.id}'), value: checked, onChanged: (_) => _toggle(item.id)),
+            TintedIconTile(icon: typeIcon(item.type), tint: CategoryTint.of(kind, colors), size: 32),
+          ],
         ),
-        title: Text(item.displayTitle, style: AppText.body.style.copyWith(color: colors.text)),
+        title: Text(
+          item.displayTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.body.style.copyWith(color: colors.text),
+        ),
         subtitle: Text(subtitle, style: AppText.caption.style.copyWith(color: colors.text3)),
         trailing: wide
             ? Row(
@@ -316,6 +304,7 @@ class TrashPageState extends State<TrashPage> {
                     child: const Text('恢复'),
                   ),
                   TextButton(
+                    style: TextButton.styleFrom(foregroundColor: colors.danger),
                     key: Key('trashPurge-${item.id}'),
                     onPressed: sync == null ? null : () => _purge(sync, [item.id], anchor: globalRectOf(context)),
                     child: const Text('永久删除'),

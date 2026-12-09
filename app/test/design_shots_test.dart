@@ -18,6 +18,7 @@ import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
+import 'package:syncnotes/tasks/model.dart';
 import 'package:syncnotes/widgets/app_shell.dart';
 import 'package:syncnotes/widgets/destination.dart';
 
@@ -204,6 +205,50 @@ SyncController _controller(SharedPreferences prefs) {
       endDate: day(20),
       count: const CountInfo(),
     ),
+  );
+  // Tasks: overdue, today with progress, upcoming milestone, done.
+  int at(int offset, [int hour = 0]) => day(offset).add(Duration(hours: hour)).millisecondsSinceEpoch;
+  void task(TaskRecord t) {
+    sync.items[t.id] = Item(id: t.id, type: 'task', revision: 1, createdAt: now - 3 * 24 * h, payload: t.toPayload());
+  }
+
+  task(TaskRecord(id: 't1', title: '写周报', importance: TaskImportance.urgent, dueAt: at(-1)));
+  task(TaskRecord(
+    id: 't2',
+    title: '0.9 界面重设计',
+    importance: TaskImportance.high,
+    status: TaskStatus.inProgress,
+    startAt: at(-3),
+    dueAt: at(0, 18),
+    allDay: false,
+    items: [
+      ProgressItem(id: 'a', title: '令牌', done: true),
+      ProgressItem(id: 'b', title: '侧栏', done: true),
+      ProgressItem(id: 'c', title: '收件箱', done: true),
+      ProgressItem(id: 'd', title: '日历'),
+    ],
+  ));
+  task(TaskRecord(id: 't3', title: '订东京酒店', importance: TaskImportance.medium, dueAt: at(2)));
+  task(TaskRecord(id: 't4', title: '发布 0.9 Beta', milestone: true, importance: TaskImportance.high, dueAt: at(14)));
+  task(TaskRecord(id: 't5', title: '整理 0.8 反馈', status: TaskStatus.done, completedAt: now - 5 * h));
+  // Trash.
+  sync.items['x1'] = Item(
+    id: 'x1',
+    type: 'note',
+    revision: 1,
+    lifecycle: Lifecycle.trashed,
+    createdAt: now - 30 * h,
+    updatedAt: now - 2 * h,
+    payload: {'title': '旧的会议记录'},
+  );
+  sync.items['x2'] = Item(
+    id: 'x2',
+    type: 'message',
+    revision: 1,
+    lifecycle: Lifecycle.trashed,
+    createdAt: now - 50 * h,
+    updatedAt: now - 26 * h,
+    payload: {'text': '测试消息，可以删掉'},
   );
   return sync;
 }

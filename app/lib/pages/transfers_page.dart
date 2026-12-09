@@ -9,6 +9,7 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/stage.dart';
+import '../widgets/ui.dart';
 
 class TransfersPage extends StatelessWidget {
   const TransfersPage({super.key});
@@ -19,43 +20,59 @@ class TransfersPage extends StatelessWidget {
     final sync = AppScope.maybeOf(context);
     final jobs = sync?.transfers.jobs ?? const <TransferJob>[];
     final active = jobs.where((job) => job.phase != TransferPhase.done).toList();
-    final files = (sync?.items.values ?? const <Item>[])
-        .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active)
-        .toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final files =
+        (sync?.items.values ?? const <Item>[])
+            .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active)
+            .toList()
+          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final hPad = narrow ? Space.m : Space.xxl;
+    final totalBytes = files.fold<int>(0, (sum, f) => sum + (f.fileSize ?? 0));
     return PageFrame(
       pageKey: const Key('pageTransfers'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.m, Space.m, Space.m, Space.xs),
-            child: Text('传输', style: AppText.title.style.copyWith(color: colors.text)),
+          PageHeader(
+            title: narrow ? '' : '传输',
+            compact: narrow,
+            subtitle: const Text('同时 1 个上传、2 个下载。分片 4 MB，可从上次成功的分片继续。'),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.m),
-            child: Text(
-              '同时 1 个上传、2 个下载。分片 4 MB，可从上次成功的分片继续。',
-              style: AppText.caption.style.copyWith(color: colors.text2),
-            ),
-          ),
-          const SizedBox(height: Space.s),
           Expanded(
-            child: ListView(
-              children: [
-                if (active.isEmpty && files.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(Space.l),
-                    child: Text(
-                      '还没有文件。可在收件箱里添加文件，或从其它应用分享进来。',
-                      textAlign: TextAlign.center,
-                      style: AppText.caption.style.copyWith(color: colors.text3),
-                    ),
+            child: active.isEmpty && files.isEmpty
+                ? const EmptyState(
+                    icon: Icons.swap_vert_rounded,
+                    title: '没有传输',
+                    message: '还没有文件。可在收件箱里添加文件，或从其它应用分享进来。',
+                    tint: 'file',
+                  )
+                : ListView(
+                    padding: EdgeInsets.fromLTRB(hPad, Space.m, hPad, Space.xxl),
+                    children: [
+                      Align(
+                        alignment: Alignment.topLeft,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 880),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (active.isNotEmpty)
+                                SectionCard(
+                                  title: '进行中 · ${active.length}',
+                                  children: [for (final job in active) _jobTile(context, colors, sync, job)],
+                                ),
+                              if (files.isNotEmpty)
+                                SectionCard(
+                                  title:
+                                      '文件 · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
+                                  children: [for (final file in files) _fileTile(context, colors, sync, file)],
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                for (final job in active) _jobTile(context, colors, sync, job),
-                for (final file in files) _fileTile(context, colors, sync, file),
-              ],
-            ),
           ),
         ],
       ),
@@ -72,17 +89,26 @@ class TransfersPage extends StatelessWidget {
     };
     return ListTile(
       key: Key('transfer-job-${job.id}'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.m),
-      leading: Icon(
-        job.direction == TransferDirection.upload ? Icons.upload_outlined : Icons.download_outlined,
-        color: colors.text2,
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
+      leading: TintedIconTile(
+        icon: job.direction == TransferDirection.upload ? Icons.upload_rounded : Icons.download_rounded,
+        tint: job.phase == TransferPhase.error
+            ? CategoryTint(colors.danger, colors.danger.withValues(alpha: colors.isDark ? 0.18 : 0.10))
+            : CategoryTint.of('message', colors),
       ),
       title: Text(job.name, style: AppText.body.style.copyWith(color: colors.text)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: Space.xs),
-          LinearProgressIndicator(value: job.total == 0 && job.phase == TransferPhase.active ? null : job.fraction),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.pill),
+            child: LinearProgressIndicator(
+              minHeight: 4,
+              value: job.total == 0 && job.phase == TransferPhase.active ? null : job.fraction,
+              color: job.phase == TransferPhase.error ? colors.danger : null,
+            ),
+          ),
           const SizedBox(height: Space.xs),
           Text(
             [
@@ -108,21 +134,34 @@ class TransfersPage extends StatelessWidget {
   Widget _fileTile(BuildContext context, AppColors colors, SyncController? sync, Item file) {
     final size = formatFileSize(file.fileSize);
     final ready = file.payload['blob_id'] is String;
+    final name = file.displayTitle;
+    final dot = name.lastIndexOf('.');
+    final ext = dot > 0 && dot < name.length - 1 ? name.substring(dot + 1).toLowerCase() : '';
+    final image = const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'bmp'}.contains(ext);
     return ListTile(
       key: Key('transfer-${file.id}'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.m),
-      leading: Icon(typeIcon('file'), color: colors.text2),
-      title: Text(file.displayTitle, style: AppText.body.style.copyWith(color: colors.text)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
+      leading: TintedIconTile(
+        icon: image ? Icons.image_outlined : typeIcon('file'),
+        tint: CategoryTint.of(image ? 'image' : 'file', colors),
+      ),
+      title: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.body.style.copyWith(color: colors.text),
+      ),
       subtitle: Text(
         [
           if (size.isNotEmpty) size,
           if (file.pending) '待同步',
+          if (ext.isNotEmpty) ext.toUpperCase(),
           if (ready) '已有文件内容' else if (file.payload['local_only_bytes'] == true) '仅元数据',
         ].join(' · '),
         style: AppText.caption.style.copyWith(color: colors.text3),
       ),
       trailing: ready
-          ? TextButton(
+          ? OutlinedButton(
               key: Key('transfer-open-${file.id}'),
               onPressed: sync == null
                   ? null
