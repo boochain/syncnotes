@@ -31,7 +31,7 @@ void main() {
       await tester.tap(find.byKey(const Key('sidebarCalendar')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pageCalendar')), findsOneWidget);
-      expect(find.textContaining('不申请日历权限'), findsOneWidget);
+      expect(find.byTooltip('不申请日历权限 · 提醒使用应用内本地通知，不写入系统日历'), findsOneWidget);
     },
   );
 

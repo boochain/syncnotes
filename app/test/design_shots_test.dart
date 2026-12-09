@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
@@ -120,6 +121,90 @@ SyncController _controller(SharedPreferences prefs) {
   put('file2', 'file', 9 * 24 * h, {'filename': '截图 2026-11-30.png', 'size': 845000, 'mime': 'image/png'});
   put('p2', 'page', 12 * 24 * h, {'title': '你好', 'icon': '👋'});
   put('p3', 'page', 13 * 24 * h, {'title': '无标题页面'}, parent: 'p2');
+  // Calendar: a subscription bar, a multi-day trip, timed events, a birthday.
+  final today = DateTime.now();
+  final d0 = DateTime(today.year, today.month, today.day);
+  DateTime day(int offset) => DateTime(d0.year, d0.month, d0.day + offset);
+  void cal(String id, CalendarEntry entry) {
+    sync.items[id] = Item(
+      id: id,
+      type: calendarItemType,
+      revision: 1,
+      payload: {'title': entry.title, ...entry.toPayload()},
+    );
+  }
+
+  cal(
+    'sub',
+    CalendarEntry(
+      id: 'sub',
+      title: '影视会员',
+      role: CalendarRole.subscription,
+      startDate: day(-12),
+      endDate: day(16),
+      billing: const BillingInfo(amount: 15, currency: 'CNY', cycle: BillingCycle.monthly),
+    ),
+  );
+  cal(
+    'cloud',
+    CalendarEntry(
+      id: 'cloud',
+      title: '云盘',
+      role: CalendarRole.subscription,
+      startDate: day(-3),
+      endDate: day(9),
+      billing: const BillingInfo(amount: 6, currency: 'CNY', cycle: BillingCycle.monthly),
+    ),
+  );
+  cal('trip', CalendarEntry(id: 'trip', title: '东京出差', role: CalendarRole.event, startDate: day(5), endDate: day(8)));
+  cal(
+    'review',
+    CalendarEntry(
+      id: 'review',
+      title: '设计评审',
+      role: CalendarRole.event,
+      allDay: false,
+      startDate: d0,
+      endDate: d0,
+      startTime: '15:00',
+      endTime: '16:00',
+    ),
+  );
+  cal(
+    'gym',
+    CalendarEntry(
+      id: 'gym',
+      title: '健身',
+      role: CalendarRole.event,
+      allDay: false,
+      startDate: day(2),
+      endDate: day(2),
+      startTime: '19:30',
+      color: 'green',
+    ),
+  );
+  cal(
+    'mom',
+    CalendarEntry(
+      id: 'mom',
+      title: '妈妈生日',
+      role: CalendarRole.important,
+      startDate: day(3),
+      endDate: day(3),
+      recur: const RecurRule(freq: RecurFreq.yearly),
+    ),
+  );
+  cal(
+    'exam',
+    CalendarEntry(
+      id: 'exam',
+      title: '考试',
+      role: CalendarRole.countdown,
+      startDate: day(20),
+      endDate: day(20),
+      count: const CountInfo(),
+    ),
+  );
   return sync;
 }
 
@@ -248,6 +333,25 @@ void main() {
       (t) => _shot(t, name: 'desktop-${dest.name}-dark', size: desktop, mode: ThemeMode.dark, dest: dest),
     );
   }
+  testWidgets(
+    'phone calendar, light',
+    (t) => _shot(t, name: 'phone-calendar-light', size: phone, mode: ThemeMode.light, dest: ShellDestination.calendar),
+  );
+  testWidgets(
+    'phone calendar, dark',
+    (t) => _shot(t, name: 'phone-calendar-dark', size: phone, mode: ThemeMode.dark, dest: ShellDestination.calendar),
+  );
+  testWidgets(
+    'desktop calendar, dark + wallpaper',
+    (t) => _shot(
+      t,
+      name: 'desktop-calendar-dark-wallpaper',
+      size: desktop,
+      mode: ThemeMode.dark,
+      wallpaper: true,
+      dest: ShellDestination.calendar,
+    ),
+  );
   testWidgets(
     'login, light',
     (t) => _shot(t, name: 'desktop-login-light', size: desktop, mode: ThemeMode.light, signedIn: false),

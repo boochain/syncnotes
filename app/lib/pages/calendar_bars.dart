@@ -9,7 +9,7 @@ import '../theme/colors.dart';
 import '../theme/typography.dart';
 
 /// Space kept free at a rounded end, so a bar does not touch the cell edge.
-const barEndInset = 2.0;
+const barEndInset = 4.0;
 
 /// Where a segment starts and how wide it is, inside a row [cellW] per column.
 ({double left, double width}) barSegmentRect(RowSegment s, double cellW) {
@@ -53,13 +53,20 @@ class _MonthBarSegmentState extends State<MonthBarSegment> {
     final colors = widget.colors;
     final base = barColor(name: span.color, role: span.role, id: span.itemId, colors: colors);
     final muted = span.muted;
-    var fill = muted ? Color.alphaBlend(base.withValues(alpha: 0.32), colors.background) : base;
-    if (_hover || _focused) fill = Color.lerp(fill, colors.isDark ? Colors.white : Colors.black, 0.12)!;
-    final fg = muted ? colors.text : onBarColor(fill);
-    final radius = Radius.circular(widget.height / 2);
+    // Tinted, not saturated: a soft wash of the item colour with a solid
+    // leading stripe and a darker (light theme) or lighter (dark theme) label,
+    // like Outlook and Google Calendar all-day chips.
+    final wash = muted ? (colors.isDark ? 0.14 : 0.08) : (colors.isDark ? 0.30 : 0.16);
+    var fill = Color.alphaBlend(base.withValues(alpha: wash), colors.background);
+    if (_hover || _focused) fill = Color.alphaBlend(base.withValues(alpha: 0.12), fill);
+    final fg = muted
+        ? colors.text2
+        : (colors.isDark ? Color.lerp(base, Colors.white, 0.55)! : Color.lerp(base, Colors.black, 0.45)!);
+    final stripe = muted ? base.withValues(alpha: 0.5) : base;
+    const r = Radius.circular(5);
     final shape = BorderRadius.horizontal(
-      left: s.continuesBefore ? Radius.zero : radius,
-      right: s.continuesAfter ? Radius.zero : radius,
+      left: s.continuesBefore ? Radius.zero : r,
+      right: s.continuesAfter ? Radius.zero : r,
     );
     final rect = barSegmentRect(s, widget.cellW);
     final reduce = MediaQuery.disableAnimationsOf(context);
@@ -81,10 +88,12 @@ class _MonthBarSegmentState extends State<MonthBarSegment> {
           onShowHoverHighlight: (v) => setState(() => _hover = v),
           onShowFocusHighlight: (v) => setState(() => _focused = v),
           actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
-              widget.onOpen(triggerContext, span.itemId);
-              return null;
-            }),
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onOpen(triggerContext, span.itemId);
+                return null;
+              },
+            ),
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -106,10 +115,11 @@ class _MonthBarSegmentState extends State<MonthBarSegment> {
                       Positioned.fill(
                         child: Row(
                           children: [
+                            if (!s.continuesBefore) Container(width: 3, color: stripe),
                             SizedBox(
-                              width: s.continuesBefore ? 10 : 5,
+                              width: s.continuesBefore ? 12 : 5,
                               child: s.continuesBefore
-                                  ? Icon(Icons.chevron_left, size: 10, color: fg.withValues(alpha: 0.8))
+                                  ? Icon(Icons.chevron_left_rounded, size: 12, color: fg.withValues(alpha: 0.7))
                                   : null,
                             ),
                             Expanded(
@@ -124,9 +134,9 @@ class _MonthBarSegmentState extends State<MonthBarSegment> {
                               ),
                             ),
                             SizedBox(
-                              width: s.continuesAfter ? 10 : 5,
+                              width: s.continuesAfter ? 12 : 5,
                               child: s.continuesAfter
-                                  ? Icon(Icons.chevron_right, size: 10, color: fg.withValues(alpha: 0.8))
+                                  ? Icon(Icons.chevron_right_rounded, size: 12, color: fg.withValues(alpha: 0.7))
                                   : null,
                             ),
                           ],
@@ -135,15 +145,13 @@ class _MonthBarSegmentState extends State<MonthBarSegment> {
                       for (final col in billingDays)
                         Positioned(
                           // Centre of the day column, in this bar's own coordinates.
-                          left: (col - s.startCol + 0.5) * widget.cellW -
-                              (s.continuesBefore ? 0 : barEndInset) -
-                              1.5,
-                          bottom: 0.5,
+                          left: (col - s.startCol + 0.5) * widget.cellW - (s.continuesBefore ? 0 : barEndInset) - 1.5,
+                          bottom: 1,
                           child: Container(
                             key: Key('barBill-${span.key}-${s.row}-$col'),
                             width: 3,
                             height: 3,
-                            decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: stripe, shape: BoxShape.circle),
                           ),
                         ),
                     ],
