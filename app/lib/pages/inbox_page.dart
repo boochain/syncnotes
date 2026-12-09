@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -204,6 +206,10 @@ class InboxPageState extends State<InboxPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text)),
+            if (item.payload['blob_id'] is String && _isPreviewableImage(item)) ...[
+              const SizedBox(height: Space.s),
+              _BlobImagePreview(sync: AppScope.maybeOf(context), blobId: item.payload['blob_id'] as String),
+            ],
             const SizedBox(height: Space.s),
             Text(
               [
@@ -1248,6 +1254,70 @@ class _DoneCircle extends StatelessWidget {
               child: done ? Icon(Icons.check_rounded, size: 12, color: colors.onAccent) : null,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+bool _isPreviewableImage(Item item) {
+  final mime = item.payload['mime'];
+  if (mime is String && mime.startsWith('image/') && !mime.contains('svg')) return true;
+  final name = (item.fileName ?? item.displayTitle).toLowerCase();
+  return RegExp(r'\.(png|jpe?g|gif|webp|bmp)$').hasMatch(name);
+}
+
+/// Thumbnail of an image attachment, fetched on demand.
+class _BlobImagePreview extends StatefulWidget {
+  const _BlobImagePreview({required this.sync, required this.blobId});
+  final SyncController? sync;
+  final String blobId;
+
+  @override
+  State<_BlobImagePreview> createState() => _BlobImagePreviewState();
+}
+
+class _BlobImagePreviewState extends State<_BlobImagePreview> {
+  Uint8List? _bytes;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final sync = widget.sync;
+    if (sync == null) {
+      _done = true;
+      return;
+    }
+    unawaited(sync.blobBytes(widget.blobId).then((bytes) {
+      if (!mounted) return;
+      setState(() {
+        _bytes = bytes;
+        _done = true;
+      });
+    }));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final bytes = _bytes;
+    if (!_done) {
+      return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
+    }
+    if (bytes == null || bytes.isEmpty) {
+      return Text('图片暂时无法载入', style: AppText.caption.style.copyWith(color: colors.text3));
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 320),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Radii.small),
+        child: Image.memory(
+          bytes,
+          key: const Key('fileImagePreview'),
+          fit: BoxFit.contain,
+          errorBuilder: (context, error, stack) =>
+              Text('这不是可显示的图片格式', style: AppText.caption.style.copyWith(color: colors.text3)),
         ),
       ),
     );

@@ -31,6 +31,16 @@ Future<void> showItemActions({
             const SizedBox(height: Space.s),
             Text(typeLabel(item.type), style: AppText.caption.style.copyWith(color: colors.text3)),
             const SizedBox(height: Space.m),
+            if (item.payload['conflict'] == true && item.payload['conflict_of'] is String) ...[
+              _action(context, key: 'actionKeepCopy', label: '用这份冲突副本替换原条目', onTap: () async {
+                Navigator.pop(context);
+                await sync.resolveConflict(item.id, keepCopy: true);
+              }),
+              _action(context, key: 'actionKeepOriginal', label: '保留原条目，丢弃这份冲突副本', onTap: () async {
+                Navigator.pop(context);
+                await sync.resolveConflict(item.id, keepCopy: false);
+              }),
+            ],
             _action(context, key: 'actionOpen', label: item.isFolder ? '打开文件夹' : '打开', onTap: () {
               Navigator.pop(context);
               onOpen(item);

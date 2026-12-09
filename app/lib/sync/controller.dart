@@ -838,6 +838,56 @@ class SyncController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Resolve a conflict copy. [keepCopy] writes the copy's content onto the
+  /// original item; otherwise the original (server version) stays. Either way
+  /// the copy itself is trashed afterwards.
+  Future<void> resolveConflict(String copyId, {required bool keepCopy}) async {
+    final copy = items[copyId];
+    if (copy == null) return;
+    final originalId = copy.payload['conflict_of'];
+    if (keepCopy && originalId is String && items[originalId] != null) {
+      final payload = Map<String, dynamic>.from(copy.payload);
+      for (final key in const ['conflict', 'conflict_of', 'conflict_revision']) {
+        payload.remove(key);
+      }
+      for (final key in const ['title', 'text', 'name', 'filename']) {
+        final v = payload[key];
+        if (v is String && v.endsWith('（冲突副本）')) {
+          payload[key] = v.substring(0, v.length - '（冲突副本）'.length);
+        }
+      }
+      if (isNoteType(copy.type)) {
+        // Page bodies are separate block items: bring the copy's blocks over
+        // and retire the original's.
+        for (final b in blockIdsBelongingTo(originalId, items).toList()) {
+          await enqueueUpdate(b, lifecycle: Lifecycle.trashed, flush: false);
+        }
+        final remap = <String, String>{
+          for (final b in blockIdsBelongingTo(copyId, items)) b: _uuid.v4(),
+        };
+        for (final e in remap.entries) {
+          final block = items[e.key]!;
+          final parent = block.parentId;
+          await enqueueRecord(
+            id: e.value,
+            type: 'block',
+            parentId: parent == copyId ? originalId : (remap[parent] ?? originalId),
+            payload: Map<String, dynamic>.from(block.payload),
+            flush: false,
+          );
+        }
+      }
+      await enqueueUpdate(originalId, payload: payload, mergePayload: false, flush: false);
+    }
+    if (isNoteType(copy.type)) {
+      for (final b in blockIdsBelongingTo(copyId, items).toList()) {
+        await enqueueUpdate(b, lifecycle: Lifecycle.trashed, flush: false);
+      }
+    }
+    await enqueueUpdate(copyId, lifecycle: Lifecycle.trashed, flush: false);
+    unawaited(syncNow());
+  }
+
   /// Copy a note/page with its blocks (nesting kept), or any other item with
   /// its payload. Attachments are shared by id, not copied. Returns the copy.
   Future<Item?> duplicateItem(String id) async {
