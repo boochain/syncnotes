@@ -19,6 +19,7 @@ import '../widgets/progress_ring.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
+import '../widgets/wallpaper.dart';
 import 'task_editor.dart';
 import 'task_quick_add.dart';
 
@@ -172,12 +173,11 @@ class TasksPageState extends State<TasksPage> {
           children: [
             SizedBox(
               width: 196,
+              // Rail sits on the base layer; spacing, not a rule, separates it.
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(right: BorderSide(color: colors.separator)),
-                ),
+                decoration: const BoxDecoration(),
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(Space.s, Space.l, Space.s, Space.l),
+                  padding: const EdgeInsets.fromLTRB(Space.s, Space.xl, Space.s, Space.l),
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
@@ -229,15 +229,19 @@ class TasksPageState extends State<TasksPage> {
     required DateTime now,
   }) {
     final open = byId.values.where((t) => t.isOpen).length;
-    final hPad = wide ? Space.xl : Space.m;
+    final hPad = wide ? PageInsets.desktop : PageInsets.mobile;
     final search = TextField(
       key: const Key('taskSearch'),
       controller: _search,
       focusNode: _searchFocus,
-      decoration: const InputDecoration(
-        hintText: '搜索任务',
+      decoration: InputDecoration(
+        hintText: '搜索任务…',
         isDense: true,
-        prefixIcon: Icon(Icons.search_rounded, size: 18),
+        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+        // Same 36px height as the sort / view / create controls beside it.
+        prefixIconConstraints: const BoxConstraints(minWidth: Sizes.input, minHeight: Sizes.input),
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
+        fillColor: cardFill(colors, wallpaper: WallpaperScope.of(context)),
       ),
       onChanged: (v) => setState(() => _query = v),
     );
@@ -253,7 +257,7 @@ class TasksPageState extends State<TasksPage> {
         height: Sizes.input,
         padding: EdgeInsets.symmetric(horizontal: wide ? Space.m : Space.s + 2),
         decoration: BoxDecoration(
-          border: Border.all(color: colors.stroke),
+          color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
           borderRadius: BorderRadius.circular(Radii.small),
         ),
         child: Row(
@@ -312,7 +316,7 @@ class TasksPageState extends State<TasksPage> {
             tint: 'task',
           )
         : ListView.builder(
-            padding: EdgeInsets.fromLTRB(hPad - Space.s, 0, hPad - Space.s, Space.xl),
+            padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.xl),
             itemCount: rows.length,
             itemBuilder: (context, i) => _row(context, colors, sync!, byId, rows[i], now),
           );
@@ -365,27 +369,13 @@ class TasksPageState extends State<TasksPage> {
   Widget _panel(AppColors colors, double hPad, Widget child) {
     return Padding(
       padding: EdgeInsets.fromLTRB(hPad, Space.s, hPad, Space.m),
-      child: Container(
-        padding: const EdgeInsets.all(Space.l),
-        decoration: BoxDecoration(
-          color: colors.isDark ? colors.elevated : colors.background,
-          borderRadius: BorderRadius.circular(Radii.card),
-          border: Border.all(color: colors.stroke),
-        ),
-        child: child,
-      ),
+      child: SurfaceCard(padding: const EdgeInsets.all(Space.l), child: child),
     );
   }
 
   Widget _overview(AppColors colors, OverviewCounts c, bool wide) {
     Widget card(String key, String label, int count, SmartList list, IconData icon, CategoryTint tint) {
-      return Material(
-        color: colors.isDark ? colors.elevated : colors.background,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.card),
-          side: BorderSide(color: colors.stroke),
-        ),
-        clipBehavior: Clip.antiAlias,
+      return SurfaceCard(
         child: InkWell(
           key: Key(key),
           onTap: () => setState(() => _list = list),
@@ -545,19 +535,18 @@ class TasksPageState extends State<TasksPage> {
       TaskHealth.atRisk => colors.warning,
       _ => colors.accent,
     };
+    // One task = one content-layer card (same pattern as the inbox).
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Material(
-        type: MaterialType.transparency,
+      padding: const EdgeInsets.only(bottom: Space.s),
+      child: SurfaceCard(
         child: InkWell(
           key: Key('taskRow-${task.id}'),
-          borderRadius: BorderRadius.circular(Radii.medium),
           onTap: () {
             final item = sync.items[task.id];
             if (item != null) openTask(item);
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.s + 2),
+            padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
             child: Row(
               children: [
                 _TaskCheck(
