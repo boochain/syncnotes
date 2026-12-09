@@ -15,6 +15,7 @@ import '../calendar/dates.dart';
 import '../calendar/ics.dart';
 import '../calendar/lunar.dart';
 import '../calendar/model.dart';
+import '../calendar/move.dart';
 import '../calendar/natural.dart';
 import '../calendar/widget_publish.dart';
 import '../calendar/widget_snapshot.dart';
@@ -1450,10 +1451,24 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     return [...base, ...extra];
   }
 
+  Future<void> _moveOccurrence(CalendarOccurrence o, DateTime day) async {
+    final sync = AppScope.maybeOf(context);
+    final item = sync?.items[o.itemId];
+    if (sync == null || item == null) return;
+    final payload = movedPayload(item, dayDelta(o.date, day));
+    if (payload == null) return;
+    await sync.enqueueUpdate(item.id, payload: payload, mergePayload: false);
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text('已移到 ${day.month}月${day.day}日')),
+    );
+  }
+
   Widget _week(AppColors colors, Iterable<Item> items) {
     final start = startOfWeek(_focus);
     final days = List.generate(7, (i) => addDays(start, i));
     final occ = occurrencesInRange(items: items, start: days.first, end: days.last, today: DateTime.now());
+    final itemsById = {for (final item in items) item.id: item};
     return Column(
       key: const Key('calendarWeekView'),
       children: [
@@ -1494,10 +1509,23 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                                 style: AppText.caption.style.copyWith(color: colors.text3),
                               ),
                             Expanded(
-                              child: _dayList(colors, [
-                                for (final o in occ)
-                                  if (sameDay(o.date, day)) o,
-                              ], compact: true),
+                              child: DragTarget<CalendarOccurrence>(
+                                onWillAcceptWithDetails: (d) =>
+                                    canMoveOccurrence(itemsById[d.data.itemId]) && dayDelta(d.data.date, day) != 0,
+                                onAcceptWithDetails: (d) => unawaited(_moveOccurrence(d.data, day)),
+                                builder: (context, candidate, rejected) => DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: candidate.isEmpty ? null : colors.accent.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(Radii.small),
+                                  ),
+                                  child: _dayList(
+                                    colors,
+                                    [for (final o in occ) if (sameDay(o.date, day)) o],
+                                    compact: true,
+                                    draggableItems: itemsById,
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -1744,6 +1772,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     Key? key,
     bool compact = false,
     bool shrinkWrap = false,
+    Map<String, Item>? draggableItems,
   }) {
     if (items.isEmpty) {
       return KeyedSubtree(
@@ -1766,7 +1795,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         final o = items[i];
         final color = _occurrenceColor(o, colors);
         final time = o.allDay ? (o.isTask ? '任务' : '全天') : (o.startTime ?? (o.isTask ? '任务' : ''));
-        return _EventRow(
+        final row = _EventRow(
           height: compact ? Sizes.compact + 8 : _hit,
           leading: o.isTask
               ? Icon(Icons.check_circle_outline_rounded, color: color, size: compact ? 14 : 18)
@@ -1779,6 +1808,22 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           ].join(' · '),
           compact: compact,
           onTap: () => openItemId(o.itemId, from: context),
+        );
+        if (draggableItems == null || !canMoveOccurrence(draggableItems[o.itemId])) return row;
+        return LongPressDraggable<CalendarOccurrence>(
+          key: Key('calendarDrag-${o.id}'),
+          data: o,
+          feedback: Material(
+            color: colors.elevated,
+            borderRadius: BorderRadius.circular(Radii.small),
+            elevation: 4,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+              child: Text(o.title, style: AppText.caption.style.copyWith(color: colors.text)),
+            ),
+          ),
+          childWhenDragging: Opacity(opacity: 0.4, child: row),
+          child: row,
         );
       },
     );
