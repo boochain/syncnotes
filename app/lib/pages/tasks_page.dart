@@ -18,8 +18,8 @@ import '../theme/typography.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
-import '../pages/inbox_actions.dart';
 import 'task_editor.dart';
+import 'task_quick_add.dart';
 
 class TasksPage extends StatefulWidget {
   const TasksPage({super.key, this.onOpenSourcePage});
@@ -80,15 +80,19 @@ class TasksPageState extends State<TasksPage> {
   }
 
   Future<void> _create(SyncController sync) async {
-    final name = await promptText(
-      context: context,
-      title: '新建任务',
-      label: '标题',
-      fieldKey: const Key('taskTitleField'),
-      submitKey: const Key('taskCreateSubmit'),
-    );
-    if (name == null || name.isEmpty || !mounted) return;
-    final item = await sync.createTask(title: name);
+    final quick = await promptQuickTask(context);
+    if (quick == null || quick.title.isEmpty || !mounted) return;
+    final item = await sync.createTask(title: quick.title);
+    if (quick.dueAt != null || quick.importance != TaskImportance.none || quick.recur != null) {
+      final task = TaskRecord.fromItem(item);
+      if (quick.dueAt != null) {
+        task.dueAt = quick.dueAt;
+        task.allDay = quick.allDay;
+      }
+      task.importance = quick.importance;
+      if (quick.recur != null) setTaskRecur(task, quick.recur!);
+      await sync.enqueueUpdate(item.id, payload: task.toPayload());
+    }
     if (mounted) openTask(item);
   }
 

@@ -1,0 +1,113 @@
+import '../calendar/model.dart';
+import '../calendar/natural.dart';
+import 'model.dart';
+
+/// A task draft from one line, Todoist style:
+/// "明天下午3点 交周报 p1 每天" → due tomorrow 15:00, urgent, daily repeat.
+class QuickTask {
+  const QuickTask({
+    required this.title,
+    this.dueAt,
+    this.allDay = true,
+    this.importance = TaskImportance.none,
+    this.recur,
+    this.hints = const [],
+  });
+
+  final String title;
+  final int? dueAt;
+  final bool allDay;
+  final TaskImportance importance;
+  final RecurRule? recur;
+
+  /// Human-readable summary of what was recognised.
+  final List<String> hints;
+}
+
+const _importanceWords = <String, TaskImportance>{
+  'p1': TaskImportance.urgent,
+  'p2': TaskImportance.high,
+  'p3': TaskImportance.medium,
+  'p4': TaskImportance.low,
+  '!1': TaskImportance.urgent,
+  '!2': TaskImportance.high,
+  '!3': TaskImportance.medium,
+  '!4': TaskImportance.low,
+};
+
+final _recurWords = <RegExp, RecurFreq>{
+  RegExp(r'(^|\s)(每天|每日)(?=\s|$)'): RecurFreq.daily,
+  RegExp(r'(^|\s)(每周|每星期)(?=\s|$)'): RecurFreq.weekly,
+  RegExp(r'(^|\s)每月(?=\s|$)'): RecurFreq.monthly,
+  RegExp(r'(^|\s)每年(?=\s|$)'): RecurFreq.yearly,
+};
+
+final _dateWords = RegExp(
+  r'(大后天|后天|明天|今天|(下个?|下|本|这)?(周|星期)[一二三四五六日天]|(每月)?\d{1,2}月\d{1,2}[日号]?|每月\d{1,2}[日号])',
+);
+
+QuickTask parseQuickTask(String input, {DateTime? now}) {
+  var rest = input.trim();
+  var importance = TaskImportance.none;
+  for (final e in _importanceWords.entries) {
+    final re = RegExp('(^|\\s)${RegExp.escape(e.key)}(?=\\s|\$)', caseSensitive: false);
+    if (re.hasMatch(rest)) {
+      importance = e.value;
+      rest = rest.replaceFirst(re, ' ').trim();
+    }
+  }
+  RecurFreq? freq;
+  for (final e in _recurWords.entries) {
+    if (e.key.hasMatch(rest)) {
+      freq = e.value;
+      rest = rest.replaceFirst(e.key, ' ').trim();
+    }
+  }
+  rest = rest.replaceAll(RegExp(r'\s+'), ' ');
+
+  DateTime? due;
+  var allDay = true;
+  final dateHit = _dateWords.firstMatch(rest);
+  if (dateHit != null) {
+    // The calendar parser already knows 明天 / 下周五 / 3月5日 / 下午3点.
+    final parsed = parseNaturalEvent(rest.substring(dateHit.start), today: now);
+    if (parsed != null) {
+      var d = parsed.date;
+      if (parsed.time != null) {
+        final parts = parsed.time!.split(':');
+        d = DateTime(d.year, d.month, d.day, int.parse(parts[0]), int.parse(parts[1]));
+        allDay = false;
+      }
+      due = d;
+      final before = rest.substring(0, dateHit.start).trim();
+      final after = _isPlaceholder(parsed.title) ? '' : parsed.title;
+      rest = [before, after].where((s) => s.isNotEmpty).join(' ');
+    }
+  }
+  rest = rest.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final hints = <String>[
+    if (due != null)
+      allDay
+          ? '截止 ${due.month}月${due.day}日'
+          : '截止 ${due.month}月${due.day}日 ${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}',
+    if (importance != TaskImportance.none) importanceLabel(importance),
+    if (freq != null)
+      switch (freq) {
+        RecurFreq.daily => '每天重复',
+        RecurFreq.weekly => '每周重复',
+        RecurFreq.monthly => '每月重复',
+        RecurFreq.yearly => '每年重复',
+        RecurFreq.none => '',
+      },
+  ];
+  return QuickTask(
+    title: rest,
+    dueAt: due?.millisecondsSinceEpoch,
+    allDay: allDay,
+    importance: importance,
+    recur: freq == null ? null : RecurRule(freq: freq),
+    hints: hints,
+  );
+}
+
+bool _isPlaceholder(String title) => title == '订阅' || title == '日程';
