@@ -19,7 +19,6 @@ import '../widgets/progress_ring.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
-import '../widgets/wallpaper.dart';
 import 'task_editor.dart';
 import 'task_quick_add.dart';
 
@@ -241,7 +240,7 @@ class TasksPageState extends State<TasksPage> {
         // Same 36px height as the sort / view / create controls beside it.
         prefixIconConstraints: const BoxConstraints(minWidth: Sizes.input, minHeight: Sizes.input),
         contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
-        fillColor: cardFill(colors, wallpaper: WallpaperScope.of(context)),
+        fillColor: paneFill(context, colors),
       ),
       onChanged: (v) => setState(() => _query = v),
     );
@@ -257,7 +256,7 @@ class TasksPageState extends State<TasksPage> {
         height: Sizes.input,
         padding: EdgeInsets.symmetric(horizontal: wide ? Space.m : Space.s + 2),
         decoration: BoxDecoration(
-          color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
+          color: paneFill(context, colors),
           borderRadius: BorderRadius.circular(Radii.small),
         ),
         child: Row(
@@ -552,7 +551,7 @@ class TasksPageState extends State<TasksPage> {
                 _TaskCheck(
                   key: Key('taskDone-${task.id}'),
                   done: task.isDone,
-                  color: _importanceTint(colors, task.importance)?.foreground ?? colors.text3,
+                  color: health == TaskHealth.overdue ? colors.danger : colors.text3,
                   onChanged: (v) => unawaited(applyTaskStatus(sync, task.id, v ? TaskStatus.done : TaskStatus.todo)),
                 ),
                 const SizedBox(width: Space.m),

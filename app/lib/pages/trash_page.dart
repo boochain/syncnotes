@@ -14,7 +14,6 @@ import '../widgets/overlay_card.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
-import '../widgets/wallpaper.dart';
 
 void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String> ids) {
   final list = ids.toList();
@@ -212,7 +211,7 @@ class TrashPageState extends State<TrashPage> {
         hintText: '搜索已删除的条目…',
         prefixIcon: const Icon(Icons.search, size: 18),
         isDense: true,
-        fillColor: cardFill(AppColors.ofContext(context), wallpaper: WallpaperScope.of(context)),
+        fillColor: paneFill(context, AppColors.ofContext(context)),
       ),
       onChanged: (_) => setState(() {}),
     );

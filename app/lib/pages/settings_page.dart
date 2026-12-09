@@ -8,7 +8,6 @@ import '../sync/app_lock.dart';
 import '../sync/backup.dart';
 import '../sync/controller.dart';
 import '../theme/colors.dart';
-import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../version.dart';
@@ -18,7 +17,6 @@ import '../widgets/overlay_card.dart';
 import '../widgets/stage.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/ui.dart';
-import '../widgets/wallpaper.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -434,12 +432,7 @@ class SettingsPageState extends State<SettingsPage> {
     final dot = syncStatusColor(sync.status, colors);
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.l),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
-          borderRadius: BorderRadius.circular(Radii.card),
-          boxShadow: restShadow(colors.isDark),
-        ),
+      child: SurfaceCard(
         child: Padding(
           padding: const EdgeInsets.all(Space.l),
           child: Row(

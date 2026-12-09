@@ -7,9 +7,9 @@ import 'package:syncnotes/theme/tokens.dart';
 import 'package:syncnotes/theme/typography.dart';
 
 void main() {
-  test('page insets are 12 on a narrow window and 24 on a wide one', () {
+  test('page insets are 16 on a narrow window and 24 on a wide one', () {
     expect(PageInsets.marginFor(const Size(390, 844)), PageInsets.mobile);
-    expect(PageInsets.marginFor(const Size(390, 844)), 12);
+    expect(PageInsets.marginFor(const Size(390, 844)), 16);
     expect(PageInsets.marginFor(const Size(1280, 800)), PageInsets.desktop);
     expect(PageInsets.marginFor(const Size(1280, 800)), 24);
     expect(PageInsets.isWide(const Size(719, 800)), isFalse);

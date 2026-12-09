@@ -36,7 +36,6 @@ import '../widgets/overlay_card.dart';
 import '../widgets/page_motion.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
-import '../widgets/wallpaper.dart';
 import 'calendar_bars.dart';
 import 'calendar_editor.dart';
 import 'task_editor.dart';
@@ -593,7 +592,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   Widget _toolbar(AppColors colors, SyncController? sync) {
     final wide = _desktop;
     final title = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
@@ -695,57 +694,83 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               ),
             ),
           );
+    // Centered header (0.8.5 style): title + date line centered on the content
+    // column, the primary action at the right edge, then one centered group
+    // with the view switcher and the date navigation. Secondary toggles are
+    // compact icons on the left edge.
     if (!wide) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(PageInsets.mobile, Space.s, PageInsets.mobile, Space.m),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(PageInsets.mobile, Space.xs, PageInsets.mobile, Space.m),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: title),
-            nav,
-            const SizedBox(width: Space.xs),
-            _iconButton(
-              key: const Key('calendarViewMenu'),
-              icon: Icons.view_module_outlined,
-              tooltip: '视图',
-              onPressed: () => unawaited(_pickView()),
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 48),
+                  child: Center(child: title),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _iconButton(
+                    key: const Key('calendarViewMenu'),
+                    icon: Icons.view_module_outlined,
+                    tooltip: '视图',
+                    onPressed: () => unawaited(_pickView()),
+                  ),
+                ),
+                if (create != null) Align(alignment: Alignment.centerRight, child: create),
+              ],
             ),
-            if (create != null) ...[const SizedBox(width: Space.xs), create],
+            const SizedBox(height: Space.s),
+            Center(child: nav),
           ],
         ),
       );
     }
-    return LayoutBuilder(
-      builder: (context, c) {
-        final pills = _viewPills(colors);
-        final oneRow = c.maxWidth >= 920;
-        final controls = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            info,
-            const SizedBox(width: Space.xs),
-            lunar,
-            const SizedBox(width: Space.s),
-            nav,
-            if (create != null) ...[const SizedBox(width: Space.s), create],
-          ],
-        );
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(PageInsets.desktop, Space.xl, PageInsets.desktop, Space.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(PageInsets.desktop, Space.xl, PageInsets.desktop, Space.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Stack(
+            alignment: Alignment.center,
             children: [
-              Row(
-                children: [
-                  Expanded(child: title),
-                  if (oneRow) ...[pills, const SizedBox(width: Space.m)],
-                  controls,
-                ],
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 160),
+                child: Center(child: title),
               ),
-              if (!oneRow) ...[const SizedBox(height: Space.m), Align(alignment: Alignment.centerLeft, child: pills)],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    info,
+                    const SizedBox(width: Space.xs),
+                    lunar,
+                  ],
+                ),
+              ),
+              if (create != null) Align(alignment: Alignment.centerRight, child: create),
             ],
           ),
-        );
-      },
+          const SizedBox(height: Space.m),
+          Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _viewPills(colors),
+                  const SizedBox(width: Space.m),
+                  nav,
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1570,7 +1595,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           colors: colors,
           duration: Motion.micro,
           borderRadius: BorderRadius.circular(Radii.card),
-          restColor: cardFill(colors, wallpaper: WallpaperScope.of(context)),
+          restColor: paneFill(context, colors),
           onTap: () => setState(() {
             _focus = month;
             _selected = month;
