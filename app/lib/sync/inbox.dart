@@ -212,6 +212,33 @@ bool matchesQuery(Item item, String query) {
   return false;
 }
 
+/// Page bodies live in separate `block` items, so a page only matched on its
+/// title. Walk the page's blocks (and nested blocks) for the query.
+bool blockTextMatches(Item page, Map<String, Item> items, String query) {
+  if (!isNoteType(page.type)) return false;
+  final q = query.trim().toLowerCase();
+  final children = <String, List<Item>>{};
+  for (final item in items.values) {
+    if (item.type != 'block' || item.lifecycle != Lifecycle.active) continue;
+    final parent = item.parentId;
+    if (parent != null) children.putIfAbsent(parent, () => []).add(item);
+  }
+  final stack = <String>[page.id];
+  final seen = <String>{page.id};
+  while (stack.isNotEmpty) {
+    final id = stack.removeLast();
+    for (final block in children[id] ?? const <Item>[]) {
+      if (!seen.add(block.id)) continue;
+      final text = block.payload['text'];
+      if (text is String && text.toLowerCase().contains(q)) return true;
+      final url = block.payload['url'];
+      if (url is String && url.toLowerCase().contains(q)) return true;
+      stack.add(block.id);
+    }
+  }
+  return false;
+}
+
 /// Active inbox rows for a filter / folder / search, calendar excluded.
 List<Item> selectInboxItems({
   required Map<String, Item> items,
@@ -225,7 +252,7 @@ List<Item> selectInboxItems({
     if (item.type == 'block') return false;
     if (isCalendarType(item.type)) return false;
     if (!kindMatches(item.type)) return false;
-    if (searching) return matchesQuery(item, query);
+    if (searching) return matchesQuery(item, query) || blockTextMatches(item, items, query);
     if (folderId == null) return isInboxRoot(item, items);
     return item.parentId == folderId;
   }).toList()..sort(compareInboxItems);

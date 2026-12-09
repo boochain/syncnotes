@@ -34,14 +34,17 @@ Future<Item?> showQuickSwitchDialog({
       width: 480,
       maxWidth: 520,
       padding: EdgeInsets.zero,
-      child: _QuickSwitchBody(pages: entries, currentId: currentId),
+      child: _QuickSwitchBody(pages: entries, currentId: currentId, all: items),
     ),
   );
 }
 
 class _QuickSwitchBody extends StatefulWidget {
-  const _QuickSwitchBody({required this.pages, this.currentId});
+  const _QuickSwitchBody({required this.pages, this.currentId, this.all = const {}});
   final List<Item> pages;
+
+  /// Every item, so page bodies stored as blocks can be searched.
+  final Map<String, Item> all;
   final String? currentId;
 
   @override
@@ -63,7 +66,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
     if (q.isEmpty) return widget.pages;
     return [
       for (final p in widget.pages)
-        if (p.displayTitle.toLowerCase().contains(q) || matchesQuery(p, q)) p,
+        if (p.displayTitle.toLowerCase().contains(q) || matchesQuery(p, q) || blockTextMatches(p, widget.all, q)) p,
     ];
   }
 
