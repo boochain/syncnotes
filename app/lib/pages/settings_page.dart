@@ -18,6 +18,7 @@ import '../widgets/overlay_card.dart';
 import '../widgets/stage.dart';
 import '../widgets/sync_status.dart';
 import '../widgets/ui.dart';
+import '../widgets/wallpaper.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -400,9 +401,9 @@ class SettingsPageState extends State<SettingsPage> {
           Expanded(
             child: ListView(
               padding: EdgeInsets.fromLTRB(
-                narrow ? Space.m : Space.xxl,
-                Space.m,
-                narrow ? Space.m : Space.xxl,
+                narrow ? PageInsets.mobile : PageInsets.desktop,
+                narrow ? Space.m : 0,
+                narrow ? PageInsets.mobile : PageInsets.desktop,
                 Space.xxl,
               ),
               children: [
@@ -435,10 +436,9 @@ class SettingsPageState extends State<SettingsPage> {
       padding: const EdgeInsets.only(bottom: Space.l),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colors.elevated,
+          color: cardFill(colors, wallpaper: WallpaperScope.of(context)),
           borderRadius: BorderRadius.circular(Radii.card),
-          border: Border.all(color: colors.stroke),
-          boxShadow: cardShadow(colors.isDark),
+          boxShadow: restShadow(colors.isDark),
         ),
         child: Padding(
           padding: const EdgeInsets.all(Space.l),

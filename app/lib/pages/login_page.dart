@@ -167,32 +167,40 @@ class _LoginPageState extends State<LoginPage> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: split ? 840 : 440),
-                    child: Material(
-                      key: const Key('pageLogin'),
-                      color: colors.elevated,
-                      elevation: Elevation.level1,
-                      shadowColor: const Color(0x24000000),
-                      surfaceTintColor: Colors.transparent,
-                      shape: RoundedRectangleBorder(
+                    // No outline: a soft layered shadow separates the card
+                    // from the base (Refactoring UI / Fluent shadow16).
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(Radii.large),
-                        side: BorderSide(color: colors.stroke),
+                        boxShadow: colors.isDark
+                            ? const [BoxShadow(color: Color(0x59000000), blurRadius: 24, offset: Offset(0, 8))]
+                            : const [
+                                BoxShadow(color: Color(0x0A000000), blurRadius: 2),
+                                BoxShadow(color: Color(0x14000000), blurRadius: 24, offset: Offset(0, 8)),
+                              ],
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: split
-                          ? IntrinsicHeight(
-                              child: Row(
+                      child: Material(
+                        key: const Key('pageLogin'),
+                        color: colors.elevated,
+                        surfaceTintColor: Colors.transparent,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.large)),
+                        clipBehavior: Clip.antiAlias,
+                        child: split
+                            ? IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    SizedBox(width: 320, child: _brand(colors, split: true)),
+                                    Expanded(child: _form(colors)),
+                                  ],
+                                ),
+                              )
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  SizedBox(width: 320, child: _brand(colors, split: true)),
-                                  Expanded(child: _form(colors)),
-                                ],
+                                children: [_brand(colors, split: false), _form(colors)],
                               ),
-                            )
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [_brand(colors, split: false), _form(colors)],
-                            ),
+                      ),
                     ),
                   ),
                 ),

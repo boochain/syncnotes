@@ -26,7 +26,7 @@ class TransfersPage extends StatelessWidget {
             .toList()
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final narrow = MediaQuery.sizeOf(context).width < 600;
-    final hPad = narrow ? Space.m : Space.xxl;
+    final hPad = narrow ? PageInsets.mobile : PageInsets.desktop;
     final totalBytes = files.fold<int>(0, (sum, f) => sum + (f.fileSize ?? 0));
     return PageFrame(
       pageKey: const Key('pageTransfers'),
@@ -47,7 +47,7 @@ class TransfersPage extends StatelessWidget {
                     tint: 'file',
                   )
                 : ListView(
-                    padding: EdgeInsets.fromLTRB(hPad, Space.m, hPad, Space.xxl),
+                    padding: EdgeInsets.fromLTRB(hPad, narrow ? Space.m : 0, hPad, Space.xxl),
                     children: [
                       Align(
                         alignment: Alignment.topLeft,
