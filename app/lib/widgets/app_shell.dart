@@ -29,6 +29,7 @@ import 'file_drop.dart';
 import 'destination.dart';
 import 'page_motion.dart';
 import 'sidebar.dart';
+import 'sync_status.dart';
 import 'shell_shortcuts.dart';
 
 /// Navigation host for inbox (notes / messages / files), tasks and calendar,
@@ -318,6 +319,8 @@ class AppShellState extends State<AppShell>
     final colors = AppColors.ofContext(context);
     final sync = AppScope.maybeOf(context);
     final windowExpanded = DesktopShell.instance.expanded.value;
+    final wallpaperPath = sync?.appSettings.wallpaperPath;
+    final wallpaper = wallpaperPath != null;
     final sidebar = AppSidebar(
       selected: _dest,
       onSelect: select,
@@ -335,19 +338,22 @@ class AppShellState extends State<AppShell>
         if (!_expandedPages.add(id)) _expandedPages.remove(id);
       }),
       onQuickSwitch: _quickSwitch,
+      onCreatePage: sync == null ? null : _createPage,
       overdueCount: sync == null ? 0 : overdueCount(sync.items),
+      inboxUnread: sync == null ? 0 : _unreadCount(sync),
+      username: sync?.session?.username,
+      statusLabel: sync == null ? '本地预览' : syncStatusLabel(sync.status),
+      statusColor: sync == null ? null : syncStatusColor(sync.status, colors),
+      onToggleTheme: _toggleTheme,
+      overWallpaper: wallpaper,
       windowExpanded: isDesktop ? windowExpanded : null,
       onToggleWindow: isDesktop
           ? () => unawaited(DesktopShell.instance.toggleExpanded())
           : null,
     );
 
-    final content = WallpaperLayer(
-      path: sync?.appSettings.wallpaperPath,
-      color: colors.sidebar,
-      child: SharedAxisSwitcher(
-        child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
-      ),
+    final content = SharedAxisSwitcher(
+      child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
     );
 
     final drawer = AnimatedBuilder(
@@ -406,9 +412,7 @@ class AppShellState extends State<AppShell>
                     ? Sizes.sidebarCollapsedWidth
                     : Sizes.sidebarWidth,
                 clipBehavior: Clip.hardEdge,
-                decoration: BoxDecoration(
-                  border: Border(right: BorderSide(color: colors.separator)),
-                ),
+                decoration: const BoxDecoration(),
                 child: sidebar,
               ),
               Expanded(child: content),
@@ -419,7 +423,7 @@ class AppShellState extends State<AppShell>
               children: [
                 Column(
                   children: [
-                    _narrowBar(colors),
+                    _narrowBar(colors, sync),
                     Expanded(child: content),
                   ],
                 ),
@@ -441,7 +445,11 @@ class AppShellState extends State<AppShell>
           sync: sync,
           child: Scaffold(
             backgroundColor: colors.sidebar,
-            body: body,
+            body: WallpaperLayer(
+              path: wallpaperPath,
+              color: colors.sidebar,
+              child: body,
+            ),
           ),
         ),
       ),
@@ -449,28 +457,75 @@ class AppShellState extends State<AppShell>
   }
 
   /// One title for the narrow shell. Pages no longer repeat it under an AppBar.
-  Widget _narrowBar(AppColors colors) {
+  Widget _narrowBar(AppColors colors, SyncController? sync) {
     return SizedBox(
-      height: Sizes.bar,
+      height: 52,
       child: Row(
         children: [
+          const SizedBox(width: Space.xs),
           IconButton(
             key: const Key('openDrawer'),
             tooltip: '打开菜单',
-            icon: const Icon(Icons.menu),
+            icon: Icon(Icons.menu_rounded, color: colors.text),
             onPressed: toggleSidebar,
           ),
+          const SizedBox(width: Space.xs),
           Expanded(
-            child: Text(
-              _dest.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.title.style.copyWith(color: colors.text),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    _dest.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.headline.style.copyWith(color: colors.text),
+                  ),
+                ),
+                if (sync != null) ...[
+                  const SizedBox(width: Space.s),
+                  Tooltip(
+                    message: syncStatusLabel(sync.status),
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: syncStatusColor(sync.status, colors),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
+          IconButton(
+            key: const Key('narrowSearch'),
+            tooltip: '搜索',
+            icon: Icon(Icons.search_rounded, color: colors.text),
+            onPressed: _quickSwitch,
+          ),
+          const SizedBox(width: Space.xs),
         ],
       ),
     );
+  }
+
+  int _unreadCount(SyncController sync) => sync.items.values
+      .where((item) => item.lifecycle == Lifecycle.active && !isCalendarType(item.type) && item.type != 'block' && sync.itemAppearsUnread(item))
+      .length;
+
+  void _toggleTheme() {
+    final app = context.findAncestorStateOfType<SyncNotesAppState>();
+    if (app == null) return;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    app.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark);
+  }
+
+  void _createPage() {
+    if (_dest != ShellDestination.inbox) select(ShellDestination.inbox);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _inbox.currentState?.createPage();
+    });
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {

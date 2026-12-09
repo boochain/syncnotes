@@ -1,7 +1,7 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/colors.dart';
+import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../editor/page_tree.dart';
@@ -9,7 +9,11 @@ import '../sync/inbox.dart';
 import '../sync/models.dart';
 import 'destination.dart';
 import 'frost.dart';
+import 'ui.dart';
 
+/// Fluent / Notion style navigation pane: account header with sync state,
+/// search, primary destinations with count badges, a collapsible page tree
+/// with indent guides, and utility destinations at the bottom.
 class AppSidebar extends StatelessWidget {
   const AppSidebar({
     super.key,
@@ -25,9 +29,16 @@ class AppSidebar extends StatelessWidget {
     this.onOpenPage,
     this.onTogglePageExpand,
     this.onQuickSwitch,
+    this.onCreatePage,
     this.overdueCount = 0,
+    this.inboxUnread = 0,
     this.windowExpanded,
     this.onToggleWindow,
+    this.username,
+    this.statusLabel,
+    this.statusColor,
+    this.onToggleTheme,
+    this.overWallpaper = false,
   });
 
   final ShellDestination selected;
@@ -42,124 +53,229 @@ class AppSidebar extends StatelessWidget {
   final ValueChanged<Item>? onOpenPage;
   final ValueChanged<String>? onTogglePageExpand;
   final VoidCallback? onQuickSwitch;
+  final VoidCallback? onCreatePage;
   final int overdueCount;
+  final int inboxUnread;
   final bool? windowExpanded;
   final VoidCallback? onToggleWindow;
+  final String? username;
+  final String? statusLabel;
+  final Color? statusColor;
+  final VoidCallback? onToggleTheme;
 
-  static const _primary = [
-    ShellDestination.inbox,
-    ShellDestination.tasks,
-    ShellDestination.calendar,
-  ];
-  static const _secondary = [
-    ShellDestination.settings,
-    ShellDestination.trash,
-    ShellDestination.transfers,
-  ];
+  /// A wallpaper sits behind the pane: use a translucent frosted tint.
+  final bool overWallpaper;
+
+  static const _primary = [ShellDestination.inbox, ShellDestination.tasks, ShellDestination.calendar];
+  static const _secondary = [ShellDestination.transfers, ShellDestination.trash, ShellDestination.settings];
+
+  static IconData iconFor(ShellDestination dest, {bool filled = false}) => switch (dest) {
+    ShellDestination.inbox => filled ? Icons.inbox_rounded : Icons.inbox_outlined,
+    ShellDestination.tasks => filled ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
+    ShellDestination.calendar => filled ? Icons.calendar_month_rounded : Icons.calendar_month_outlined,
+    ShellDestination.settings => filled ? Icons.settings_rounded : Icons.settings_outlined,
+    ShellDestination.trash => filled ? Icons.delete_rounded : Icons.delete_outline_rounded,
+    ShellDestination.transfers => filled ? Icons.swap_vert_circle_rounded : Icons.swap_vert_rounded,
+  };
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final width = collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth;
+    final hPad = collapsed ? Space.s : Space.m - 2;
     final body = SizedBox(
       width: width,
       child: Material(
-        color: Colors.transparent,
+        type: MaterialType.transparency,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _brand(colors),
+            _account(context, colors),
+            if (!collapsed && onQuickSwitch != null)
+              Padding(padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.s), child: _search(colors))
+            else if (onQuickSwitch != null)
+              _railButton(
+                colors,
+                key: const Key('sidebarQuickSwitch'),
+                icon: Icons.search_rounded,
+                tooltip: '搜索 (Ctrl+K)',
+                onTap: onQuickSwitch!,
+              ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(Space.xs, Space.xs, Space.xs, Space.s),
+                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.s),
                 children: [
-                  for (final dest in _primary) _row(context, dest),
+                  for (final dest in _primary) _row(context, colors, dest),
                   if (!collapsed) ...[
-                    const SizedBox(height: Space.s),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(Space.s, Space.xs, Space.s, Space.xs),
-                      child: Text('页面', style: AppText.caption.style.copyWith(color: colors.text2)),
-                    ),
-                    if (onQuickSwitch != null) _quickSwitch(colors),
-                    if (pages.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
-                        child: Text(
-                          '还没有页面',
-                          style: AppText.caption.style.copyWith(color: colors.text3),
-                        ),
-                      ),
-                    for (final entry in pages) _pageRow(context, entry),
+                    const SizedBox(height: Space.l),
+                    _sectionHeader(colors),
+                    if (pages.isEmpty) _emptyPages(colors),
+                    for (final entry in pages) _pageRow(context, colors, entry),
                   ],
                 ],
               ),
             ),
-            Divider(height: 1, color: colors.separator),
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xs, Space.xs, Space.xs, 0),
-              child: Column(
-                children: [
-                  for (final dest in _secondary) _row(context, dest),
-                ],
-              ),
+              padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, 0),
+              child: Column(children: [for (final dest in _secondary) _row(context, colors, dest)]),
             ),
             _utilities(colors),
-            const SizedBox(height: Space.xs),
           ],
         ),
       ),
     );
-    return FrostSurface(enableBlur: enableBlur && !collapsed, child: body);
+    final tint = overWallpaper ? colors.sidebar.withValues(alpha: colors.isDark ? 0.86 : 0.84) : null;
+    return FrostSurface(enableBlur: enableBlur && !collapsed && overWallpaper, tint: tint, child: body);
   }
 
-  /// Wordmark only. Window and collapse controls live in [_utilities] so a
-  /// 56px collapsed rail never tries to fit two buttons beside the logo.
-  Widget _brand(AppColors colors) {
-    return SizedBox(
-      height: Sizes.bar,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.s),
-        child: Row(
-          children: [
-            Icon(CupertinoIcons.doc_text, color: colors.accent, size: 20),
-            if (!collapsed) ...[
-              const SizedBox(width: Space.s),
-              Expanded(
-                child: Text(
-                  'SyncNotes',
+  Widget _account(BuildContext context, AppColors colors) {
+    final name = (username == null || username!.isEmpty) ? 'SyncNotes' : username!;
+    final initial = name.characters.first.toUpperCase();
+    final dot = statusColor ?? colors.text3;
+    final avatar = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [colors.accentFill, Color.lerp(colors.accentFill, const Color(0xFF7A55D3), 0.55)!],
+            ),
+            borderRadius: BorderRadius.circular(Radii.small + 2),
+          ),
+          child: Text(initial, style: AppText.title.style.copyWith(color: Colors.white, height: 1)),
+        ),
+        Positioned(
+          right: -2,
+          bottom: -2,
+          child: StatusDot(color: dot, size: 11, ring: colors.sidebar),
+        ),
+      ],
+    );
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(0, Space.m, 0, Space.s),
+        child: Center(
+          child: Tooltip(message: '$name · ${statusLabel ?? ''}', child: avatar),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.m + 2, Space.m, Space.xs + 2, Space.s),
+      child: Row(
+        children: [
+          avatar,
+          const SizedBox(width: Space.m - 2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  name,
+                  key: const Key('sidebarAccount'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.title.style.copyWith(color: colors.text),
+                  style: AppText.bodyStrong.style.copyWith(color: colors.text),
                 ),
-              ),
-            ],
-          ],
-        ),
+                if (statusLabel != null)
+                  Text(
+                    statusLabel!,
+                    key: const Key('sidebarSyncStatus'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.style.copyWith(color: colors.text2),
+                  ),
+              ],
+            ),
+          ),
+          if (onToggleTheme != null)
+            _iconButton(
+              key: const Key('sidebarThemeToggle'),
+              tooltip: colors.isDark ? '切换到浅色' : '切换到深色',
+              icon: colors.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              onPressed: onToggleTheme!,
+            ),
+          if (wide)
+            _iconButton(
+              key: const Key('sidebarToggle'),
+              tooltip: '收起侧边栏 (Ctrl+\\)',
+              icon: Icons.keyboard_double_arrow_left_rounded,
+              onPressed: onToggleCollapsed,
+            ),
+        ],
       ),
     );
   }
 
-  Widget _quickSwitch(AppColors colors) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Space.xs),
+  Widget _search(AppColors colors) {
+    return Material(
+      color: colors.isDark ? colors.fill : colors.elevated,
+      borderRadius: BorderRadius.circular(Radii.small),
       child: InkWell(
         key: const Key('sidebarQuickSwitch'),
         onTap: onQuickSwitch,
         borderRadius: BorderRadius.circular(Radii.small),
-        child: SizedBox(
-          height: Sizes.compact,
+        child: Container(
+          height: Sizes.control,
+          padding: const EdgeInsets.symmetric(horizontal: Space.s + 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.small),
+            border: Border.all(color: colors.stroke),
+          ),
           child: Row(
             children: [
+              Icon(Icons.search_rounded, size: 16, color: colors.text3),
               const SizedBox(width: Space.s),
-              Icon(CupertinoIcons.search, size: 14, color: colors.text3),
-              const SizedBox(width: Space.s),
-              Text('快速切换', style: AppText.caption.style.copyWith(color: colors.text3)),
-              const Spacer(),
-              Text('Ctrl+K', style: AppText.caption.style.copyWith(color: colors.text3)),
-              const SizedBox(width: Space.s),
+              Expanded(
+                child: Text('搜索', style: AppText.body.style.copyWith(color: colors.text3)),
+              ),
+              const KeyCap('Ctrl K'),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(AppColors colors) {
+    return Padding(
+      padding: const EdgeInsets.only(left: Space.s, bottom: Space.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text('页面', style: AppText.label.style.copyWith(color: colors.text3)),
+          ),
+          if (onCreatePage != null)
+            _iconButton(
+              key: const Key('sidebarNewPage'),
+              tooltip: '新建页面',
+              icon: Icons.add_rounded,
+              onPressed: onCreatePage!,
+              size: 26,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyPages(AppColors colors) {
+    if (onCreatePage == null) return const SizedBox.shrink();
+    return _NavSurface(
+      selected: false,
+      onTap: onCreatePage!,
+      height: Sizes.control,
+      child: Row(
+        children: [
+          const SizedBox(width: Space.s),
+          Icon(Icons.note_add_outlined, size: 16, color: colors.text3),
+          const SizedBox(width: Space.s),
+          Text('新建第一个页面', style: AppText.body.style.copyWith(color: colors.text3)),
+        ],
       ),
     );
   }
@@ -167,185 +283,284 @@ class AppSidebar extends StatelessWidget {
   Widget _utilities(AppColors colors) {
     final window = onToggleWindow == null
         ? null
-        : _toolButton(
+        : _iconButton(
             key: const Key('windowSizeToggle'),
             tooltip: (windowExpanded ?? true) ? '收起为小窗' : '展开窗口',
-            icon: (windowExpanded ?? true)
-                ? CupertinoIcons.rectangle_compress_vertical
-                : CupertinoIcons.rectangle_expand_vertical,
+            icon: (windowExpanded ?? true) ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
             onPressed: onToggleWindow!,
           );
-    final collapse = !wide
-        ? null
-        : _toolButton(
+    final expand = (wide && collapsed)
+        ? _iconButton(
             key: const Key('sidebarToggle'),
-            tooltip: collapsed ? '展开侧边栏' : '收起侧边栏',
-            icon: collapsed ? CupertinoIcons.sidebar_left : CupertinoIcons.chevron_left_2,
+            tooltip: '展开侧边栏 (Ctrl+\\)',
+            icon: Icons.keyboard_double_arrow_right_rounded,
             onPressed: onToggleCollapsed,
-          );
-    if (window == null && collapse == null) return const SizedBox(height: Space.s);
+          )
+        : null;
+    if (window == null && expand == null) return const SizedBox(height: Space.s);
     if (collapsed) {
-      return Column(
-        children: [
-          ?window,
-          ?collapse,
-        ],
+      return Padding(
+        padding: const EdgeInsets.only(bottom: Space.s),
+        child: Column(children: [?window, ?expand]),
       );
     }
-    return SizedBox(
-      height: Sizes.bar,
-      child: Row(
-        children: [
-          ?window,
-          const Spacer(),
-          ?collapse,
-        ],
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.s, Space.xs, Space.s, Space.s),
+      child: Row(children: [?window, const Spacer()]),
     );
   }
 
-  Widget _toolButton({
+  Widget _iconButton({
     required Key key,
     required String tooltip,
     required IconData icon,
     required VoidCallback onPressed,
+    double size = 30,
   }) {
     return IconButton(
       key: key,
       tooltip: tooltip,
       onPressed: onPressed,
-      icon: Icon(icon, size: 16),
+      icon: Icon(icon, size: 18),
       style: IconButton.styleFrom(
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: const Size(Sizes.bar, Sizes.bar),
+        minimumSize: Size(size, size),
+        fixedSize: Size(size, size),
         padding: EdgeInsets.zero,
         visualDensity: VisualDensity.compact,
       ),
     );
   }
 
-  Widget _row(BuildContext context, ShellDestination dest) {
-    final colors = AppColors.ofContext(context);
-    final selected = dest == this.selected;
-    final icon = switch (dest) {
-      ShellDestination.inbox => CupertinoIcons.tray,
-      ShellDestination.tasks => CupertinoIcons.checkmark_square,
-      ShellDestination.calendar => CupertinoIcons.calendar,
-      ShellDestination.settings => CupertinoIcons.settings,
-      ShellDestination.trash => CupertinoIcons.trash,
-      ShellDestination.transfers => CupertinoIcons.arrow_up_arrow_down,
-    };
+  Widget _railButton(
+    AppColors colors, {
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Material(
-        color: selected ? colors.selected : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.small),
-        child: InkWell(
-          key: Key(dest.keyName),
-          borderRadius: BorderRadius.circular(Radii.small),
-          hoverColor: colors.hover,
-          onTap: () => onSelect(dest),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Sizes.control),
-            child: Row(
-              children: [
-                Container(
-                  width: 2,
-                  height: 16,
-                  margin: const EdgeInsets.only(left: Space.xs),
-                  color: selected ? colors.accent : Colors.transparent,
-                ),
-                const SizedBox(width: Space.s),
-                Icon(icon, size: 16, color: selected ? colors.text : colors.text2),
-                if (!collapsed) ...[
-                  const SizedBox(width: Space.s),
-                  Expanded(
-                    child: Text(
-                      dest.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: (selected ? AppText.bodyStrong : AppText.body)
-                          .style
-                          .copyWith(color: colors.text),
-                    ),
-                  ),
-                  if (dest == ShellDestination.tasks && overdueCount > 0)
-                    _badge(colors, overdueCount, compact: false),
-                ] else if (dest == ShellDestination.tasks && overdueCount > 0)
-                  _badge(colors, overdueCount, compact: true),
-              ],
-            ),
-          ),
+      padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+      child: Tooltip(
+        message: tooltip,
+        child: _NavSurface(
+          key: key,
+          selected: false,
+          onTap: onTap,
+          height: Sizes.navItem,
+          child: Center(child: Icon(icon, size: 20, color: colors.text2)),
         ),
       ),
     );
   }
 
-  Widget _badge(AppColors colors, int count, {required bool compact}) {
-    if (compact) {
-      return Container(
-        key: const Key('tasksOverdueBadge'),
-        width: 8,
-        height: 8,
-        margin: const EdgeInsets.only(left: 2),
-        decoration: BoxDecoration(color: colors.danger, shape: BoxShape.circle),
-      );
+  Widget _row(BuildContext context, AppColors colors, ShellDestination dest) {
+    final on = dest == selected;
+    final count = switch (dest) {
+      ShellDestination.inbox => inboxUnread,
+      ShellDestination.tasks => overdueCount,
+      _ => 0,
+    };
+    final danger = dest == ShellDestination.tasks;
+    final icon = Icon(iconFor(dest, filled: on), size: 20, color: on ? colors.accent : colors.text2);
+    Widget? badge;
+    if (count > 0) {
+      badge = collapsed
+          ? Container(
+              key: danger ? const Key('tasksOverdueBadge') : null,
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: danger ? colors.danger : colors.accentFill, shape: BoxShape.circle),
+            )
+          : Container(
+              key: danger ? const Key('tasksOverdueBadge') : const Key('inboxUnreadBadge'),
+              constraints: const BoxConstraints(minWidth: 20),
+              height: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: danger ? colors.danger : colors.accentFill,
+                borderRadius: BorderRadius.circular(Radii.pill),
+              ),
+              child: Text(
+                count > 99 ? '99+' : '$count',
+                style: AppText.label.style.copyWith(
+                  color: danger && colors.isDark ? const Color(0xFF2A0A0A) : Colors.white,
+                  fontSize: 11,
+                  height: 1.2,
+                ),
+              ),
+            );
     }
-    final label = count > 99 ? '99+' : '$count';
-    return Container(
-      key: const Key('tasksOverdueBadge'),
-      margin: const EdgeInsets.only(right: Space.s),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: colors.danger,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(label, style: AppText.caption.style.copyWith(color: Colors.white, fontSize: 10)),
+    final tile = _NavSurface(
+      key: Key(dest.keyName),
+      selected: on,
+      onTap: () => onSelect(dest),
+      height: Sizes.navItem,
+      indicator: true,
+      child: collapsed
+          ? Stack(
+              alignment: Alignment.center,
+              children: [
+                icon,
+                if (badge != null) Positioned(top: 6, right: 8, child: badge),
+              ],
+            )
+          : Row(
+              children: [
+                const SizedBox(width: Space.m - 2),
+                icon,
+                const SizedBox(width: Space.m - 2),
+                Expanded(
+                  child: Text(
+                    dest.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(color: colors.text),
+                  ),
+                ),
+                if (badge != null) ...[badge, const SizedBox(width: Space.s)],
+              ],
+            ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: collapsed ? Tooltip(message: dest.label, child: tile) : tile,
     );
   }
 
-  Widget _pageRow(BuildContext context, PageTreeEntry entry) {
-    final colors = AppColors.ofContext(context);
-    final selected = entry.item.id == activePageId;
+  Widget _pageRow(BuildContext context, AppColors colors, PageTreeEntry entry) {
+    final on = entry.item.id == activePageId;
+    final expanded = expandedPageIds.contains(entry.item.id);
+    final emoji = entry.item.payload['icon'] as String?;
+    const indent = 14.0;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Material(
-        color: selected ? colors.selected : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.small),
-        child: InkWell(
-          key: Key('pageTree-${entry.item.id}'),
-          borderRadius: BorderRadius.circular(Radii.small),
-          hoverColor: colors.hover,
-          onTap: onOpenPage == null ? null : () => onOpenPage!(entry.item),
-          child: SizedBox(
-            height: Sizes.compact,
-            child: Row(
-              children: [
-                SizedBox(width: Space.s + entry.depth * Space.m),
-                if (entry.hasChildren)
-                  GestureDetector(
-                    onTap: onTogglePageExpand == null ? null : () => onTogglePageExpand!(entry.item.id),
-                    child: Icon(
-                      expandedPageIds.contains(entry.item.id)
-                          ? CupertinoIcons.chevron_down
-                          : CupertinoIcons.chevron_right,
-                      size: 12,
-                      color: colors.text3,
-                    ),
-                  )
-                else
-                  const SizedBox(width: 12),
-                const SizedBox(width: Space.xs),
-                Text(entry.item.payload['icon'] as String? ?? '📄', style: const TextStyle(fontSize: 12)),
-                const SizedBox(width: Space.xs),
-                Expanded(
-                  child: Text(
-                    entry.item.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.style.copyWith(color: colors.text),
-                  ),
+      padding: const EdgeInsets.symmetric(vertical: 0.5),
+      child: _NavSurface(
+        key: Key('pageTree-${entry.item.id}'),
+        selected: on,
+        onTap: onOpenPage == null ? () {} : () => onOpenPage!(entry.item),
+        height: 30,
+        child: Row(
+          children: [
+            const SizedBox(width: Space.xs),
+            // Indent guides: one hairline per ancestor level.
+            for (var d = 0; d < entry.depth; d++)
+              SizedBox(
+                width: indent,
+                height: 30,
+                child: Center(child: Container(width: 1, color: colors.separator)),
+              ),
+            SizedBox(
+              width: 18,
+              child: entry.hasChildren
+                  ? InkWell(
+                      borderRadius: BorderRadius.circular(Radii.extraSmall),
+                      onTap: onTogglePageExpand == null ? null : () => onTogglePageExpand!(entry.item.id),
+                      child: AnimatedRotation(
+                        turns: expanded ? 0.25 : 0,
+                        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.micro,
+                        child: Icon(Icons.chevron_right_rounded, size: 16, color: colors.text3),
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 2),
+            if (emoji != null && emoji.isNotEmpty)
+              SizedBox(width: 18, child: Text(emoji, style: const TextStyle(fontSize: 13, height: 1)))
+            else
+              Icon(Icons.description_outlined, size: 16, color: on ? colors.accent : colors.text3),
+            const SizedBox(width: Space.s - 2),
+            Expanded(
+              child: Text(
+                entry.item.displayTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(
+                  color: on ? colors.text : colors.text2,
+                  fontSize: 13.5,
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Rounded nav surface with hover / pressed / selected state layers and an
+/// optional Fluent selection indicator (a short accent pill on the left).
+class _NavSurface extends StatefulWidget {
+  const _NavSurface({
+    super.key,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+    required this.height,
+    this.indicator = false,
+  });
+
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+  final double height;
+  final bool indicator;
+
+  @override
+  State<_NavSurface> createState() => _NavSurfaceState();
+}
+
+class _NavSurfaceState extends State<_NavSurface> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final bg = widget.selected
+        ? (colors.isDark ? colors.selected : colors.elevated)
+        : (_hover ? colors.hover : Colors.transparent);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: AnimatedContainer(
+        duration: reduce ? Duration.zero : Motion.microShort,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(Radii.small),
+          boxShadow: widget.selected && !colors.isDark
+              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 2, offset: const Offset(0, 1))]
+              : null,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(Radii.small),
+            hoverColor: Colors.transparent,
+            child: Stack(
+              children: [
+                Positioned.fill(child: widget.child),
+                if (widget.indicator)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: reduce ? Duration.zero : Motion.micro,
+                        curve: MotionCurves.emphasizedDecelerate,
+                        width: 3,
+                        height: widget.selected ? 16 : 0,
+                        decoration: BoxDecoration(
+                          color: colors.accent,
+                          borderRadius: BorderRadius.circular(Radii.pill),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
