@@ -974,16 +974,12 @@ impl Storage {
             let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) else {
                 continue;
             };
-            let Some(blob_id) = value.get("blob_id").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            if blob_id.is_empty() {
-                continue;
-            }
-            let key = (user_id, blob_id.to_string());
-            refs.any.insert(key.clone());
-            if lifecycle != "purged" {
-                refs.live.insert(key);
+            for blob_id in crate::blobs::blob_ids_in(&value) {
+                let key = (user_id.clone(), blob_id);
+                refs.any.insert(key.clone());
+                if lifecycle != "purged" {
+                    refs.live.insert(key);
+                }
             }
         }
         Ok(refs)

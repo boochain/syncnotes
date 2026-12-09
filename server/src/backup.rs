@@ -231,14 +231,13 @@ pub fn pack_user(db: &Storage, data_dir: &Path, user: &User, source: &str) -> Re
     let mut pack = BackupPack::for_user(user, items.clone(), source);
     let mut seen = std::collections::HashSet::new();
     for item in &items {
-        let Some(blob_id) = blobs::blob_id_of(&item.payload) else {
-            continue;
-        };
-        if !seen.insert(blob_id.clone()) {
-            continue;
-        }
-        if let Some(bytes) = blobs::read_completed(data_dir, &user.id, &blob_id) {
-            pack.files.push((blob_id, bytes));
+        for blob_id in blobs::blob_ids_in(&item.payload) {
+            if !seen.insert(blob_id.clone()) {
+                continue;
+            }
+            if let Some(bytes) = blobs::read_completed(data_dir, &user.id, &blob_id) {
+                pack.files.push((blob_id, bytes));
+            }
         }
     }
     if pack.files.is_empty() {

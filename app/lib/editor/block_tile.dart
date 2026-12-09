@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -30,6 +31,9 @@ class BlockTile extends StatefulWidget {
     this.onCollapsed,
     this.onOpenChild,
     this.onUrl,
+    this.imageData,
+    this.onPickImage,
+    this.onRemoveImage,
     this.onMenu,
     this.readOnly = false,
     required this.reorderIndex,
@@ -54,6 +58,11 @@ class BlockTile extends StatefulWidget {
   final ValueChanged<bool>? onCollapsed;
   final VoidCallback? onOpenChild;
   final ValueChanged<String>? onUrl;
+
+  /// Bytes of the image block's attachment (null while loading).
+  final Uint8List? imageData;
+  final VoidCallback? onPickImage;
+  final VoidCallback? onRemoveImage;
   final VoidCallback? onMenu;
   final bool readOnly;
   final int reorderIndex;
@@ -395,6 +404,65 @@ class _BlockTileState extends State<BlockTile> {
   }
 
   Widget _image(AppColors colors) {
+    final blobId = block.imageBlobId;
+    final data = widget.imageData;
+    final canPick = widget.onPickImage != null && !widget.readOnly;
+    final caption = AppText.caption.style.copyWith(color: colors.text2);
+    if (blobId != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.small),
+            child: data == null || data.isEmpty
+                ? Container(
+                    key: Key('imageBlobPending-${block.id}'),
+                    height: 96,
+                    alignment: Alignment.center,
+                    color: colors.fill,
+                    child: Text(
+                      data == null ? '正在载入图片…' : '图片暂时无法载入',
+                      style: AppText.caption.style.copyWith(color: colors.text3),
+                    ),
+                  )
+                : Image.memory(
+                    data,
+                    key: Key('imageBlob-${block.id}'),
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stack) => Container(
+                      height: 80,
+                      alignment: Alignment.center,
+                      color: colors.fill,
+                      child: Text('这不是可显示的图片格式', style: AppText.caption.style.copyWith(color: colors.text3)),
+                    ),
+                  ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  (block.extra['filename'] ?? '已存为附件').toString(),
+                  style: caption,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (canPick)
+                TextButton(
+                  key: Key('imageReplace-${block.id}'),
+                  onPressed: widget.onPickImage,
+                  child: const Text('更换图片'),
+                ),
+              if (widget.onRemoveImage != null && !widget.readOnly)
+                TextButton(
+                  key: Key('imageRemove-${block.id}'),
+                  onPressed: widget.onRemoveImage,
+                  child: const Text('移除图片'),
+                ),
+            ],
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -412,17 +480,31 @@ class _BlockTileState extends State<BlockTile> {
               ),
             ),
           ),
-        TextField(
-          key: Key('imageUrl-${block.id}'),
-          controller: _url,
-          style: AppText.caption.style.copyWith(color: colors.text2),
-          decoration: InputDecoration(
-            hintText: '图片链接（https://…），此版本不上传文件字节',
-            hintStyle: AppText.caption.style.copyWith(color: colors.text3),
-            border: InputBorder.none,
-            isDense: true,
-          ),
-          onChanged: widget.onUrl,
+        Row(
+          children: [
+            if (canPick)
+              OutlinedButton.icon(
+                key: Key('imagePick-${block.id}'),
+                onPressed: widget.onPickImage,
+                icon: const Icon(Icons.image_outlined, size: 18),
+                label: const Text('选择图片'),
+              ),
+            if (canPick) const SizedBox(width: Space.s),
+            Expanded(
+              child: TextField(
+                key: Key('imageUrl-${block.id}'),
+                controller: _url,
+                style: caption,
+                decoration: InputDecoration(
+                  hintText: canPick ? '或粘贴图片链接（https://…）' : '图片链接（https://…）',
+                  hintStyle: AppText.caption.style.copyWith(color: colors.text3),
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+                onChanged: widget.onUrl,
+              ),
+            ),
+          ],
         ),
       ],
     );

@@ -689,6 +689,36 @@ pub fn read_completed(data_dir: &Path, user_id: &str, blob_id: &str) -> Option<V
     fs::read(data_file(&blob_root(data_dir, user_id, blob_id))).ok()
 }
 
+/// Every attachment id an item names: its own top-level `blob_id`, plus
+/// `blob_id` on embedded blocks (`blocks: [...]`, an older page layout) or on
+/// other nested objects. Image blocks are normally separate `block` items
+/// with a top-level `blob_id`, which the first case already covers.
+pub fn blob_ids_in(payload: &Value) -> Vec<String> {
+    fn walk(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if let Some(id) = map.get("blob_id").and_then(|v| v.as_str()) {
+                    if valid_id(id) && !out.iter().any(|seen| seen == id) {
+                        out.push(id.to_string());
+                    }
+                }
+                for v in map.values() {
+                    walk(v, out);
+                }
+            }
+            Value::Array(list) => {
+                for v in list {
+                    walk(v, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(payload, &mut out);
+    out
+}
+
 pub fn blob_id_of(payload: &Value) -> Option<String> {
     let id = payload.get("blob_id").and_then(|v| v.as_str())?;
     if valid_id(id) {
@@ -746,5 +776,20 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=8-"), 10).unwrap(), (8, 9));
         assert_eq!(parse_range(Some("bytes=0-99"), 10).unwrap(), (0, 9));
         assert!(parse_range(Some("bytes=10-11"), 10).is_err());
+    }
+
+    #[test]
+    fn nested_block_blob_ids_are_found() {
+        let payload = serde_json::json!({
+            "title": "page",
+            "blocks": [
+                {"block_type": "paragraph", "text": "x"},
+                {"block_type": "image", "blob_id": "img-1"},
+                {"block_type": "image", "blob_id": "img-1"},
+                {"block_type": "image", "blob_id": "../bad"}
+            ]
+        });
+        assert_eq!(blob_ids_in(&payload), vec!["img-1".to_string()]);
+        assert_eq!(blob_ids_in(&serde_json::json!({"blob_id": "top"})), vec!["top".to_string()]);
     }
 }

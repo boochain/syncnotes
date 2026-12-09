@@ -575,6 +575,84 @@ class SyncController extends ChangeNotifier {
     }
   }
 
+  /// Store [bytes] as an attachment for an existing item of any type (an image
+  /// block, for one) and queue the upload. The blob id is written to the item's
+  /// top-level `blob_id`, which the server's blob GC and backups already track.
+  Future<bool> attachBlobToItem({
+    required String itemId,
+    required List<int> bytes,
+    required String name,
+    String? mime,
+  }) async {
+    if (bytes.length > maxFileBytes) throw StateError('文件超过 4 GB 上限');
+    final store = await _fileStore();
+    final blobId = _uuid.v4();
+    final staged = await store.stage(id: blobId, bytes: bytes);
+    if (staged == null) return false;
+    final item = items[itemId];
+    if (item == null) {
+      await store.delete(blobId);
+      return false;
+    }
+    await enqueueUpdate(itemId, payload: {
+      'blob_id': blobId,
+      'size': staged,
+      'mime': ?mime,
+      'filename': name,
+    });
+    transfers.add(TransferJob(
+      id: _uuid.v4(),
+      direction: TransferDirection.upload,
+      name: name,
+      blobId: blobId,
+      itemId: itemId,
+      mime: mime,
+      total: staged,
+    ));
+    await _saveUploads();
+    _paintTransfers(force: true);
+    _kickTransfers();
+    return true;
+  }
+
+  /// Bytes of a completed local copy, fetching it from the server first when
+  /// this device does not have it yet. Null when it cannot be had.
+  Future<Uint8List?> blobBytes(String blobId) async {
+    if (blobId.isEmpty) return null;
+    final store = await _fileStore();
+    Future<Uint8List?> local() async {
+      final length = await store.lengthOf(blobId);
+      if (length <= 0 || !store.hasComplete(blobId, length)) return null;
+      return Uint8List.fromList(await store.readRange(blobId, 0, length));
+    }
+
+    final have = await local();
+    if (have != null) return have;
+    if (transport == null || session == null) return null;
+    final running = transfers.jobs.where((j) => j.blobId == blobId).firstOrNull;
+    if (running != null) {
+      for (var i = 0;
+          i < 600 && transfers.jobs.contains(running) && running.phase != TransferPhase.done && running.phase != TransferPhase.error;
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      return local();
+    }
+    final job = TransferJob(
+      id: _uuid.v4(),
+      direction: TransferDirection.download,
+      name: blobId,
+      blobId: blobId,
+      total: 0,
+    );
+    try {
+      await _download(job, store);
+    } catch (_) {
+      return null;
+    }
+    return local();
+  }
+
   Future<BlobStore> _fileStore() async => _files ??= await openDefaultBlobStore();
 
   @visibleForTesting
@@ -600,7 +678,9 @@ class SyncController extends ChangeNotifier {
   }
 
   void _considerDownload(Item item) {
-    if (item.type != 'file' || item.lifecycle == Lifecycle.purged) return;
+    if (item.lifecycle == Lifecycle.purged) return;
+    // Image blocks carry their bytes as attachments too.
+    if (item.type != 'file' && !(item.type == 'block' && item.payload['block_type'] == 'image')) return;
     final blob = item.payload['blob_id'];
     if (blob is! String || blob.isEmpty) return;
     final size = item.fileSize ?? 0;

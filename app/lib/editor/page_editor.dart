@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -129,7 +130,9 @@ class PageEditorState extends State<PageEditor> {
   }
 
   void _onSession() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _loadImageBlocks();
+    setState(() {});
   }
 
   void _onTitle() {
@@ -199,6 +202,66 @@ class PageEditorState extends State<PageEditor> {
       if (_slashId != nextId) _slashIndex = 0;
       _slashId = nextId;
     });
+  }
+
+  final _imageCache = <String, Uint8List>{};
+  final _imageLoading = <String>{};
+
+  void _loadImageBlocks() {
+    for (final block in _session.doc.blocks) {
+      final blobId = block.imageBlobId;
+      if (block.type != BlockType.image || blobId == null) continue;
+      final key = '${block.id}:$blobId';
+      if (_imageCache.containsKey(block.id) || _imageLoading.contains(key)) continue;
+      _imageLoading.add(key);
+      unawaited(_session.imageBytes(block.id).then((bytes) {
+        _imageLoading.remove(key);
+        if (!mounted) return;
+        if (bytes != null) {
+          _imageCache[block.id] = bytes;
+        } else {
+          _imageCache[block.id] = Uint8List(0);
+        }
+        setState(() {});
+      }));
+    }
+  }
+
+  Future<void> _pickImage(String blockId) async {
+    try {
+      final file = ImagePickHook.debugPick != null
+          ? await ImagePickHook.debugPick!()
+          : await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: '图片',
+            extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
+            mimeTypes: ['image/*'],
+          ),
+        ],
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.length > maxImageBlockBytes) {
+        _say('图片超过 25 MB，请先压缩，或作为文件放进收件箱');
+        return;
+      }
+      final mime = file.mimeType ?? imageMimeFor(file.name);
+      final ok = await _session.attachImageBytes(blockId, bytes, name: file.name, mime: mime);
+      if (!ok) {
+        _say('图片没能存下来');
+        return;
+      }
+      _imageCache[blockId] = Uint8List.fromList(bytes);
+      if (mounted) setState(() {});
+    } catch (e) {
+      _say('选择图片失败：$e');
+    }
+  }
+
+  void _say(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _applySlash(SlashCommand cmd) async {
@@ -544,6 +607,14 @@ class PageEditorState extends State<PageEditor> {
                           block.url = u;
                           _session.markBlockDirty(block.id);
                         },
+                        imageData: block.imageBlobId == null ? null : _imageCache[block.id],
+                        onPickImage: () => unawaited(_pickImage(block.id)),
+                        onRemoveImage: () {
+                          _session.clearImageBlob(block.id);
+                          _imageCache.remove(block.id);
+                          _session.markBlockDirty(block.id);
+                          setState(() {});
+                        },
                         onMenu: () => unawaited(_blockMenu(block.id)),
                       );
                     },
@@ -797,4 +868,9 @@ class PageEditorState extends State<PageEditor> {
     _session.markPageDirty();
     setState(() {});
   }
+}
+
+/// Test hook for the image picker.
+class ImagePickHook {
+  static Future<XFile?> Function()? debugPick;
 }

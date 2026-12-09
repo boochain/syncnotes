@@ -101,6 +101,32 @@ class EditorBlock {
 
   String get storedType => blockTypeWire(type, unknown: wireType);
 
+  /// Attachment holding this image block's bytes. Stored at the top level of
+  /// the block item payload so server blob GC and backups see it.
+  String? get imageBlobId {
+    final v = extra['blob_id'];
+    return v is String && v.isNotEmpty ? v : null;
+  }
+
+  int get imageBlobSize {
+    final v = extra['size'];
+    return v is num ? v.toInt() : 0;
+  }
+
+  void setImageBlob(String? blobId, {int size = 0, String? mime, String? name}) {
+    if (blobId == null) {
+      extra.remove('blob_id');
+      extra.remove('size');
+      extra.remove('mime');
+      extra.remove('filename');
+      return;
+    }
+    extra['blob_id'] = blobId;
+    extra['size'] = size;
+    if (mime != null) extra['mime'] = mime;
+    if (name != null) extra['filename'] = name;
+  }
+
   EditorBlock copy() => EditorBlock(
         id: id,
         type: type,
@@ -213,3 +239,19 @@ class EditorBlock {
   if (text == '---' || text == '***') return (BlockType.divider, '');
   return null;
 }
+
+/// Images larger than this are refused for inline blocks; the whole image is
+/// decoded into memory to show it.
+const int maxImageBlockBytes = 25 * 1024 * 1024;
+
+String? imageMimeFor(String name) {
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  return null;
+}
+
+bool isImageName(String name) => imageMimeFor(name) != null;
