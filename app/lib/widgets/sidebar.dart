@@ -365,7 +365,9 @@ class AppSidebar extends StatelessWidget {
   }
 
   Widget _row(BuildContext context, AppColors colors, ShellDestination dest) {
-    final on = dest == selected;
+    // One selection at a time: an open page owns the highlight.
+    final pageOpen = activePageId != null && pages.any((e) => e.item.id == activePageId);
+    final on = dest == selected && !pageOpen;
     final count = switch (dest) {
       ShellDestination.inbox => inboxUnread,
       ShellDestination.tasks => overdueCount,

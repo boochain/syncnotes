@@ -505,7 +505,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
-    ShellDestination.inbox => InboxPage(key: _inbox, onOpenTask: _openTaskFromInbox, onOpenCalendar: _openCalendar),
+    ShellDestination.inbox => InboxPage(
+      key: _inbox,
+      onOpenTask: _openTaskFromInbox,
+      onOpenCalendar: _openCalendar,
+      onOpenItemChanged: (_) {
+        if (mounted) setState(() {});
+      },
+    ),
     ShellDestination.tasks => TasksPage(key: _tasks, onOpenSourcePage: _openSourcePage),
     ShellDestination.calendar => CalendarPage(key: _calendar),
     ShellDestination.settings => SettingsPage(key: _settings),

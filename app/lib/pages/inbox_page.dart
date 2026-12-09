@@ -32,7 +32,10 @@ import 'inbox_note_page.dart';
 /// Inbox host for messages, notes/pages and files/folders.
 /// Filters and search are in-page; they are not separate root destinations.
 class InboxPage extends StatefulWidget {
-  const InboxPage({super.key, this.onOpenTask, this.onOpenCalendar});
+  const InboxPage({super.key, this.onOpenTask, this.onOpenCalendar, this.onOpenItemChanged});
+
+  /// Tells the shell which page is open so the sidebar shows one selection.
+  final ValueChanged<String?>? onOpenItemChanged;
 
   final void Function(Item task)? onOpenTask;
   final void Function(Item item)? onOpenCalendar;
@@ -60,6 +63,19 @@ class InboxPageState extends State<InboxPage> {
   final List<String> _pageStack = [];
 
   String? get openItemId => _openItem?.id;
+  String? _reportedOpen;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    final id = _openItem?.id;
+    if (id == _reportedOpen) return;
+    _reportedOpen = id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onOpenItemChanged?.call(id);
+    });
+  }
+
   bool _sending = false;
   final _noteKey = GlobalKey<InboxNotePageState>();
 

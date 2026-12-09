@@ -127,6 +127,11 @@ void main() {
     expect(find.byKey(const Key('noteBody')), findsOneWidget);
     expect(find.textContaining('先订车票'), findsOneWidget);
     expect(find.textContaining('完整块编辑器将在后续里程碑提供'), findsNothing);
+    // One selection in the sidebar: the open page, not 收件箱 as well.
+    await tester.pump();
+    bool sel(String key) => (tester.widget(find.byKey(Key(key)).first) as dynamic).selected as bool;
+    expect(sel('pageTree-n1'), isTrue);
+    expect(sel('sidebarInbox'), isFalse);
 
     await tester.enterText(find.byKey(const Key('noteBody')), '/h1');
     await tester.pump();

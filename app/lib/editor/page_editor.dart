@@ -26,6 +26,7 @@ import 'page_session.dart';
 import 'page_tree.dart';
 import 'slash.dart';
 import 'slash_menu.dart';
+import '../widgets/wallpaper.dart';
 
 const _coverPalette = ['FFE8E8', 'FFF4E0', 'FFFBE6', 'E8F8EE', 'E8F3FF', 'F3E8FF', 'F2F2F7', '1D1D1F'];
 
@@ -603,91 +604,98 @@ class PageEditorState extends State<PageEditor> {
       },
       child: Focus(
         autofocus: true,
-        child: Column(
-          key: const Key('pageNoteEditor'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _topBar(colors, crumbs),
-            if (doc.coverColor != null) _cover(colors, doc.coverColor!),
-            _findBar(colors),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: EditorType.maxWidth),
-                  child: ReorderableListView.builder(
-                    buildDefaultDragHandles: false,
-                    padding: const EdgeInsets.only(bottom: Space.xxxl),
-                    header: _header(colors),
-                    itemCount: vis.length,
-                    onReorderItem: (from, to) {
-                      _session.doc.reorderVisible(from, to);
-                      _structure();
-                    },
-                    itemBuilder: (context, i) {
-                      final block = vis[i];
-                      final child = block.childPageId == null ? null : widget.sync.items[block.childPageId!];
-                      final showSlash = _slashId == block.id;
-                      final hits = showSlash ? _slashHits : const <SlashCommand>[];
-                      return BlockTile(
-                        key: ValueKey(block.id),
-                        block: block,
-                        doc: doc,
-                        depth: _depthOf(block),
-                        reorderIndex: i,
-                        caret: _focusId == block.id ? _focusOffset : null,
-                        focusNode: _node(block.id),
-                        showNoteBodyKey: firstText?.id == block.id,
-                        childTitle: child?.displayTitle ?? (block.text.isEmpty ? null : block.text),
-                        below: showSlash
-                            ? Padding(
-                                padding: const EdgeInsets.only(top: Space.xs, bottom: Space.s),
-                                child: SlashMenu(
-                                  commands: hits,
-                                  selected: hits.isEmpty ? 0 : _slashIndex.clamp(0, hits.length - 1),
-                                  onSelect: (cmd) => unawaited(_applySlash(cmd)),
-                                  onHover: (idx) => setState(() => _slashIndex = idx),
-                                ),
-                              )
-                            : null,
-                        onText: (t, s, d, ins) => _onText(block.id, t, s, d, ins),
-                        onSplit: (c) => _split(block.id, c),
-                        onMerge: () => _merge(block.id),
-                        onIndent: (d) => _indent(block.id, d),
-                        onToggleMark: (m) => _toggleMark(block.id, m),
-                        onAskLink: () => unawaited(_askLink(block.id)),
-                        onKeyExtra: _extraKeys,
-                        onChecked: (v) {
-                          _session.doc.setChecked(block.id, v);
-                          _structure();
-                          unawaited(applyTodoBlockChecked(widget.sync, block.id, v));
-                        },
-                        onCollapsed: (v) {
-                          _session.doc.setCollapsed(block.id, v);
-                          _session.markBlockDirty(block.id);
-                          setState(() {});
-                        },
-                        onOpenChild: child == null ? null : () => widget.onOpenPage?.call(child),
-                        onUrl: (u) {
-                          block.url = u;
-                          _session.markBlockDirty(block.id);
-                        },
-                        imageData: block.imageBlobId == null ? null : _imageCache[block.id],
-                        onPickImage: () => unawaited(_pickImage(block.id)),
-                        onRemoveImage: () {
-                          _session.clearImageBlob(block.id);
-                          _imageCache.remove(block.id);
-                          _session.markBlockDirty(block.id);
-                          setState(() {});
-                        },
-                        onMenu: () => unawaited(_blockMenu(block.id)),
-                      );
-                    },
+        // A document is a full-screen reading surface: opaque paper over a
+        // wallpaper (design-system §11: full-screen pages are opaque), so body
+        // text never sits on the image.
+        child: Container(
+          key: const Key('editorPaper'),
+          color: WallpaperScope.of(context) ? colors.elevated : null,
+          child: Column(
+            key: const Key('pageNoteEditor'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _topBar(colors, crumbs),
+              if (doc.coverColor != null) _cover(colors, doc.coverColor!),
+              _findBar(colors),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: EditorType.maxWidth),
+                    child: ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
+                      padding: const EdgeInsets.only(bottom: Space.xxxl),
+                      header: _header(colors),
+                      itemCount: vis.length,
+                      onReorderItem: (from, to) {
+                        _session.doc.reorderVisible(from, to);
+                        _structure();
+                      },
+                      itemBuilder: (context, i) {
+                        final block = vis[i];
+                        final child = block.childPageId == null ? null : widget.sync.items[block.childPageId!];
+                        final showSlash = _slashId == block.id;
+                        final hits = showSlash ? _slashHits : const <SlashCommand>[];
+                        return BlockTile(
+                          key: ValueKey(block.id),
+                          block: block,
+                          doc: doc,
+                          depth: _depthOf(block),
+                          reorderIndex: i,
+                          caret: _focusId == block.id ? _focusOffset : null,
+                          focusNode: _node(block.id),
+                          showNoteBodyKey: firstText?.id == block.id,
+                          childTitle: child?.displayTitle ?? (block.text.isEmpty ? null : block.text),
+                          below: showSlash
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: Space.xs, bottom: Space.s),
+                                  child: SlashMenu(
+                                    commands: hits,
+                                    selected: hits.isEmpty ? 0 : _slashIndex.clamp(0, hits.length - 1),
+                                    onSelect: (cmd) => unawaited(_applySlash(cmd)),
+                                    onHover: (idx) => setState(() => _slashIndex = idx),
+                                  ),
+                                )
+                              : null,
+                          onText: (t, s, d, ins) => _onText(block.id, t, s, d, ins),
+                          onSplit: (c) => _split(block.id, c),
+                          onMerge: () => _merge(block.id),
+                          onIndent: (d) => _indent(block.id, d),
+                          onToggleMark: (m) => _toggleMark(block.id, m),
+                          onAskLink: () => unawaited(_askLink(block.id)),
+                          onKeyExtra: _extraKeys,
+                          onChecked: (v) {
+                            _session.doc.setChecked(block.id, v);
+                            _structure();
+                            unawaited(applyTodoBlockChecked(widget.sync, block.id, v));
+                          },
+                          onCollapsed: (v) {
+                            _session.doc.setCollapsed(block.id, v);
+                            _session.markBlockDirty(block.id);
+                            setState(() {});
+                          },
+                          onOpenChild: child == null ? null : () => widget.onOpenPage?.call(child),
+                          onUrl: (u) {
+                            block.url = u;
+                            _session.markBlockDirty(block.id);
+                          },
+                          imageData: block.imageBlobId == null ? null : _imageCache[block.id],
+                          onPickImage: () => unawaited(_pickImage(block.id)),
+                          onRemoveImage: () {
+                            _session.clearImageBlob(block.id);
+                            _imageCache.remove(block.id);
+                            _session.markBlockDirty(block.id);
+                            setState(() {});
+                          },
+                          onMenu: () => unawaited(_blockMenu(block.id)),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
-            ),
-            _statsBar(colors),
-          ],
+              _statsBar(colors),
+            ],
+          ),
         ),
       ),
     );
@@ -795,7 +803,14 @@ class PageEditorState extends State<PageEditor> {
                   key: const Key('editorFindField'),
                   controller: _find,
                   focusNode: _findFocus,
-                  decoration: const InputDecoration(hintText: '在本页查找', border: InputBorder.none, isDense: true),
+                  decoration: const InputDecoration(
+                    hintText: '在本页查找',
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    isDense: true,
+                  ),
                   onChanged: (_) => setState(() => _findIndex = 0),
                   onSubmitted: (_) => _stepFind(1),
                 ),
@@ -839,7 +854,14 @@ class PageEditorState extends State<PageEditor> {
                   child: TextField(
                     key: const Key('editorReplaceField'),
                     controller: _replace,
-                    decoration: const InputDecoration(hintText: '替换为', border: InputBorder.none, isDense: true),
+                    decoration: const InputDecoration(
+                      hintText: '替换为',
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
+                      isDense: true,
+                    ),
                   ),
                 ),
                 TextButton(
@@ -1068,6 +1090,9 @@ class PageEditorState extends State<PageEditor> {
               hintText: '无标题',
               hintStyle: EditorType.pageTitle.style.copyWith(color: colors.text3),
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
               isDense: true,
             ),
           ),

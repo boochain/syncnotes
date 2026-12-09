@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -125,16 +124,10 @@ class _BlockTileState extends State<BlockTile> {
     };
     var style = type.style.copyWith(color: colors.text);
     if (block.type == BlockType.code) {
-      style = style.copyWith(
-        fontFamily: FontTokens.mono,
-        fontFamilyFallback: FontTokens.monoFallback,
-      );
+      style = style.copyWith(fontFamily: FontTokens.mono, fontFamilyFallback: FontTokens.monoFallback);
     }
     if (block.type == BlockType.todo && block.checked) {
-      style = style.copyWith(
-        color: colors.text3,
-        decoration: TextDecoration.lineThrough,
-      );
+      style = style.copyWith(color: colors.text3, decoration: TextDecoration.lineThrough);
     }
     return style;
   }
@@ -217,10 +210,7 @@ class _BlockTileState extends State<BlockTile> {
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _body(colors),
-                if (widget.below != null) widget.below!,
-              ],
+              children: [_body(colors), if (widget.below != null) widget.below!],
             ),
           ),
         ],
@@ -229,18 +219,18 @@ class _BlockTileState extends State<BlockTile> {
   }
 
   double _topGap() => switch (block.type) {
-        BlockType.heading1 => Space.l,
-        BlockType.heading2 => Space.m,
-        BlockType.heading3 => Space.s,
-        BlockType.divider => Space.s,
-        _ => 2,
-      };
+    BlockType.heading1 => Space.l,
+    BlockType.heading2 => Space.m,
+    BlockType.heading3 => Space.s,
+    BlockType.divider => Space.s,
+    _ => 2,
+  };
 
   double _bottomGap() => switch (block.type) {
-        BlockType.heading1 => Space.s,
-        BlockType.divider => Space.s,
-        _ => 2,
-      };
+    BlockType.heading1 => Space.s,
+    BlockType.divider => Space.s,
+    _ => 2,
+  };
 
   Widget _gutter(AppColors colors) {
     final type = block.type;
@@ -338,32 +328,32 @@ class _BlockTileState extends State<BlockTile> {
   Widget _field(AppColors colors, {required String hint}) {
     final style = _base(colors);
     return TextField(
-        key: widget.showNoteBodyKey ? const Key('noteBody') : Key('blockText-${block.id}'),
-        controller: _ctl,
-        focusNode: widget.focusNode,
-        readOnly: widget.readOnly,
-        style: style,
-        maxLines: null,
-        keyboardType: TextInputType.multiline,
-        textInputAction: block.type == BlockType.code ? TextInputAction.newline : TextInputAction.none,
-        cursorColor: colors.accent,
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: style.copyWith(color: colors.text3, fontWeight: FontWeight.w400),
-          border: InputBorder.none,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 4),
-        ),
-        onChanged: _onChanged,
+      key: widget.showNoteBodyKey ? const Key('noteBody') : Key('blockText-${block.id}'),
+      controller: _ctl,
+      focusNode: widget.focusNode,
+      readOnly: widget.readOnly,
+      style: style,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      textInputAction: block.type == BlockType.code ? TextInputAction.newline : TextInputAction.none,
+      cursorColor: colors.accent,
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: style.copyWith(color: colors.text3, fontWeight: FontWeight.w400),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 4),
+      ),
+      onChanged: _onChanged,
     );
   }
 
   Widget _code(AppColors colors) {
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.fill,
-        borderRadius: BorderRadius.circular(Radii.small),
-      ),
+      decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(Radii.small)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.m),
         child: Column(
@@ -371,10 +361,7 @@ class _BlockTileState extends State<BlockTile> {
           children: [
             Align(
               alignment: Alignment.centerRight,
-              child: Text(
-                block.language,
-                style: AppText.caption.style.copyWith(color: colors.text3),
-              ),
+              child: Text(block.language, style: AppText.caption.style.copyWith(color: colors.text3)),
             ),
             _field(colors, hint: '代码'),
           ],
@@ -499,6 +486,9 @@ class _BlockTileState extends State<BlockTile> {
                   hintText: canPick ? '或粘贴图片链接（https://…）' : '图片链接（https://…）',
                   hintStyle: AppText.caption.style.copyWith(color: colors.text3),
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
                   isDense: true,
                 ),
                 onChanged: widget.onUrl,
