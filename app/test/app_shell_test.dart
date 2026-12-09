@@ -29,7 +29,12 @@ void main() {
     await tester.tap(find.byKey(const Key('sidebarCalendar')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pageCalendar')), findsOneWidget);
-    expect(find.byTooltip('不申请日历权限 · 提醒使用应用内本地通知，不写入系统日历'), findsOneWidget);
+    // The permission note lives in the 视图选项 menu, not as loose body text.
+    expect(find.textContaining('不申请日历权限'), findsNothing);
+    await tester.tap(find.byKey(const Key('calendarViewMenu')));
+    await tester.pumpAndSettle();
+    expect(find.text('不申请日历权限 · 提醒使用应用内本地通知，不写入系统日历'), findsOneWidget);
+    expect(find.byKey(const Key('calendarLunarToggle')), findsOneWidget);
   });
 
   testWidgets('inbox keeps messages, notes and files as in-page filters', (tester) async {

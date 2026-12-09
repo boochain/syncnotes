@@ -591,30 +591,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   Widget _toolbar(AppColors colors, SyncController? sync) {
     final wide = _desktop;
-    final title = Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          _title,
-          key: const Key('calendarTitle'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: (wide ? AppText.display : AppText.headline).style.copyWith(color: colors.text),
-        ),
-        if (wide)
-          Text(
-            _todayLine,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.caption.style.copyWith(color: colors.text2),
-          ),
-      ],
-    );
+    final m = Metrics.of(context);
     final nav = Container(
-      height: Sizes.input,
+      height: m.control,
       // Grouped control on the base layer: neutral wash, no outline.
-      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.small)),
+      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(m.controlRadius + 2)),
       clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -634,142 +615,38 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         ],
       ),
     );
-    final lunar = Tooltip(
-      message: _showLunar ? '隐藏农历（L）' : '显示农历（L）',
-      child: InkWell(
-        key: const Key('calendarLunarToggle'),
-        onTap: () => unawaited(_setLunar(!_showLunar)),
-        borderRadius: BorderRadius.circular(Radii.small),
-        child: Container(
-          height: Sizes.input,
-          padding: const EdgeInsets.symmetric(horizontal: Space.m - 2),
-          decoration: BoxDecoration(
-            color: _showLunar ? colors.accentContainer : baseWash(colors),
-            borderRadius: BorderRadius.circular(Radii.small),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                _showLunar ? Icons.check_rounded : Icons.brightness_3_outlined,
-                size: 16,
-                color: _showLunar ? colors.onAccentContainer : colors.text2,
-              ),
-              const SizedBox(width: Space.xs + 2),
-              Text(
-                '农历',
-                style: AppText.bodyStrong.style.copyWith(color: _showLunar ? colors.onAccentContainer : colors.text),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    final info = Tooltip(
-      message: _permissionNote,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-        child: Icon(Icons.info_outline_rounded, size: 18, color: colors.text3),
-      ),
-    );
     final create = sync == null
         ? null
-        : wide
-        ? FilledButton.icon(
+        : InkWell(
             key: const Key('calendarCreate'),
-            onPressed: () => unawaited(_create()),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('新建'),
-          )
-        : Tooltip(
-            message: '新建',
-            child: Material(
-              color: colors.accentFill,
-              borderRadius: BorderRadius.circular(Radii.small),
-              child: InkWell(
-                key: const Key('calendarCreate'),
-                onTap: () => unawaited(_create()),
-                borderRadius: BorderRadius.circular(Radii.small),
-                child: SizedBox(width: 40, height: 40, child: Icon(Icons.add_rounded, color: colors.onAccent)),
-              ),
-            ),
+            borderRadius: BorderRadius.circular(m.controlRadius),
+            onTap: () => unawaited(_create()),
+            child: PrimaryActionChip(label: '新建', compact: !wide),
           );
-    // Centered header (0.8.5 style): title + date line centered on the content
-    // column, the primary action at the right edge, then one centered group
-    // with the view switcher and the date navigation. Secondary toggles are
-    // compact icons on the left edge.
-    if (!wide) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(PageInsets.mobile, Space.xs, PageInsets.mobile, Space.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 48),
-                  child: Center(child: title),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _iconButton(
-                    key: const Key('calendarViewMenu'),
-                    icon: Icons.view_module_outlined,
-                    tooltip: '视图',
-                    onPressed: () => unawaited(_pickView()),
-                  ),
-                ),
-                if (create != null) Align(alignment: Alignment.centerRight, child: create),
-              ],
-            ),
-            const SizedBox(height: Space.s),
-            Center(child: nav),
-          ],
-        ),
-      );
-    }
+    // One centered header (inbox / tasks pattern). Secondary settings (lunar,
+    // the permission note) live in one "视图选项" button instead of loose
+    // toggles in the corner.
+    final options = Builder(
+      builder: (context) => RoundIconButton(
+        buttonKey: const Key('calendarViewMenu'),
+        icon: wide ? Icons.tune_rounded : Icons.view_module_outlined,
+        tooltip: wide ? '视图选项' : '视图',
+        onTap: () => unawaited(_pickView(includeViews: !wide)),
+      ),
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(PageInsets.desktop, Space.xl, PageInsets.desktop, Space.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 160),
-                child: Center(child: title),
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    info,
-                    const SizedBox(width: Space.xs),
-                    lunar,
-                  ],
-                ),
-              ),
-              if (create != null) Align(alignment: Alignment.centerRight, child: create),
-            ],
-          ),
-          const SizedBox(height: Space.m),
-          Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _viewPills(colors),
-                  const SizedBox(width: Space.m),
-                  nav,
-                ],
-              ),
-            ),
-          ),
-        ],
+      padding: EdgeInsets.fromLTRB(
+        m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
+        wide ? Space.xl : Space.xs,
+        m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
+        Space.m,
+      ),
+      child: CenteredHeader(
+        title: _title,
+        titleKey: const Key('calendarTitle'),
+        status: Text(_todayLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+        action: create,
+        controls: [if (wide) _viewPills(colors), nav, options],
       ),
     );
   }
@@ -780,36 +657,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
-          width: 34,
-          height: Sizes.input,
-          child: Icon(icon, size: 20, color: colors.text2),
+          width: Metrics.of(context).control,
+          height: Metrics.of(context).control,
+          child: Icon(icon, size: Metrics.of(context).icon + 2, color: colors.text2),
         ),
       ),
-    );
-  }
-
-  Widget _iconButton({
-    Key? key,
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onPressed,
-    bool filled = false,
-  }) {
-    if (filled) {
-      return IconButton.filled(
-        key: key,
-        tooltip: tooltip,
-        onPressed: onPressed,
-        icon: Icon(icon),
-        style: IconButton.styleFrom(minimumSize: Size(_hit, _hit)),
-      );
-    }
-    return IconButton(
-      key: key,
-      tooltip: tooltip,
-      onPressed: onPressed,
-      icon: Icon(icon),
-      style: IconButton.styleFrom(minimumSize: Size(_hit, _hit)),
     );
   }
 
@@ -824,7 +676,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
   }
 
-  Future<void> _pickView() async {
+  Future<void> _pickView({bool includeViews = true}) async {
     final chosen = await showAnchoredOverlayCard<CalendarViewKind>(
       context: context,
       builder: (context) {
@@ -835,17 +687,19 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('视图', style: AppText.title.style.copyWith(color: colors.text)),
+              Text(includeViews ? '视图' : '视图选项', style: AppText.title.style.copyWith(color: colors.text)),
               const SizedBox(height: Space.s),
-              for (final v in CalendarViewKind.values)
-                _MenuRow(
-                  key: Key('calendarView-${v.name}'),
-                  title: calendarViewLabel(v),
-                  selected: _view == v,
-                  onTap: () => Navigator.pop(context, v),
-                ),
-              const SizedBox(height: Space.s),
-              const Divider(),
+              if (includeViews) ...[
+                for (final v in CalendarViewKind.values)
+                  _MenuRow(
+                    key: Key('calendarView-${v.name}'),
+                    title: calendarViewLabel(v),
+                    selected: _view == v,
+                    onTap: () => Navigator.pop(context, v),
+                  ),
+                const SizedBox(height: Space.s),
+                const Divider(),
+              ],
               SwitchListTile.adaptive(
                 key: const Key('calendarLunarToggle'),
                 contentPadding: EdgeInsets.zero,
@@ -856,7 +710,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                   Navigator.pop(context, _view);
                 },
               ),
-              Text('不申请日历权限。提醒使用应用内本地通知。', style: AppText.caption.style.copyWith(color: colors.text3)),
+              Text(_permissionNote, style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
           ),
         );

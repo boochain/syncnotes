@@ -74,8 +74,12 @@ void main() {
     expect(find.byKey(const Key('pageCalendar')), findsOneWidget);
     expect(find.byKey(const Key('calendarMonthGrid')), findsOneWidget);
     expect(find.byKey(const Key('calendarToday')), findsOneWidget);
-    // The permission note lives in a tooltip on the toolbar, not as body text.
-    expect(find.byTooltip('不申请日历权限 · 提醒使用应用内本地通知，不写入系统日历'), findsOneWidget);
+    // The permission note lives in the 视图选项 menu, not as loose body text.
+    expect(find.textContaining('不申请日历权限'), findsNothing);
+    await tester.tap(find.byKey(const Key('calendarViewMenu')));
+    await tester.pumpAndSettle();
+    expect(find.text('不申请日历权限 · 提醒使用应用内本地通知，不写入系统日历'), findsOneWidget);
+    expect(find.byKey(const Key('calendarLunarToggle')), findsOneWidget);
     expect(find.textContaining('将在后续里程碑接入'), findsNothing);
   });
 
