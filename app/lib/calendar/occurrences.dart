@@ -93,11 +93,11 @@ List<CalendarOccurrence> occurrencesOnDay({
 }
 
 List<CalendarOccurrence> _fromEntry(CalendarEntry entry, DateTime from, DateTime to, DateTime today) {
-  final span = _spanDays(entry);
+  final span = entrySpanDays(entry);
   // Look back by the event's length so a multi-day event that started before
   // the range still paints the days inside it (a trip from Nov 28 to Dec 3 in
   // December's grid, or today's view in the middle of a trip).
-  final dates = _datesFor(entry, addDays(from, -span), to, today);
+  final dates = entryDatesFor(entry, addDays(from, -span), to, today);
   if (dates.isEmpty) return const [];
   final out = <CalendarOccurrence>[];
   for (final date in dates) {
@@ -115,13 +115,17 @@ List<CalendarOccurrence> _fromEntry(CalendarEntry entry, DateTime from, DateTime
   return out;
 }
 
-int _spanDays(CalendarEntry entry) {
+/// Extra days a single occurrence covers. A subscription's end date closes the
+/// whole subscription, it does not stretch each billing day.
+int entrySpanDays(CalendarEntry entry) {
+  if (entry.role == CalendarRole.subscription) return 0;
   if (entry.startDate == null || entry.endDate == null) return 0;
   final span = daysBetween(entry.startDate!, entry.endDate!);
   return span < 0 ? 0 : span;
 }
 
-List<DateTime> _datesFor(CalendarEntry entry, DateTime from, DateTime to, DateTime today) {
+/// Start dates of [entry] (recurrence or billing days) between [from] and [to].
+List<DateTime> entryDatesFor(CalendarEntry entry, DateTime from, DateTime to, DateTime today) {
   final start = entry.startDate;
   if (start == null) return const [];
   if (entry.role == CalendarRole.subscription) {
@@ -142,6 +146,12 @@ List<DateTime> _datesFor(CalendarEntry entry, DateTime from, DateTime to, DateTi
     rangeEnd: to,
     until: entry.recur.until,
   );
+}
+
+/// One occurrence of [entry] on [date], for callers outside this library.
+CalendarOccurrence occurrenceForEntry(CalendarEntry entry, DateTime date, DateTime end, {String? subtitle}) {
+  final o = _occurrence(entry, date, end);
+  return subtitle == null ? o : o.copyWithSubtitle(subtitle);
 }
 
 CalendarOccurrence _occurrence(CalendarEntry entry, DateTime date, DateTime end) {

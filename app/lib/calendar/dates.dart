@@ -120,8 +120,11 @@ String intervalUnitWire(IntervalUnit unit) => switch (unit) {
   IntervalUnit.year => 'year',
 };
 
+/// Whole calendar days from [a] to [b]. Counted on UTC dates: local midnights
+/// are 23 or 25 hours apart across a DST change, which `difference().inDays`
+/// would round down to a day too few.
 int daysBetween(DateTime a, DateTime b) =>
-    dateOnly(b).difference(dateOnly(a)).inDays;
+    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 bool sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;

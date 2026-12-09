@@ -32,13 +32,25 @@ DateTime? subscriptionNextCharge(CalendarEntry entry, DateTime today) {
   return nextBillingDate(anchor: anchor, billing: billing, from: dateOnly(today), inclusive: true);
 }
 
+/// The day a subscription really ends, or null for an open-ended one.
+///
+/// New subscriptions are written with `end_date == start_date`, which only
+/// means "no end chosen". An end counts only when it lies after the start.
+DateTime? subscriptionEnd(CalendarEntry entry) {
+  final end = entry.endDate;
+  if (end == null) return null;
+  final start = entry.startDate;
+  if (start != null && !dateOnly(end).isAfter(dateOnly(start))) return null;
+  return dateOnly(end);
+}
+
 BillingStatus subscriptionStatus(CalendarEntry entry, DateTime today) {
   final billing = entry.billing;
   if (billing == null) return BillingStatus.active;
   return derivedBillingStatus(
     billing: billing,
     startDate: entry.startDate,
-    endDate: entry.endDate,
+    endDate: subscriptionEnd(entry),
     today: today,
     nextCharge: subscriptionNextCharge(entry, today),
   );
