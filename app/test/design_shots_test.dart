@@ -17,10 +17,12 @@ import 'package:syncnotes/app.dart';
 import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
+import 'package:syncnotes/pages/inbox_page.dart';
 import 'package:syncnotes/sync/session.dart';
 import 'package:syncnotes/tasks/model.dart';
 import 'package:syncnotes/widgets/app_shell.dart';
 import 'package:syncnotes/widgets/destination.dart';
+import 'package:syncnotes/widgets/ui.dart';
 
 final _outDir = Platform.environment['SYNCNOTES_DESIGN_SHOTS'] ?? '';
 
@@ -105,12 +107,7 @@ SyncController _controller(SharedPreferences prefs) {
   }
 
   put('m1', 'message', 1 * h, {'text': '下午三点和设计组对一下 0.9 的新界面，记得带上 Windows 截图', 'priority': 'urgent', 'unread': true});
-  put('n1', 'page', 3 * h, {
-    'title': '0.9 设计规范',
-    'body': '字阶、间距、圆角、阴影和状态层都改成令牌，四端一致。',
-    'icon': '🎨',
-    'priority': 'important',
-  });
+  put('n1', 'page', 3 * h, {'title': '0.9 设计规范', 'body': '字阶、间距、圆角、阴影和状态层都改成令牌，四端一致。', 'priority': 'important'});
   put('m2', 'message', 5 * h, {
     'text': 'https://developer.microsoft.com/fluentui 参考一下 Fluent 2 的导航',
     'priority': 'idea',
@@ -120,7 +117,7 @@ SyncController _controller(SharedPreferences prefs) {
   put('n2', 'note', 50 * h, {'title': '读书笔记', 'body': '《设计中的设计》：设计不是一种技能，而是捕捉事物本质的感觉能力。', 'priority': 'memo'});
   put('m3', 'message', 4 * 24 * h, {'text': '周末买菜：牛奶、鸡蛋、西兰花', 'done': true});
   put('file2', 'file', 9 * 24 * h, {'filename': '截图 2026-11-30.png', 'size': 845000, 'mime': 'image/png'});
-  put('p2', 'page', 12 * 24 * h, {'title': '你好', 'icon': '👋'});
+  put('p2', 'page', 12 * 24 * h, {'title': '你好'});
   put('p3', 'page', 13 * 24 * h, {'title': '无标题页面'}, parent: 'p2');
   // Calendar: a subscription bar, a multi-day trip, timed events, a birthday.
   final today = DateTime.now();
@@ -213,21 +210,23 @@ SyncController _controller(SharedPreferences prefs) {
   }
 
   task(TaskRecord(id: 't1', title: '写周报', importance: TaskImportance.urgent, dueAt: at(-1)));
-  task(TaskRecord(
-    id: 't2',
-    title: '0.9 界面重设计',
-    importance: TaskImportance.high,
-    status: TaskStatus.inProgress,
-    startAt: at(-3),
-    dueAt: at(0, 18),
-    allDay: false,
-    items: [
-      ProgressItem(id: 'a', title: '令牌', done: true),
-      ProgressItem(id: 'b', title: '侧栏', done: true),
-      ProgressItem(id: 'c', title: '收件箱', done: true),
-      ProgressItem(id: 'd', title: '日历'),
-    ],
-  ));
+  task(
+    TaskRecord(
+      id: 't2',
+      title: '0.9 界面重设计',
+      importance: TaskImportance.high,
+      status: TaskStatus.inProgress,
+      startAt: at(-3),
+      dueAt: at(0, 18),
+      allDay: false,
+      items: [
+        ProgressItem(id: 'a', title: '令牌', done: true),
+        ProgressItem(id: 'b', title: '侧栏', done: true),
+        ProgressItem(id: 'c', title: '收件箱', done: true),
+        ProgressItem(id: 'd', title: '日历'),
+      ],
+    ),
+  );
   task(TaskRecord(id: 't3', title: '订东京酒店', importance: TaskImportance.medium, dueAt: at(2)));
   task(TaskRecord(id: 't4', title: '发布 0.9 Beta', milestone: true, importance: TaskImportance.high, dueAt: at(14)));
   task(TaskRecord(id: 't5', title: '整理 0.8 反馈', status: TaskStatus.done, completedAt: now - 5 * h));
@@ -253,6 +252,18 @@ SyncController _controller(SharedPreferences prefs) {
   return sync;
 }
 
+/// Guide lines for the review copy of a screenshot: the shared margins and
+/// columns every checked element must sit on.
+class _Guides {
+  final xs = <double>{};
+  final ys = <double>{};
+}
+
+typedef _Verify = Future<void> Function(WidgetTester tester, _Guides guides);
+
+void _near(String what, double actual, double expected) =>
+    expect(actual, closeTo(expected, 0.5), reason: '$what: $actual != $expected');
+
 Future<void> _shot(
   WidgetTester tester, {
   required String name,
@@ -261,13 +272,23 @@ Future<void> _shot(
   bool wallpaper = false,
   bool signedIn = true,
   ShellDestination dest = ShellDestination.inbox,
+  _Verify? verify,
 }) async {
   // Desktop frames render as Windows (matte panes, compact density); phone
   // frames keep the default Android target.
   final desktopFrame = size.width >= 720;
   debugDefaultTargetPlatformOverride = desktopFrame ? TargetPlatform.windows : null;
   try {
-    await _render(tester, name: name, size: size, mode: mode, wallpaper: wallpaper, signedIn: signedIn, dest: dest);
+    await _render(
+      tester,
+      name: name,
+      size: size,
+      mode: mode,
+      wallpaper: wallpaper,
+      signedIn: signedIn,
+      dest: dest,
+      verify: verify,
+    );
   } finally {
     // Unmount under the override so teardown does not see a changed platform.
     await tester.pumpWidget(const SizedBox.shrink());
@@ -283,6 +304,7 @@ Future<void> _render(
   required bool wallpaper,
   required bool signedIn,
   required ShellDestination dest,
+  _Verify? verify,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -308,7 +330,9 @@ Future<void> _render(
     await prefs.setString('settings.wallpaper', path!);
   }
   // Signed out renders the real login screen (no session, controller ready).
-  final sync = signedIn ? _controller(prefs) : (SyncController(prefs: prefs, pollInterval: Duration.zero)..ready = true);
+  final sync = signedIn
+      ? _controller(prefs)
+      : (SyncController(prefs: prefs, pollInterval: Duration.zero)..ready = true);
   addTearDown(sync.dispose);
   final boundary = GlobalKey();
   await tester.pumpWidget(
@@ -329,6 +353,8 @@ Future<void> _render(
     await tester.pumpAndSettle();
   }
   expect(tester.takeException(), isNull);
+  final guides = _Guides();
+  if (verify != null) await verify(tester, guides);
   if (_outDir.isEmpty) return;
   await tester.runAsync(() async {
     final render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -336,7 +362,138 @@ Future<void> _render(
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     Directory(_outDir).createSync(recursive: true);
     File('$_outDir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    if (guides.xs.isNotEmpty) {
+      // Review copy: red lines on every shared margin / column that was asserted.
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawImage(image, Offset.zero, Paint());
+      final line = Paint()
+        ..color = const Color(0xCCFF0000)
+        ..strokeWidth = 1;
+      for (final x in guides.xs) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), line);
+      }
+      for (final y in guides.ys) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+      }
+      final marked = await recorder.endRecording().toImage(size.width.round(), size.height.round());
+      final out = await marked.toByteData(format: ui.ImageByteFormat.png);
+      Directory('$_outDir/guides').createSync(recursive: true);
+      File('$_outDir/guides/$name.png').writeAsBytesSync(out!.buffer.asUint8List());
+    }
   });
+}
+
+/// Every element that claims a shared edge must sit on it, to 0.5px.
+Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
+  final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+  final phone = size.width < 720;
+  final m = phone ? 16.0 : 24.0;
+  final x0 = phone ? 0.0 : 260.0; // main pane left edge
+  final left = x0 + m;
+  final right = size.width - m;
+  g.xs.addAll([left, right]);
+  Rect r(Finder f) => tester.getRect(f.first);
+  final page = find.byKey(const Key('pageInbox'));
+  Finder inPage(Finder f) => find.descendant(of: page, matching: f);
+
+  final center = (left + right) / 2;
+  if (phone) {
+    // M3 center-aligned top app bar: glyphs on the 16dp margin, title centered.
+    _near(
+      'menu glyph left',
+      r(find.descendant(of: find.byKey(const Key('openDrawer')), matching: find.byType(Icon))).left,
+      left,
+    );
+    _near(
+      'search glyph right',
+      r(find.descendant(of: find.byKey(const Key('narrowSearch')), matching: find.byType(Icon))).right,
+      right,
+    );
+    final t = r(find.descendant(of: find.byKey(const Key('narrowTitle')), matching: find.byType(Text)));
+    // The title sits beside a status dot, so center the whole block.
+    final block = r(find.byKey(const Key('narrowTitle')));
+    _near('app bar title block center', block.center.dx, center);
+    expect(t.width, greaterThan(0));
+  } else {
+    _near('title center', r(inPage(find.text('收件箱'))).center.dx, center);
+  }
+  final status = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_StatusLine');
+  _near('status center', r(status).center.dx, center);
+  _near('new button right', r(find.byKey(const Key('inboxCreate'))).right, right);
+  final filters = find.byType(PillSegmented<InboxFilter>);
+  final toggle = find.byType(PillSegmented<InboxView>);
+  final searchBtn = find.byKey(const Key('inboxSearchToggle'));
+  // One centered group: filter · search · view toggle.
+  _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
+  expect(r(filters).right, lessThan(r(searchBtn).left));
+  expect(r(searchBtn).right, lessThan(r(toggle).left));
+  _near('control row baseline', r(filters).center.dy, r(searchBtn).center.dy);
+  _near('control row baseline (toggle)', r(filters).center.dy, r(toggle).center.dy);
+  g.xs.add(center);
+  for (final label in ['文件夹', '今天', '昨天']) {
+    final f = find.descendant(of: find.byType(SliverPersistentHeader), matching: find.text(label));
+    if (f.evaluate().isNotEmpty) _near('section "$label" left', r(f).left, left);
+  }
+  // Cards: same edges, same icon column, same title column, same time column.
+  final cards = find.descendant(of: page, matching: find.byType(SurfaceCard)).evaluate().toList();
+  expect(cards.length, greaterThan(2));
+  for (final c in cards) {
+    final rect = tester.getRect(find.byWidget(c.widget));
+    if (rect.top > size.height) continue;
+    _near('card left', rect.left, left);
+    _near('card right', rect.right, right);
+  }
+  double? iconX, titleX, timeRight, leadX;
+  for (final id in ['f1', 'm1', 'n1', 'm2', 'file1']) {
+    final row = find.byKey(Key('inboxItem-$id'));
+    if (row.evaluate().isEmpty) continue;
+    final tile = find.descendant(of: row, matching: find.byType(TintedIconTile));
+    final title = find.byKey(Key('inboxTitle-$id'));
+    final time = find.byKey(Key('inboxTime-$id'));
+    final lead = find.byKey(Key(id == 'f1' ? 'inboxLead-$id' : 'inboxDone-$id'));
+    leadX ??= r(lead).left;
+    iconX ??= r(tile).left;
+    titleX ??= r(title).left;
+    timeRight ??= r(time).right;
+    _near('lead column ($id)', r(lead).left, leadX);
+    _near('icon column ($id)', r(tile).left, iconX);
+    _near('title column ($id)', r(title).left, titleX);
+    _near('time right ($id)', r(time).right, timeRight);
+  }
+  g.xs.addAll([iconX!, titleX!, timeRight!, leadX!]);
+  final composer = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Composer');
+  if (composer.evaluate().isNotEmpty) {
+    _near('composer left', r(composer).left, left);
+    _near('composer right', r(composer).right, right);
+  }
+  if (!phone) {
+    // Sidebar: surfaces x=10, glyphs x=20, labels x=50.
+    g.xs.addAll([10, 20, 50]);
+    for (final d in [ShellDestination.inbox, ShellDestination.tasks, ShellDestination.calendar]) {
+      final nav = find.byKey(Key(d.keyName));
+      _near('${d.name} surface left', r(nav).left, 10);
+      _near('${d.name} glyph left', r(find.descendant(of: nav, matching: find.byType(Icon))).left, 20);
+    }
+    final search = find.byKey(const Key('sidebarQuickSwitch'));
+    _near('sidebar search surface left', r(search).left, 10);
+    _near('sidebar search glyph left', r(find.descendant(of: search, matching: find.byType(Icon))).left, 20);
+    _near('sidebar account name left', r(find.byKey(const Key('sidebarAccount'))).left, 20 + 32 + 10);
+    _near('页面 label left', r(find.text('页面')).left, 20);
+    _near(
+      'nav label left',
+      r(find.descendant(of: find.byKey(Key(ShellDestination.inbox.keyName)), matching: find.byType(Text))).left,
+      50,
+    );
+    _near(
+      'page glyph left',
+      r(find.descendant(of: find.byKey(const Key('pageTree-n2')), matching: find.byType(Icon))).left,
+      20,
+    );
+    for (final id in ['n1', 'p2', 'n2']) {
+      _near('page $id surface left', r(find.byKey(Key('pageTree-$id'))).left, 10);
+    }
+  }
 }
 
 void main() {
@@ -347,21 +504,48 @@ void main() {
 
   testWidgets(
     'desktop inbox, light',
-    (t) => _shot(t, name: 'desktop-inbox-light', size: desktop, mode: ThemeMode.light),
+    (t) => _shot(t, name: 'desktop-inbox-light', verify: _verifyInbox, size: desktop, mode: ThemeMode.light),
   );
-  testWidgets('desktop inbox, dark', (t) => _shot(t, name: 'desktop-inbox-dark', size: desktop, mode: ThemeMode.dark));
+  testWidgets(
+    'desktop inbox, dark',
+    (t) => _shot(t, name: 'desktop-inbox-dark', verify: _verifyInbox, size: desktop, mode: ThemeMode.dark),
+  );
   testWidgets(
     'desktop inbox, light + wallpaper',
-    (t) => _shot(t, name: 'desktop-inbox-light-wallpaper', size: desktop, mode: ThemeMode.light, wallpaper: true),
+    (t) => _shot(
+      t,
+      name: 'desktop-inbox-light-wallpaper',
+      verify: _verifyInbox,
+      size: desktop,
+      mode: ThemeMode.light,
+      wallpaper: true,
+    ),
   );
   testWidgets(
     'desktop inbox, dark + wallpaper',
-    (t) => _shot(t, name: 'desktop-inbox-dark-wallpaper', size: desktop, mode: ThemeMode.dark, wallpaper: true),
+    (t) => _shot(
+      t,
+      name: 'desktop-inbox-dark-wallpaper',
+      verify: _verifyInbox,
+      size: desktop,
+      mode: ThemeMode.dark,
+      wallpaper: true,
+    ),
   );
-  testWidgets('phone inbox, light', (t) => _shot(t, name: 'phone-inbox-light', size: phone, mode: ThemeMode.light));
+  testWidgets(
+    'phone inbox, light',
+    (t) => _shot(t, name: 'phone-inbox-light', verify: _verifyInbox, size: phone, mode: ThemeMode.light),
+  );
   testWidgets(
     'phone inbox, dark + wallpaper',
-    (t) => _shot(t, name: 'phone-inbox-dark-wallpaper', size: phone, mode: ThemeMode.dark, wallpaper: true),
+    (t) => _shot(
+      t,
+      name: 'phone-inbox-dark-wallpaper',
+      verify: _verifyInbox,
+      size: phone,
+      mode: ThemeMode.dark,
+      wallpaper: true,
+    ),
   );
   for (final dest in [
     ShellDestination.tasks,
