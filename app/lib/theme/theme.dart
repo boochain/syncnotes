@@ -15,9 +15,7 @@ bool get useCompactDensity =>
 
 /// Touch-first platforms keep 48dp padded hit targets; compact desktop uses shrink-wrap.
 bool get usePaddedTapTargets =>
-    kIsWeb ||
-    defaultTargetPlatform == TargetPlatform.android ||
-    defaultTargetPlatform == TargetPlatform.iOS;
+    kIsWeb || defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
 
 /// Status / navigation bar icons follow the current theme (edge-to-edge, no washed-out dark icons).
 SystemUiOverlayStyle systemOverlayFor(Brightness brightness, AppColors colors) {
@@ -35,10 +33,24 @@ SystemUiOverlayStyle systemOverlayFor(Brightness brightness, AppColors colors) {
 ThemeData buildAppTheme(Brightness brightness) {
   final colors = AppColors.of(brightness);
   final text = buildTextTheme(colors.text);
+  RoundedRectangleBorder rounded(double r, [BorderSide side = BorderSide.none]) =>
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(r), side: side);
   final focused = OutlineInputBorder(
     borderRadius: BorderRadius.circular(Radii.small),
     borderSide: BorderSide(color: colors.accent, width: 2),
   );
+  final resting = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(Radii.small),
+    borderSide: BorderSide(color: colors.stroke),
+  );
+  // One state-layer recipe for every interactive surface.
+  WidgetStateProperty<Color?> overlay([Color? base]) => WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.pressed)) return base?.withValues(alpha: 0.16) ?? colors.pressed;
+    if (states.contains(WidgetState.hovered)) return base?.withValues(alpha: 0.08) ?? colors.hover;
+    if (states.contains(WidgetState.focused)) return colors.accent.withValues(alpha: 0.14);
+    return null;
+  });
+  final menuShape = rounded(Radii.card, BorderSide(color: colors.stroke));
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
@@ -47,25 +59,38 @@ ThemeData buildAppTheme(Brightness brightness) {
     visualDensity: useCompactDensity ? VisualDensity.compact : VisualDensity.standard,
     materialTapTargetSize: usePaddedTapTargets ? MaterialTapTargetSize.padded : MaterialTapTargetSize.shrinkWrap,
     splashFactory: usePaddedTapTargets ? InkRipple.splashFactory : NoSplash.splashFactory,
-    highlightColor: colors.hover,
+    highlightColor: usePaddedTapTargets ? Colors.transparent : colors.pressed,
     hoverColor: colors.hover,
+    splashColor: colors.pressed,
     focusColor: colors.accent.withValues(alpha: 0.18),
     colorScheme: ColorScheme(
       brightness: brightness,
-      primary: colors.accent,
-      onPrimary: Colors.white,
+      primary: colors.accentFill,
+      onPrimary: colors.onAccent,
+      primaryContainer: colors.accentContainer,
+      onPrimaryContainer: colors.onAccentContainer,
       secondary: colors.accent,
-      onSecondary: Colors.white,
+      onSecondary: colors.onAccent,
+      secondaryContainer: colors.accentContainer,
+      onSecondaryContainer: colors.onAccentContainer,
       error: colors.danger,
       onError: Colors.white,
       surface: colors.background,
       onSurface: colors.text,
       onSurfaceVariant: colors.text2,
-      outline: colors.separator,
+      outline: colors.stroke,
+      outlineVariant: colors.separator,
+      surfaceContainerLowest: colors.background,
       surfaceContainerLow: colors.sidebar,
+      surfaceContainer: colors.elevated,
+      surfaceContainerHigh: colors.elevated,
       surfaceContainerHighest: colors.fill,
+      surfaceTint: Colors.transparent,
+      shadow: Colors.black,
+      scrim: colors.scrim,
     ),
     scaffoldBackgroundColor: colors.background,
+    canvasColor: colors.background,
     textTheme: text,
     iconTheme: IconThemeData(color: colors.text2, size: 20),
     dividerColor: colors.separator,
@@ -75,75 +100,207 @@ ThemeData buildAppTheme(Brightness brightness) {
       foregroundColor: colors.text,
       elevation: 0,
       scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
       titleTextStyle: AppText.title.style.copyWith(color: colors.text),
       toolbarHeight: Sizes.bar,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: colors.elevated,
-      contentTextStyle: AppText.body.style.copyWith(color: colors.text),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card)),
+      backgroundColor: colors.isDark ? const Color(0xFFF3F3F5) : const Color(0xFF2B2C30),
+      contentTextStyle: AppText.body.style.copyWith(
+        color: colors.isDark ? const Color(0xFF1B1C1F) : const Color(0xFFF3F3F5),
+      ),
+      actionTextColor: colors.isDark ? AppColors.light.accent : AppColors.dark.accent,
+      elevation: Elevation.level3,
+      shape: rounded(Radii.card),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: colors.elevated,
+      surfaceTintColor: Colors.transparent,
       elevation: Elevation.level3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.dialog)),
+      shape: rounded(Radii.dialog, BorderSide(color: colors.stroke)),
+      titleTextStyle: AppText.headline.style.copyWith(color: colors.text),
+      contentTextStyle: AppText.body.style.copyWith(color: colors.text2),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: colors.elevated,
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+      dragHandleColor: colors.text3.withValues(alpha: 0.5),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.large))),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: colors.elevated,
+      surfaceTintColor: Colors.transparent,
+      elevation: Elevation.level3,
+      shadowColor: Colors.black.withValues(alpha: 0.4),
+      shape: menuShape,
+      textStyle: AppText.body.style.copyWith(color: colors.text),
+      labelTextStyle: WidgetStatePropertyAll(AppText.body.style.copyWith(color: colors.text)),
+      menuPadding: const EdgeInsets.all(Space.xs),
+    ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(colors.elevated),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        shape: WidgetStatePropertyAll(menuShape),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(Space.xs)),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: colors.elevated,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: rounded(Radii.card, BorderSide(color: colors.stroke)),
+    ),
+    listTileTheme: ListTileThemeData(
+      shape: rounded(Radii.small),
+      iconColor: colors.text2,
+      titleTextStyle: AppText.body.style.copyWith(color: colors.text),
+      subtitleTextStyle: AppText.caption.style.copyWith(color: colors.text3),
+      selectedColor: colors.onAccentContainer,
+      selectedTileColor: colors.accentContainer,
+    ),
+    checkboxTheme: CheckboxThemeData(
+      shape: rounded(Radii.extraSmall + 1),
+      side: BorderSide(color: colors.text3, width: 1.5),
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? colors.accentFill : Colors.transparent,
+      ),
+      checkColor: WidgetStatePropertyAll(colors.onAccent),
+      overlayColor: overlay(),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? colors.accentFill : colors.text3,
+      ),
+    ),
+    switchTheme: SwitchThemeData(
+      trackColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? colors.accentFill : colors.fill,
+      ),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? colors.accentFill : colors.text3,
+      ),
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? colors.onAccent : colors.text2,
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: colors.fill,
+      selectedColor: colors.accentContainer,
+      side: BorderSide.none,
+      shape: rounded(Radii.pill),
+      labelStyle: AppText.caption.style.copyWith(color: colors.text2),
+      secondaryLabelStyle: AppText.caption.style.copyWith(color: colors.onAccentContainer),
+      padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        textStyle: WidgetStatePropertyAll(AppText.bodyStrong.style),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? colors.onAccentContainer : colors.text2,
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? colors.accentContainer : Colors.transparent,
+        ),
+        side: WidgetStatePropertyAll(BorderSide(color: colors.stroke)),
+        overlayColor: overlay(),
+      ),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: colors.accent,
+      linearTrackColor: colors.fill,
+      circularTrackColor: colors.fill,
+      linearMinHeight: 4,
+      borderRadius: BorderRadius.circular(Radii.pill),
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      radius: const Radius.circular(Radii.pill),
+      thickness: const WidgetStatePropertyAll(6),
+      thumbColor: WidgetStatePropertyAll(colors.text3.withValues(alpha: 0.4)),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll(colors.text2),
+        overlayColor: overlay(),
+        shape: WidgetStatePropertyAll(rounded(Radii.small)),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        backgroundColor: colors.accentFill,
+        foregroundColor: colors.onAccent,
+        disabledBackgroundColor: colors.fill,
+        disabledForegroundColor: colors.text3,
         minimumSize: const Size(64, Sizes.input),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small)),
+        padding: const EdgeInsets.symmetric(horizontal: Space.l),
+        shape: rounded(Radii.small),
         textStyle: AppText.bodyStrong.style,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        foregroundColor: colors.text,
+        side: BorderSide(color: colors.stroke),
+        backgroundColor: colors.elevated,
         minimumSize: const Size(64, Sizes.input),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small)),
+        padding: const EdgeInsets.symmetric(horizontal: Space.l),
+        shape: rounded(Radii.small),
         textStyle: AppText.bodyStrong.style,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
+        foregroundColor: colors.accent,
         minimumSize: const Size(64, Sizes.input),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small)),
+        shape: rounded(Radii.small),
         textStyle: AppText.bodyStrong.style,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: colors.fill,
+      hoverColor: colors.hover,
       hintStyle: AppText.body.style.copyWith(color: colors.text3),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(Radii.small),
-        borderSide: BorderSide(color: colors.separator),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(Radii.small),
-        borderSide: BorderSide(color: colors.separator),
-      ),
+      labelStyle: AppText.body.style.copyWith(color: colors.text2),
+      prefixIconColor: colors.text3,
+      suffixIconColor: colors.text3,
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s + 2),
+      border: resting,
+      enabledBorder: resting,
+      disabledBorder: resting,
       focusedBorder: focused,
     ),
     tooltipTheme: TooltipThemeData(
       waitDuration: const Duration(milliseconds: 400),
-      textStyle: AppText.caption.style.copyWith(color: colors.text),
+      textStyle: AppText.caption.style.copyWith(
+        color: colors.isDark ? const Color(0xFF1B1C1F) : const Color(0xFFF3F3F5),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
       decoration: BoxDecoration(
-        color: colors.elevated,
-        borderRadius: BorderRadius.circular(Radii.extraSmall),
-        boxShadow: elevationShadow(colors.isDark),
+        color: colors.isDark ? const Color(0xFFE9E9EC) : const Color(0xFF2B2C30),
+        borderRadius: BorderRadius.circular(Radii.extraSmall + 2),
       ),
     ),
   );
 }
 
 List<BoxShadow> elevationShadow(bool dark) => [
-      BoxShadow(
-        color: Color.fromRGBO(0, 0, 0, dark ? 0.24 : 0.12),
-        blurRadius: 2,
-      ),
-      BoxShadow(
-        color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.14),
-        offset: const Offset(0, 8),
-        blurRadius: 16,
-      ),
-    ];
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.24 : 0.12), blurRadius: 2),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.14), offset: const Offset(0, 8), blurRadius: 16),
+];
+
+/// Resting card: barely-there ambient plus key shadow (Fluent "shadow4").
+List<BoxShadow> cardShadow(bool dark) => [
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.05), blurRadius: 2),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.24 : 0.06), offset: const Offset(0, 2), blurRadius: 6),
+];
+
+/// Floating surfaces (composer, popovers): Fluent "shadow16".
+List<BoxShadow> floatingShadow(bool dark) => [
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.30 : 0.06), blurRadius: 2),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.36 : 0.12), offset: const Offset(0, 10), blurRadius: 28),
+];

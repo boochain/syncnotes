@@ -15,6 +15,8 @@ abstract final class Sizes {
   static const input = 36.0;
   static const bar = 44.0;
   static const listRow = 56.0;
+  static const navItem = 36.0;
+  static const iconTile = 36.0;
   static const sidebarWidth = 260.0;
   static const sidebarCollapsedWidth = 56.0;
 }
@@ -29,14 +31,18 @@ abstract final class Space {
   static const xl = 20.0;
   static const xxl = 24.0;
   static const xxxl = 32.0;
+  static const huge = 48.0;
 }
 
 /// Corner radii. Cards and menus use [card]; dialogs use [dialog].
 abstract final class Radii {
   static const extraSmall = 4.0;
   static const small = 8.0;
+  static const medium = 10.0;
   static const card = 12.0;
   static const dialog = 16.0;
+  static const large = 20.0;
+  static const pill = 999.0;
 }
 
 /// Material 3 elevation steps, in dp.

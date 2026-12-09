@@ -31,14 +31,7 @@ abstract final class FontTokens {
   ];
 
   static const mono = 'JetBrains Mono';
-  static const monoFallback = [
-    'Cascadia Code',
-    'SF Mono',
-    'Menlo',
-    'Consolas',
-    'Noto Sans Mono CJK SC',
-    'monospace',
-  ];
+  static const monoFallback = ['Cascadia Code', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono CJK SC', 'monospace'];
 }
 
 class TypeStyle {
@@ -50,22 +43,27 @@ class TypeStyle {
   final double tracking;
 
   TextStyle get style => TextStyle(
-        fontFamily: FontTokens.family,
-        fontFamilyFallback: FontTokens.cjkFallback,
-        fontSize: size,
-        height: lineHeight / size,
-        fontWeight: weight,
-        letterSpacing: tracking,
-      );
+    fontFamily: FontTokens.family,
+    fontFamilyFallback: FontTokens.cjkFallback,
+    fontSize: size,
+    height: lineHeight / size,
+    fontWeight: weight,
+    letterSpacing: tracking,
+  );
 }
 
-/// Five UI sizes, three weights. Editor styles are separate.
+/// UI type ramp (Fluent 2 / M3 sizes, three weights). Editor styles are separate.
 abstract final class AppText {
+  /// Section headers, badges, keycaps: small but medium weight.
+  static const label = TypeStyle(12, 16, FontWeight.w500, 0.2);
   static const caption = TypeStyle(12, 16, FontWeight.w400);
   static const body = TypeStyle(14, 20, FontWeight.w400);
   static const bodyStrong = TypeStyle(14, 20, FontWeight.w500);
   static const title = TypeStyle(16, 22, FontWeight.w600);
   static const headline = TypeStyle(20, 28, FontWeight.w600);
+
+  /// Page titles in the content header ("收件箱", "日历").
+  static const display = TypeStyle(26, 34, FontWeight.w600, -0.2);
 }
 
 /// Notion-like editor scale; Chinese line-height is about 1.5.
@@ -82,6 +80,7 @@ abstract final class EditorType {
 TextTheme buildTextTheme(Color color) {
   TextStyle paint(TypeStyle s) => s.style.copyWith(color: color);
   return TextTheme(
+    headlineLarge: paint(AppText.display),
     headlineMedium: paint(AppText.headline),
     titleMedium: paint(AppText.title),
     titleSmall: paint(AppText.bodyStrong),
