@@ -19,7 +19,6 @@ import '../widgets/sync_status.dart';
 import '../widgets/ui.dart';
 import '../widgets/wallpaper.dart';
 import '../theme/motion.dart';
-import '../theme/theme.dart';
 import 'inbox_actions.dart';
 import 'template_picker.dart';
 import 'trash_page.dart';
@@ -335,7 +334,9 @@ class InboxPageState extends State<InboxPage> {
   }
 
   Widget _inboxBody(BuildContext context, AppColors colors, SyncController? sync, bool wide) {
-    final rows = sync == null ? const <Item>[] : sync.inboxItems(kind: _kind, folderId: _folderId, query: _query, tag: _tag);
+    final rows = sync == null
+        ? const <Item>[]
+        : sync.inboxItems(kind: _kind, folderId: _folderId, query: _query, tag: _tag);
     return LayoutBuilder(
       builder: (context, constraints) {
         final roomy = constraints.maxWidth >= 640;
@@ -362,10 +363,12 @@ class InboxPageState extends State<InboxPage> {
               ),
           ],
         );
+        final gutter = roomy ? PageInsets.desktop : PageInsets.mobile;
         final header = PageHeader(
           // The narrow shell bar already shows the title.
           title: roomy ? '收件箱' : '',
           compact: !roomy,
+          padding: EdgeInsets.fromLTRB(gutter, roomy ? Space.xl : Space.xs, gutter, Space.m),
           subtitle: _StatusLine(sync: sync, total: rows.length),
           actions: [
             if (roomy) SizedBox(width: constraints.maxWidth >= 900 ? 280 : 200, child: search),
@@ -400,12 +403,7 @@ class InboxPageState extends State<InboxPage> {
           ),
         );
         final showComposer = sync != null && (_filter == InboxFilter.all || _filter == InboxFilter.messages);
-        final listInset = EdgeInsets.fromLTRB(
-          roomy ? Space.m : Space.xs,
-          0,
-          roomy ? Space.m : Space.xs,
-          showComposer ? 96 : Space.l,
-        );
+        final listInset = EdgeInsets.fromLTRB(gutter, 0, gutter, showComposer ? 0 : Space.l);
         final Widget list;
         if (rows.isEmpty) {
           final loading =
@@ -414,10 +412,7 @@ class InboxPageState extends State<InboxPage> {
               (sync.status == SyncStatus.connecting || sync.status == SyncStatus.syncing);
           list = loading
               ? const SkeletonList()
-              : Padding(
-                  padding: EdgeInsets.only(bottom: showComposer ? 80 : 0),
-                  child: _emptyState(colors, sync),
-                );
+              : Padding(padding: EdgeInsets.only(bottom: 0), child: _emptyState(colors, sync));
         } else if (_view == InboxView.canvas) {
           list = InboxCanvas(
             items: rows,
@@ -450,23 +445,27 @@ class InboxPageState extends State<InboxPage> {
             Expanded(
               child: Stack(
                 children: [
-                  Positioned.fill(child: list),
+                  // The list stops above the composer so no card peeks out
+                  // beneath it (no fade, no overlap).
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: showComposer ? 52 + (roomy ? Space.l : Space.m) + Space.s : 0,
+                    child: list,
+                  ),
+                  // Same left/right edges as the header and the cards.
                   if (showComposer)
                     Positioned(
-                      left: roomy ? Space.xxl : Space.m,
-                      right: roomy ? Space.xxl : Space.m,
+                      left: gutter,
+                      right: gutter,
                       bottom: roomy ? Space.l : Space.m,
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 760),
-                          child: _Composer(
-                            controller: _composer,
-                            sending: _sending,
-                            onSend: () => _send(sync),
-                            onAttach: () => _createFile(sync),
-                            onNewPage: () => _createNote(sync),
-                          ),
-                        ),
+                      child: _Composer(
+                        controller: _composer,
+                        sending: _sending,
+                        onSend: () => _send(sync),
+                        onAttach: () => _createFile(sync),
+                        onNewPage: () => _createNote(sync),
                       ),
                     ),
                 ],
@@ -483,7 +482,8 @@ class InboxPageState extends State<InboxPage> {
     final tags = allTags(sync.items.values);
     if (tags.isEmpty && _tag == null) return const SizedBox.shrink();
     final accent = CategoryTint(colors.accent, colors.accent.withValues(alpha: colors.isDark ? 0.20 : 0.12));
-    Widget chip({required Key key, required String label, required VoidCallback onTap, bool selected = false}) => Padding(
+    Widget chip({required Key key, required String label, required VoidCallback onTap, bool selected = false}) =>
+        Padding(
           padding: const EdgeInsets.only(right: Space.xs),
           child: Material(
             type: MaterialType.transparency,
@@ -536,7 +536,8 @@ class InboxPageState extends State<InboxPage> {
         style: AppText.body.style.copyWith(color: colors.text),
         textAlignVertical: TextAlignVertical.center,
         decoration: InputDecoration(
-          hintText: '搜索标题、正文或文件名',
+          hintText: '搜索标题、正文或文件名…',
+          fillColor: cardFill(colors, wallpaper: WallpaperScope.of(context)),
           prefixIcon: const Icon(Icons.search_rounded, size: 18),
           prefixIconConstraints: const BoxConstraints(minWidth: 36),
           suffixIcon: _query.isNotEmpty
@@ -742,10 +743,17 @@ class _ComposerState extends State<_Composer> {
       constraints: const BoxConstraints(minHeight: 52),
       padding: const EdgeInsets.fromLTRB(Space.xs + 2, Space.xs + 2, Space.xs + 2, Space.xs + 2),
       decoration: BoxDecoration(
-        color: colors.elevated,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: focused ? colors.accent : colors.stroke, width: focused ? 1.5 : 1),
-        boxShadow: floatingShadow(colors.isDark),
+        color: cardFill(colors),
+        borderRadius: BorderRadius.circular(Radii.dialog),
+        // No resting outline; focus alone draws the accent ring.
+        border: focused ? Border.all(color: colors.accent, width: 1.5) : null,
+        // Soft, close shadow: lifts the composer without a slab under it.
+        boxShadow: colors.isDark
+            ? const [BoxShadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 2))]
+            : const [
+                BoxShadow(color: Color(0x0F000000), blurRadius: 2),
+                BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 3)),
+              ],
       ),
       child: Row(
         children: [
@@ -769,7 +777,7 @@ class _ComposerState extends State<_Composer> {
               width: 40,
               height: 40,
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: colors.fill, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(Radii.small + 2)),
               child: Icon(Icons.add_rounded, size: 22, color: colors.text2),
             ),
           ),
@@ -801,7 +809,7 @@ class _ComposerState extends State<_Composer> {
             message: '发送 (Enter)',
             child: Material(
               color: ready ? colors.accentFill : colors.fill,
-              shape: const CircleBorder(),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small + 2)),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const Key('inboxSend'),
@@ -953,9 +961,12 @@ class _ItemList extends StatelessWidget {
     for (final g in groups.values) {
       g.sort((a, b) => stamp(b).compareTo(stamp(a)));
     }
+    // Over a wallpaper the base layer is translucent, so a pinned header would
+    // let rows show through it; it scrolls with the list instead.
+    final pin = !WallpaperScope.of(context);
     Widget section(String label, int count, List<Item> rows) => SliverMainAxisGroup(
       slivers: [
-        SliverPersistentHeader(pinned: true, delegate: _SectionHeader(label, count)),
+        SliverPersistentHeader(pinned: pin, delegate: _SectionHeader(label, count)),
         SliverList.builder(
           itemCount: rows.length,
           itemBuilder: (context, i) => _InboxRow(
@@ -997,26 +1008,25 @@ class _SectionHeader extends SliverPersistentHeaderDelegate {
   final int count;
 
   @override
-  double get minExtent => 34;
+  double get minExtent => 40;
   @override
-  double get maxExtent => 34;
+  double get maxExtent => 40;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     final colors = AppColors.ofContext(context);
     final wallpaper = WallpaperScope.of(context);
+    // Label on the base layer, left edge = card edge. No divider: spacing
+    // separates the groups (Fluent 2 layout, M3 lists "gaps over dividers").
     return Container(
-      // Sticky header keeps its own surface so rows never show through it.
-      color: wallpaper ? Colors.transparent : colors.background,
-      padding: const EdgeInsets.fromLTRB(Space.m, Space.s + 2, Space.m, Space.xs),
+      color: wallpaper ? Colors.transparent : colors.sidebar,
+      padding: const EdgeInsets.fromLTRB(0, Space.m, 0, Space.s),
       alignment: Alignment.bottomLeft,
       child: Row(
         children: [
           Text(label, style: AppText.label.style.copyWith(color: colors.text2)),
           const SizedBox(width: Space.s - 2),
           Text('$count', style: AppText.caption.style.copyWith(color: colors.text3)),
-          const SizedBox(width: Space.m),
-          Expanded(child: Divider(height: 1, color: colors.separator)),
         ],
       ),
     );
@@ -1092,7 +1102,6 @@ class _InboxRow extends StatelessWidget {
     final ext = item.isFile ? (item.fileName ?? '').split('.').last.toUpperCase() : '';
 
     final chips = <Widget>[
-      MetaChip(label: url != null ? '链接' : typeLabel(item.type), tint: tint),
       if (item.priority != ItemPriority.standard)
         MetaChip(
           label: priorityLabel(item.priority),
@@ -1121,20 +1130,21 @@ class _InboxRow extends StatelessWidget {
 
     final time = item.createdAt == 0 && item.updatedAt == 0 ? '' : relativeTime(_ItemList.stamp(item), now: now);
 
+    // Each item is its own content-layer card (0.8.5 framework, M3 "gaps for
+    // contained lists"). Columns: done 28 · 8 · tile 36 · 12 · text · time ·
+    // trailing slot 32 (hover "…" or folder chevron), identical on every row.
     return HoverReveal(
       builder: (context, hovered) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 1),
-        child: Material(
-          type: MaterialType.transparency,
+        padding: const EdgeInsets.only(bottom: Space.s),
+        child: SurfaceCard(
           child: InkWell(
             key: Key('inboxItem-${item.id}'),
             onTap: () => onOpen(item),
             onLongPress: () => onMore(item),
             onSecondaryTap: () => onMore(item),
-            borderRadius: BorderRadius.circular(Radii.medium),
             hoverColor: colors.hover,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.s, Space.s + 2, Space.xs, Space.s + 2),
+              padding: EdgeInsets.fromLTRB(Space.s, Space.m, hoverCapable ? Space.xs : Space.l, Space.m),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -1216,9 +1226,11 @@ class _InboxRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: Space.xs),
                   // Touch uses long-press for the same menu, so no "…" clutter.
-                  if (hoverCapable)
+                  if (hoverCapable) const SizedBox(width: Space.xs),
+                  if (hoverCapable && item.isFolder)
+                    SizedBox(width: 32, child: Icon(Icons.chevron_right_rounded, color: colors.text3))
+                  else if (hoverCapable)
                     AnimatedOpacity(
                       opacity: hovered ? 1 : 0,
                       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.microShort,
@@ -1234,7 +1246,10 @@ class _InboxRow extends StatelessWidget {
                         onPressed: () => onMore(item),
                       ),
                     ),
-                  if (item.isFolder) Icon(Icons.chevron_right_rounded, color: colors.text3),
+                  if (!hoverCapable && item.isFolder) ...[
+                    const SizedBox(width: Space.xs),
+                    Icon(Icons.chevron_right_rounded, color: colors.text3),
+                  ],
                 ],
               ),
             ),
@@ -1311,13 +1326,15 @@ class _BlobImagePreviewState extends State<_BlobImagePreview> {
       _done = true;
       return;
     }
-    unawaited(sync.blobBytes(widget.blobId).then((bytes) {
-      if (!mounted) return;
-      setState(() {
-        _bytes = bytes;
-        _done = true;
-      });
-    }));
+    unawaited(
+      sync.blobBytes(widget.blobId).then((bytes) {
+        if (!mounted) return;
+        setState(() {
+          _bytes = bytes;
+          _done = true;
+        });
+      }),
+    );
   }
 
   @override
