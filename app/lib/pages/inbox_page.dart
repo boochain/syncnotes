@@ -406,17 +406,19 @@ class InboxPageState extends State<InboxPage> {
           child: CenteredHeader(
             title: '收件箱',
             showTitle: roomy,
-            status: _StatusLine(sync: sync, total: rows.length),
+            status: _StatusLine(sync: sync, total: rows.length, compact: !roomy),
             action: create,
             controls: [
               filters,
-              RoundIconButton(
-                buttonKey: const Key('inboxSearchToggle'),
-                icon: Icons.search_rounded,
-                tooltip: '搜索（Ctrl F）',
-                active: searchOpen,
-                onTap: searchOpen ? _closeSearch : _openSearch,
-              ),
+              // Phone: the app bar already has the one search button.
+              if (roomy || searchOpen)
+                RoundIconButton(
+                  buttonKey: const Key('inboxSearchToggle'),
+                  icon: Icons.search_rounded,
+                  tooltip: '搜索（Ctrl F）',
+                  active: searchOpen,
+                  onTap: searchOpen ? _closeSearch : _openSearch,
+                ),
               viewToggle,
             ],
             below: [
@@ -932,9 +934,12 @@ class _Breadcrumb extends StatelessWidget {
 }
 
 class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.sync, required this.total});
+  const _StatusLine({required this.sync, required this.total, this.compact = false});
   final SyncController? sync;
   final int total;
+
+  /// Phone width: drop the long detail so the line never truncates.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -946,7 +951,7 @@ class _StatusLine extends StatelessWidget {
     final unread = sync.items.values.where((i) => i.lifecycle == Lifecycle.active && sync.itemAppearsUnread(i)).length;
     final parts = <String>[
       syncStatusLabel(sync.status),
-      if (sync.statusDetail != null) sync.statusDetail!,
+      if (sync.statusDetail != null && !compact) sync.statusDetail!,
       '$total 项',
       if (unread > 0) '$unread 未读',
       if (sync.outbox.isNotEmpty) '待发送 ${sync.outbox.length}',

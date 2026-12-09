@@ -427,9 +427,14 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
   final searchBtn = find.byKey(const Key('inboxSearchToggle'));
   // One centered group: filter · search · view toggle.
   _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
-  expect(r(filters).right, lessThan(r(searchBtn).left));
-  expect(r(searchBtn).right, lessThan(r(toggle).left));
-  _near('control row baseline', r(filters).center.dy, r(searchBtn).center.dy);
+  if (searchBtn.evaluate().isEmpty) {
+    // Phone: the app bar owns the single search button (no duplicate).
+    expect(find.byKey(const Key('narrowSearch')), findsOneWidget);
+  } else {
+    expect(r(filters).right, lessThan(r(searchBtn).left));
+    expect(r(searchBtn).right, lessThan(r(toggle).left));
+    _near('control row baseline', r(filters).center.dy, r(searchBtn).center.dy);
+  }
   _near('control row baseline (toggle)', r(filters).center.dy, r(toggle).center.dy);
   g.xs.add(center);
   for (final label in ['文件夹', '今天', '昨天']) {
