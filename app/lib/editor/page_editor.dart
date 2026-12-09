@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -14,6 +16,7 @@ import '../pages/inbox_actions.dart';
 import '../tasks/actions.dart';
 import '../widgets/overlay_card.dart';
 import 'block.dart';
+import 'markdown.dart';
 import 'block_tile.dart';
 import 'page_session.dart';
 import 'page_tree.dart';
@@ -257,6 +260,33 @@ class PageEditorState extends State<PageEditor> {
     } catch (e) {
       _say('选择图片失败：$e');
     }
+  }
+
+  String _markdown() => exportPageMarkdown(_session.doc);
+
+  String _markdownFileName() {
+    final raw = _session.doc.title.trim().isEmpty ? '未命名页面' : _session.doc.title.trim();
+    final safe = raw.replaceAll(RegExp(r'[\\/:*?"<>|\n\r]'), '_');
+    return '${safe.length > 80 ? safe.substring(0, 80) : safe}.md';
+  }
+
+  Future<void> _exportMarkdown() async {
+    try {
+      final where = await saveBytesAs(
+        suggestedName: _markdownFileName(),
+        bytes: utf8.encode(_markdown()),
+        mimeType: 'text/markdown',
+        typeGroup: const XTypeGroup(label: 'Markdown', extensions: ['md'], mimeTypes: ['text/markdown']),
+      );
+      if (where != null) _say('已导出：$where');
+    } catch (e) {
+      _say('导出失败：$e');
+    }
+  }
+
+  Future<void> _copyMarkdown() async {
+    await Clipboard.setData(ClipboardData(text: _markdown()));
+    _say('已复制为 Markdown');
   }
 
   void _say(String message) {
@@ -700,6 +730,19 @@ class PageEditorState extends State<PageEditor> {
                 }
               : null,
           icon: const Icon(Icons.redo, size: 20),
+        ),
+        PopupMenuButton<String>(
+          key: const Key('noteMore'),
+          tooltip: '更多',
+          icon: const Icon(Icons.more_horiz, size: 20),
+          onSelected: (value) {
+            if (value == 'markdown') unawaited(_exportMarkdown());
+            if (value == 'copy') unawaited(_copyMarkdown());
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(value: 'markdown', child: Text('导出为 Markdown')),
+            PopupMenuItem(value: 'copy', child: Text('复制为 Markdown')),
+          ],
         ),
         TextButton(
           key: const Key('noteSave'),
