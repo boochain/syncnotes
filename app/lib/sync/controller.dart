@@ -8,6 +8,8 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../platform/open_path.dart';
+
+import '../editor/block_tree.dart';
 import 'api.dart';
 import 'backup.dart';
 import 'backup_io.dart';
@@ -834,6 +836,47 @@ class SyncController extends ChangeNotifier {
     }
     _transferPaint = now;
     notifyListeners();
+  }
+
+  /// Copy a note/page with its blocks (nesting kept), or any other item with
+  /// its payload. Attachments are shared by id, not copied. Returns the copy.
+  Future<Item?> duplicateItem(String id) async {
+    final source = items[id];
+    if (source == null || session == null) return null;
+    final payload = Map<String, dynamic>.from(source.payload);
+    for (final key in const ['conflict', 'conflict_of', 'conflict_revision', 'pinned', 'read_at']) {
+      payload.remove(key);
+    }
+    for (final key in const ['title', 'name', 'filename']) {
+      final v = payload[key];
+      if (v is String && v.isNotEmpty) payload[key] = '$v 副本';
+    }
+    final copy = await enqueueRecord(
+      type: source.type,
+      parentId: source.parentId,
+      payload: payload,
+      flush: false,
+    );
+    if (isNoteType(source.type)) {
+      final blockIds = blockIdsBelongingTo(source.id, items);
+      final remap = <String, String>{for (final b in blockIds) b: _uuid.v4()};
+      final ordered = blockIds.toList()
+        ..sort((a, b) =>
+            ((items[a]?.payload['order'] as num?) ?? 0).compareTo((items[b]?.payload['order'] as num?) ?? 0));
+      for (final blockId in ordered) {
+        final block = items[blockId]!;
+        final parent = block.parentId;
+        await enqueueRecord(
+          id: remap[blockId],
+          type: 'block',
+          parentId: parent == source.id ? copy.id : (remap[parent] ?? copy.id),
+          payload: Map<String, dynamic>.from(block.payload),
+          flush: false,
+        );
+      }
+    }
+    unawaited(syncNow());
+    return items[copy.id] ?? copy;
   }
 
   Future<void> moveTo(String id, String? folderId) async {

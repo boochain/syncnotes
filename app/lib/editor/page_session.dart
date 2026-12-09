@@ -6,6 +6,7 @@ import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import 'block.dart';
+import 'block_tree.dart';
 import 'document.dart';
 
 /// Loads a page and its blocks from [SyncController], and flushes edits
@@ -34,7 +35,7 @@ class PageSession extends ChangeNotifier {
     final page = sync.items[pageId];
     if (page == null) throw StateError('找不到页面');
     final blockItems = <(String, String?, int, Map<String, dynamic>)>[];
-    final belonging = _blockIdsBelongingTo(pageId, sync.items);
+    final belonging = blockIdsBelongingTo(pageId, sync.items);
     for (final item in sync.items.values) {
       if (item.type != 'block') continue;
       if (!belonging.contains(item.id)) continue;
@@ -63,23 +64,7 @@ class PageSession extends ChangeNotifier {
     }
   }
 
-  static Set<String> _blockIdsBelongingTo(String pageId, Map<String, Item> items) {
-    final ids = <String>{};
-    var changed = true;
-    while (changed) {
-      changed = false;
-      for (final item in items.values) {
-        if (item.type != 'block' || item.lifecycle != Lifecycle.active) continue;
-        if (ids.contains(item.id)) continue;
-        final parent = item.parentId;
-        if (parent == pageId || (parent != null && ids.contains(parent))) {
-          ids.add(item.id);
-          changed = true;
-        }
-      }
-    }
-    return ids;
-  }
+
 
   void markPageDirty() {
     _pageDirty = true;
@@ -304,6 +289,3 @@ class PageSession extends ChangeNotifier {
   }
 }
 
-/// True when a block item is part of [pageId]'s tree (exported for tests).
-Set<String> blockIdsBelongingTo(String pageId, Map<String, Item> items) =>
-    PageSession._blockIdsBelongingTo(pageId, items);

@@ -86,6 +86,16 @@ Future<void> showItemActions({
               Navigator.pop(context);
               await showMovePicker(context: context, sync: sync, item: item);
             }),
+            if (item.type != 'folder')
+              _action(context, key: 'actionDuplicate', label: '创建副本', onTap: () async {
+                Navigator.pop(context);
+                final copy = await sync.duplicateItem(item.id);
+                if (copy != null && context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(content: Text('已创建副本：${copy.displayTitle}')),
+                  );
+                }
+              }),
             _action(context, key: 'actionTrash', label: '移入回收站', danger: true, onTap: () async {
               Navigator.pop(context);
               await sync.trashItem(item.id);
