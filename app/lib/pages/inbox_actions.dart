@@ -67,6 +67,21 @@ Future<void> showItemActions({
                 await sync.markItemRead(item, unread: !sync.itemAppearsUnread(item));
               },
             ),
+            _action(
+              context,
+              key: 'actionPin',
+              label: isPinned(item) ? '取消置顶' : '置顶',
+              onTap: () async {
+                Navigator.pop(context);
+                await sync.enqueueUpdate(item.id, payload: {'pinned': !isPinned(item)});
+              },
+            ),
+            _action(context, key: 'actionTags', label: '标签', onTap: () async {
+              Navigator.pop(context);
+              if (!context.mounted) return;
+              final tags = await showTagEditor(context: context, sync: sync, current: itemTags(item));
+              if (tags != null) await sync.enqueueUpdate(item.id, payload: {'tags': tags});
+            }),
             _action(context, key: 'actionMove', label: '移动到文件夹', onTap: () async {
               Navigator.pop(context);
               await showMovePicker(context: context, sync: sync, item: item);
@@ -301,5 +316,118 @@ Future<({String name, int? size})?> promptFileMeta(BuildContext context) async {
   } finally {
     name.dispose();
     size.dispose();
+  }
+}
+
+/// Edit the tags of one item. Suggestions come from tags already in use.
+Future<List<String>?> showTagEditor({
+  required BuildContext context,
+  required SyncController sync,
+  required List<String> current,
+}) {
+  return showOverlayCard<List<String>>(
+    context: context,
+    builder: (context) => OverlayCard(child: _TagEditor(sync: sync, current: current)),
+  );
+}
+
+class _TagEditor extends StatefulWidget {
+  const _TagEditor({required this.sync, required this.current});
+  final SyncController sync;
+  final List<String> current;
+
+  @override
+  State<_TagEditor> createState() => _TagEditorState();
+}
+
+class _TagEditorState extends State<_TagEditor> {
+  late List<String> _tags = normalizeTags(widget.current);
+  final _field = TextEditingController();
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  void _add(String text) {
+    setState(() {
+      _tags = normalizeTags([..._tags, text]);
+      _field.clear();
+    });
+  }
+
+  bool _has(String tag) => _tags.any((t) => t.toLowerCase() == tag.toLowerCase());
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final suggestions = [
+      for (final (tag, _) in allTags(widget.sync.items.values))
+        if (!_has(tag)) tag,
+    ].take(12).toList();
+    return Padding(
+      padding: const EdgeInsets.all(Space.l),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('标签', style: AppText.title.style.copyWith(color: colors.text)),
+          const SizedBox(height: Space.m),
+          if (_tags.isNotEmpty)
+            Wrap(
+              spacing: Space.xs,
+              runSpacing: Space.xs,
+              children: [
+                for (final tag in _tags)
+                  InputChip(
+                    key: Key('tagChip-$tag'),
+                    label: Text('#$tag'),
+                    onDeleted: () => setState(() => _tags = [for (final t in _tags) if (t != tag) t]),
+                  ),
+              ],
+            ),
+          const SizedBox(height: Space.s),
+          TextField(
+            key: const Key('tagField'),
+            controller: _field,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: '输入标签，回车添加；逗号或空格可分隔',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
+            ),
+            onSubmitted: (v) => _add(v),
+          ),
+          if (suggestions.isNotEmpty) ...[
+            const SizedBox(height: Space.s),
+            Wrap(
+              spacing: Space.xs,
+              runSpacing: Space.xs,
+              children: [
+                for (final tag in suggestions)
+                  ActionChip(
+                    key: Key('tagSuggest-$tag'),
+                    label: Text('#$tag'),
+                    onPressed: () => _add(tag),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: Space.m),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+              const SizedBox(width: Space.s),
+              FilledButton(
+                key: const Key('tagSave'),
+                onPressed: () => Navigator.pop(context, normalizeTags([..._tags, _field.text])),
+                child: const Text('保存'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

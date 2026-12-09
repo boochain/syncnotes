@@ -181,8 +181,10 @@ bool wouldCycle({
   }
 }
 
-/// Unfinished first, then priority (urgent → default), then older created_at first.
+/// Pinned first, then unfinished, then priority (urgent → default), then older created_at first.
 int compareInboxItems(Item a, Item b) {
+  final pinned = (isPinned(b) ? 1 : 0).compareTo(isPinned(a) ? 1 : 0);
+  if (pinned != 0) return pinned;
   final done = (a.done ? 1 : 0).compareTo(b.done ? 1 : 0);
   if (done != 0) return done;
   final p = a.priority.index.compareTo(b.priority.index);
@@ -245,13 +247,18 @@ List<Item> selectInboxItems({
   required bool Function(String type) kindMatches,
   String? folderId,
   String query = '',
+  String? tag,
 }) {
   final searching = query.trim().isNotEmpty;
+  final tagKey = tag?.trim().toLowerCase();
   final list = items.values.where((item) {
     if (item.lifecycle != Lifecycle.active) return false;
     if (item.type == 'block') return false;
     if (isCalendarType(item.type)) return false;
     if (!kindMatches(item.type)) return false;
+    if (tagKey != null && tagKey.isNotEmpty && !itemTags(item).any((t) => t.toLowerCase() == tagKey)) {
+      return false;
+    }
     if (searching) return matchesQuery(item, query) || blockTextMatches(item, items, query);
     if (folderId == null) return isInboxRoot(item, items);
     return item.parentId == folderId;
@@ -281,4 +288,55 @@ List<Item> folderAncestors(String? folderId, Map<String, Item> all) {
     id = item.parentId;
   }
   return out.reversed.toList();
+}
+
+/// `payload.pinned` on notes, pages, folders and files.
+bool isPinned(Item item) => item.payload['pinned'] == true;
+
+/// `payload.tags`: a list of short labels, unique case-insensitively.
+List<String> itemTags(Item item) {
+  final raw = item.payload['tags'];
+  if (raw is! List) return const [];
+  final out = <String>[];
+  for (final t in raw) {
+    if (t is! String) continue;
+    final tag = t.trim().replaceFirst(RegExp(r'^#'), '');
+    if (tag.isEmpty) continue;
+    if (out.any((o) => o.toLowerCase() == tag.toLowerCase())) continue;
+    out.add(tag);
+  }
+  return out;
+}
+
+List<String> normalizeTags(Iterable<String> tags) {
+  final out = <String>[];
+  for (final t in tags) {
+    for (final piece in t.split(RegExp(r'[,，\s]+'))) {
+      final tag = piece.trim().replaceFirst(RegExp(r'^#'), '');
+      if (tag.isEmpty) continue;
+      if (out.any((o) => o.toLowerCase() == tag.toLowerCase())) continue;
+      out.add(tag);
+    }
+  }
+  return out;
+}
+
+/// Tags in use across the account, most used first.
+List<(String, int)> allTags(Iterable<Item> items) {
+  final counts = <String, int>{};
+  final names = <String, String>{};
+  for (final item in items) {
+    if (item.lifecycle != Lifecycle.active) continue;
+    for (final tag in itemTags(item)) {
+      final key = tag.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+      names.putIfAbsent(key, () => tag);
+    }
+  }
+  final keys = counts.keys.toList()
+    ..sort((a, b) {
+      final c = counts[b]!.compareTo(counts[a]!);
+      return c != 0 ? c : names[a]!.compareTo(names[b]!);
+    });
+  return [for (final k in keys) (names[k]!, counts[k]!)];
 }

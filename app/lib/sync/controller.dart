@@ -862,11 +862,13 @@ class SyncController extends ChangeNotifier {
     InboxKind kind = InboxKind.all,
     String? folderId,
     String query = '',
+    String? tag,
   }) {
     return selectInboxItems(
       items: items,
       kindMatches: kind.matches,
       folderId: folderId,
+      tag: tag,
       query: query,
     );
   }

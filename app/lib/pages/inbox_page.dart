@@ -41,6 +41,7 @@ enum InboxView { list, canvas }
 
 class InboxPageState extends State<InboxPage> {
   InboxFilter _filter = InboxFilter.all;
+  String? _tag;
   InboxView _view = InboxView.list;
   final _composer = TextEditingController();
   final _search = TextEditingController();
@@ -309,7 +310,7 @@ class InboxPageState extends State<InboxPage> {
   }
 
   Widget _inboxBody(BuildContext context, AppColors colors, SyncController? sync, bool wide) {
-    final rows = sync == null ? const <Item>[] : sync.inboxItems(kind: _kind, folderId: _folderId, query: _query);
+    final rows = sync == null ? const <Item>[] : sync.inboxItems(kind: _kind, folderId: _folderId, query: _query, tag: _tag);
     return LayoutBuilder(
       builder: (context, constraints) {
         final roomy = constraints.maxWidth >= 640;
@@ -360,6 +361,7 @@ class InboxPageState extends State<InboxPage> {
                   ],
                 ),
               ),
+              if (sync != null) _tagBar(colors, sync),
               if (sync != null && _folderId != null) ...[
                 const SizedBox(height: Space.s),
                 _Breadcrumb(
@@ -448,6 +450,54 @@ class InboxPageState extends State<InboxPage> {
           ],
         );
       },
+    );
+  }
+
+  /// Tags in use, as a horizontal strip of chips. Tapping one filters the inbox.
+  Widget _tagBar(AppColors colors, SyncController sync) {
+    final tags = allTags(sync.items.values);
+    if (tags.isEmpty && _tag == null) return const SizedBox.shrink();
+    final accent = CategoryTint(colors.accent, colors.accent.withValues(alpha: colors.isDark ? 0.20 : 0.12));
+    Widget chip({required Key key, required String label, required VoidCallback onTap, bool selected = false}) => Padding(
+          padding: const EdgeInsets.only(right: Space.xs),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: key,
+              borderRadius: BorderRadius.circular(Radii.small),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: MetaChip(
+                  label: label,
+                  icon: selected ? Icons.close_rounded : Icons.tag_rounded,
+                  tint: selected ? accent : null,
+                  strong: selected,
+                ),
+              ),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.s),
+      child: SingleChildScrollView(
+        key: const Key('inboxTagBar'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            if (_tag != null)
+              chip(
+                key: const Key('inboxTagClear'),
+                label: _tag!,
+                selected: true,
+                onTap: () => setState(() => _tag = null),
+              ),
+            for (final (tag, count) in tags)
+              if (_tag == null || tag.toLowerCase() != _tag!.toLowerCase())
+                chip(key: Key('inboxTag-$tag'), label: '$tag · $count', onTap: () => setState(() => _tag = tag)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -866,8 +916,9 @@ class _ItemList extends StatelessWidget {
     final now = DateTime.now();
     // Folders stay on top (Files / Finder); everything else is grouped by day.
     final folders = items.where((i) => i.isFolder).toList();
+    final pinned = items.where((i) => !i.isFolder && isPinned(i)).toList();
     final groups = <DateBucket, List<Item>>{};
-    for (final item in items.where((i) => !i.isFolder)) {
+    for (final item in items.where((i) => !i.isFolder && !isPinned(i))) {
       final b = item.createdAt == 0 && item.updatedAt == 0 ? DateBucket.earlier : dateBucket(stamp(item), now: now);
       groups.putIfAbsent(b, () => []).add(item);
     }
@@ -899,6 +950,7 @@ class _ItemList extends StatelessWidget {
             padding: padding,
             sliver: SliverMainAxisGroup(
               slivers: [
+                if (pinned.isNotEmpty) section('置顶', pinned.length, pinned),
                 if (folders.isNotEmpty) section('文件夹', folders.length, folders),
                 for (final b in DateBucket.values)
                   if (groups[b] != null) section(dateBucketLabel(b), groups[b]!.length, groups[b]!),
@@ -1035,6 +1087,7 @@ class _InboxRow extends StatelessWidget {
           icon: Icons.warning_amber_rounded,
           tint: CategoryTint(colors.warning, colors.warning.withValues(alpha: 0.14)),
         ),
+      for (final tag in itemTags(item)) MetaChip(label: tag, icon: Icons.tag_rounded),
       if (path != null && path.isNotEmpty) MetaChip(label: path, icon: Icons.folder_outlined),
     ];
 
