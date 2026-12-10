@@ -424,17 +424,18 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
   final filters = find.byType(PillSegmented<InboxFilter>);
   final toggle = find.byType(PillSegmented<InboxView>);
   final searchBtn = find.byKey(const Key('inboxSearchToggle'));
-  final create = r(find.byKey(const Key('inboxCreate')));
   if (phone) {
+    // One + on phone: the composer's. No duplicate 新建 in the header.
+    expect(find.byKey(const Key('inboxCreate')), findsNothing);
+    expect(find.byKey(const Key('inboxComposerAttach')), findsOneWidget);
     // Phone: the status is the app bar subtitle, 2dp under the title, and
     // 新建 ends the one centered control row.
     final title = r(find.descendant(of: find.byKey(const Key('narrowTitle')), matching: find.text('收件箱')));
     final gap = r(status).top - title.bottom;
     expect(gap, inInclusiveRange(0, 4), reason: 'title to status gap $gap');
-    _near('control group center', (r(filters).left + create.right) / 2, center);
-    _near('new button row', create.center.dy, r(toggle).center.dy);
+    _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
   } else {
-    _near('new button right', create.right, right);
+    _near('new button right', r(find.byKey(const Key('inboxCreate'))).right, right);
     // One centered group: filter · search · view toggle.
     _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
   }

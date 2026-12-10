@@ -82,14 +82,20 @@ class MainActivity : FlutterActivity() {
         preferHighRefreshRate()
     }
 
-    /// 选择显示器支持的最高刷新率（主流 120Hz 手机），让 Flutter 按 vsync 跑满，而不是锁在 60。
+    /// 选择显示器在当前分辨率下支持的最高刷新率（90/120/144Hz），让 Flutter 按 vsync 跑满，
+    /// 而不是被系统锁在 60。只在同分辨率的模式里挑，避免切分辨率造成黑屏闪烁；
+    /// 同时设置 preferredRefreshRate，部分厂商系统只认这个字段。
     private fun preferHighRefreshRate() {
         val display = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
-        val modes = display?.supportedModes ?: return
-        val best = modes.maxWithOrNull(compareBy<android.view.Display.Mode> { it.refreshRate }.thenBy { it.physicalWidth })
-            ?: return
+        display ?: return
+        val current = display.mode
+        val best = display.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
         val params = window.attributes
+        if (params.preferredDisplayModeId == best.modeId && params.preferredRefreshRate == best.refreshRate) return
         params.preferredDisplayModeId = best.modeId
+        params.preferredRefreshRate = best.refreshRate
         window.attributes = params
     }
 

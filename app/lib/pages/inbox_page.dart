@@ -415,7 +415,8 @@ class InboxPageState extends State<InboxPage> {
             title: '收件箱',
             showTitle: roomy,
             status: _StatusLine(sync: sync, total: rows.length, compact: !roomy),
-            action: create,
+            // Phone: one + only, in the composer (or the FAB on 笔记/文件).
+            action: roomy ? create : null,
             controls: [
               filters,
               // Phone: the app bar already has the one search button.
@@ -525,9 +526,15 @@ class InboxPageState extends State<InboxPage> {
                         controller: _composer,
                         sending: _sending,
                         onSend: () => _send(sync),
-                        onAttach: () => _createFile(sync),
-                        onNewPage: () => _createNote(sync),
+                        onCreate: (v) => _onCreate(sync, v),
                       ),
+                    ),
+                  // Phone, 笔记/文件 (no composer): the M3 FAB carries the same menu.
+                  if (!showComposer && !roomy && sync != null)
+                    Positioned(
+                      right: gutter,
+                      bottom: Space.l,
+                      child: _createFab(colors, sync),
                     ),
                 ],
               ),
@@ -667,41 +674,47 @@ class InboxPageState extends State<InboxPage> {
       tooltip: '新建',
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
-      onSelected: (value) {
-        switch (value) {
-          case 'note':
-            _createNote(sync);
-          case 'template':
-            _createFromTemplate(sync);
-          case 'folder':
-            _createFolder(sync);
-          case 'file':
-            _createFile(sync);
-        }
-      },
-      itemBuilder: (context) => [
-        _menuItem('note', 'inboxCreateNote', Icons.description_outlined, '新建页面', 'page'),
-        _menuItem('template', 'inboxCreateTemplate', Icons.copy_all_outlined, '从模板新建', 'page'),
-        _menuItem('folder', 'inboxCreateFolder', Icons.create_new_folder_outlined, '新建文件夹', 'folder'),
-        _menuItem('file', 'inboxCreateFile', Icons.upload_file_rounded, '添加文件', 'file'),
-      ],
+      onSelected: (value) => _onCreate(sync, value),
+      itemBuilder: (context) => createMenuEntries(),
       child: PrimaryActionChip(label: '新建', compact: compact, menu: true),
     );
   }
 
-  PopupMenuItem<String> _menuItem(String value, String key, IconData icon, String label, String tint) {
-    final colors = AppColors.ofContext(context);
-    final t = CategoryTint.of(tint, colors);
-    return PopupMenuItem(
-      key: Key(key),
-      value: value,
-      height: 40,
-      child: Row(
-        children: [
-          TintedIconTile(icon: icon, tint: t, size: 26),
-          const SizedBox(width: Space.m - 2),
-          Text(label),
-        ],
+  void _onCreate(SyncController sync, String value) {
+    switch (value) {
+      case 'note':
+        _createNote(sync);
+      case 'template':
+        _createFromTemplate(sync);
+      case 'folder':
+        _createFolder(sync);
+      case 'file':
+        _createFile(sync);
+    }
+  }
+
+  /// M3 FAB (56dp, 16dp corners) for phone 笔记/文件, where the composer is hidden.
+  Widget _createFab(AppColors colors, SyncController sync) {
+    return PopupMenuButton<String>(
+      key: const Key('inboxCreateFab'),
+      tooltip: '新建',
+      position: PopupMenuPosition.over,
+      offset: const Offset(0, -(4 * 44.0 + 16 + 8)),
+      onSelected: (value) => _onCreate(sync, value),
+      itemBuilder: (context) => createMenuEntries(),
+      child: Container(
+        width: 56,
+        height: 56,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: colors.accentFill,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: const [
+            BoxShadow(color: Color(0x1F000000), blurRadius: 3, offset: Offset(0, 1)),
+            BoxShadow(color: Color(0x24000000), blurRadius: 8, offset: Offset(0, 4)),
+          ],
+        ),
+        child: Icon(Icons.add_rounded, size: 24, color: colors.onAccent),
       ),
     );
   }
@@ -728,15 +741,14 @@ class _Composer extends StatefulWidget {
     required this.controller,
     required this.sending,
     required this.onSend,
-    required this.onAttach,
-    required this.onNewPage,
+    required this.onCreate,
   });
 
   final TextEditingController controller;
   final bool sending;
   final VoidCallback onSend;
-  final VoidCallback onAttach;
-  final VoidCallback onNewPage;
+  /// 'file' | 'note' | 'template' | 'folder'.
+  final ValueChanged<String> onCreate;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -802,18 +814,10 @@ class _ComposerState extends State<_Composer> {
             key: const Key('inboxComposerAttach'),
             tooltip: '添加',
             position: PopupMenuPosition.over,
-            offset: const Offset(0, -120),
-            onSelected: (v) => v == 'file' ? widget.onAttach() : widget.onNewPage(),
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'file',
-                child: ListTile(dense: true, leading: Icon(Icons.attach_file_rounded), title: Text('添加文件')),
-              ),
-              PopupMenuItem(
-                value: 'page',
-                child: ListTile(dense: true, leading: Icon(Icons.description_outlined), title: Text('新建页面')),
-              ),
-            ],
+            // Opens above the button, its bottom 8dp over the composer.
+            offset: const Offset(0, -(4 * 44.0 + 16 + 8)),
+            onSelected: widget.onCreate,
+            itemBuilder: (context) => createMenuEntries(fileFirst: true),
             child: Container(
               width: 40,
               height: 40,
@@ -1388,4 +1392,30 @@ class _BlobImagePreviewState extends State<_BlobImagePreview> {
       ),
     );
   }
+}
+
+
+/// One 新建 menu for every entry point (desktop header, phone composer, FAB):
+/// monochrome line icons, 44dp rows.
+List<PopupMenuEntry<String>> createMenuEntries({bool fileFirst = false}) {
+  PopupMenuItem<String> item(String value, String key, IconData icon, String label) => PopupMenuItem(
+    key: Key(key),
+    value: value,
+    height: 44,
+    child: Row(
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: Space.m),
+        Text(label),
+      ],
+    ),
+  );
+  final file = item('file', 'inboxCreateFile', Icons.attach_file_rounded, '添加文件');
+  return [
+    if (fileFirst) file,
+    item('note', 'inboxCreateNote', Icons.description_outlined, '新建页面'),
+    item('template', 'inboxCreateTemplate', Icons.copy_all_outlined, '从模板新建'),
+    item('folder', 'inboxCreateFolder', Icons.create_new_folder_outlined, '新建文件夹'),
+    if (!fileFirst) file,
+  ];
 }
