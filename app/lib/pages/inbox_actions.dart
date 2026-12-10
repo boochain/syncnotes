@@ -5,6 +5,7 @@ import '../platform/share_out.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -34,7 +35,7 @@ List<ItemMenuEntry> itemMenuEntries({
       ItemMenuEntry(
         key: 'actionKeepOriginal',
         label: '保留原条目，丢弃这份冲突副本',
-        icon: Icons.restore_rounded,
+        icon: AppIcons.restore,
         group: 0,
         onSelected: () => sync.resolveConflict(item.id, keepCopy: false),
       ),
@@ -42,7 +43,7 @@ List<ItemMenuEntry> itemMenuEntries({
     ItemMenuEntry(
       key: 'actionOpen',
       label: item.isFolder ? '打开文件夹' : '打开',
-      icon: Icons.open_in_new_rounded,
+      icon: AppIcons.open,
       group: 1,
       onSelected: () => onOpen(item),
     ),
@@ -50,28 +51,28 @@ List<ItemMenuEntry> itemMenuEntries({
       ItemMenuEntry(
         key: 'actionDone',
         label: item.done ? '标为未完成' : '标为已完成',
-        icon: item.done ? Icons.undo_rounded : Icons.check_rounded,
+        icon: item.done ? AppIcons.undo : AppIcons.check,
         group: 1,
         onSelected: () => toggleItemDone(context, sync, item),
       ),
     ItemMenuEntry(
       key: 'actionPin',
       label: isPinned(item) ? '取消置顶' : '置顶',
-      icon: Icons.push_pin_outlined,
+      icon: AppIcons.pin,
       group: 1,
       onSelected: () => sync.enqueueUpdate(item.id, payload: {'pinned': !isPinned(item)}),
     ),
     ItemMenuEntry(
       key: 'actionRead',
       label: unread ? '标为已读' : '标为未读',
-      icon: unread ? Icons.drafts_outlined : Icons.mark_email_unread_outlined,
+      icon: unread ? AppIcons.markRead : AppIcons.markUnread,
       group: 1,
       onSelected: () => sync.markItemRead(item, unread: !unread),
     ),
     ItemMenuEntry(
       key: 'actionPriority',
       label: '优先级：${priorityLabel(item.priority)}',
-      icon: Icons.flag_outlined,
+      icon: AppIcons.flag,
       group: 2,
       onSelected: () {
         if (context.mounted) showPriorityPicker(context: context, sync: sync, item: item);
@@ -80,7 +81,7 @@ List<ItemMenuEntry> itemMenuEntries({
     ItemMenuEntry(
       key: 'actionTags',
       label: '标签',
-      icon: Icons.sell_outlined,
+      icon: AppIcons.tag,
       group: 2,
       onSelected: () async {
         if (!context.mounted) return;
@@ -91,7 +92,7 @@ List<ItemMenuEntry> itemMenuEntries({
     ItemMenuEntry(
       key: 'actionMove',
       label: '移动到文件夹',
-      icon: Icons.drive_file_move_outline,
+      icon: AppIcons.moveFolder,
       group: 2,
       onSelected: () {
         if (context.mounted) showMovePicker(context: context, sync: sync, item: item);
@@ -101,7 +102,7 @@ List<ItemMenuEntry> itemMenuEntries({
       ItemMenuEntry(
         key: 'actionCopy',
         label: '复制正文',
-        icon: Icons.content_copy_rounded,
+        icon: AppIcons.copy,
         group: 3,
         overflow: true,
         onSelected: () => Clipboard.setData(ClipboardData(text: item.bodyText)),
@@ -110,7 +111,7 @@ List<ItemMenuEntry> itemMenuEntries({
       ItemMenuEntry(
         key: 'actionShare',
         label: '分享',
-        icon: Icons.ios_share_rounded,
+        icon: AppIcons.share,
         group: 3,
         overflow: true,
         onSelected: () {
@@ -121,7 +122,7 @@ List<ItemMenuEntry> itemMenuEntries({
       ItemMenuEntry(
         key: 'actionDuplicate',
         label: '创建副本',
-        icon: Icons.copy_all_outlined,
+        icon: AppIcons.duplicate,
         group: 3,
         overflow: true,
         onSelected: () async {
@@ -135,7 +136,7 @@ List<ItemMenuEntry> itemMenuEntries({
       ItemMenuEntry(
         key: 'actionSaveTemplate',
         label: '另存为模板',
-        icon: Icons.bookmark_add_outlined,
+        icon: AppIcons.bookmarkAdd,
         group: 3,
         overflow: true,
         onSelected: () async {
@@ -148,7 +149,7 @@ List<ItemMenuEntry> itemMenuEntries({
     ItemMenuEntry(
       key: 'actionTrash',
       label: '移入回收站',
-      icon: Icons.delete_outline_rounded,
+      icon: AppIcons.trash(),
       danger: true,
       group: 4,
       onSelected: () async {
@@ -242,7 +243,7 @@ Future<void> showPriorityPicker({
                               ),
                             ),
                           ),
-                          if (item.priority == p) Icon(Icons.check_rounded, size: m.icon, color: colors.accent),
+                          if (item.priority == p) Icon(AppIcons.check, size: m.icon, color: colors.accent),
                         ],
                       ),
                     ),
@@ -277,7 +278,7 @@ Future<void> showMovePicker({required BuildContext context, required SyncControl
               ListTile(
                 key: const Key('moveToRoot'),
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.inbox_outlined),
+                leading: Icon(AppIcons.inbox()),
                 title: const Text('收件箱根目录'),
                 onTap: () => Navigator.pop(context, ''),
               ),
@@ -289,7 +290,7 @@ Future<void> showMovePicker({required BuildContext context, required SyncControl
                       ListTile(
                         key: Key('moveTo-${folder.id}'),
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.folder_outlined),
+                        leading: Icon(AppIcons.folder),
                         title: Text(folder.displayTitle),
                         onTap: () => Navigator.pop(context, folder.id),
                       ),

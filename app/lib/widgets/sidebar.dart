@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
@@ -71,12 +72,12 @@ class AppSidebar extends StatelessWidget {
   static const _secondary = [ShellDestination.transfers, ShellDestination.trash, ShellDestination.settings];
 
   static IconData iconFor(ShellDestination dest, {bool filled = false}) => switch (dest) {
-    ShellDestination.inbox => filled ? Icons.inbox_rounded : Icons.inbox_outlined,
-    ShellDestination.tasks => filled ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
-    ShellDestination.calendar => filled ? Icons.calendar_month_rounded : Icons.calendar_month_outlined,
-    ShellDestination.settings => filled ? Icons.settings_rounded : Icons.settings_outlined,
-    ShellDestination.trash => filled ? Icons.delete_rounded : Icons.delete_outline_rounded,
-    ShellDestination.transfers => filled ? Icons.swap_vert_circle_rounded : Icons.swap_vert_rounded,
+    ShellDestination.inbox => AppIcons.inbox(filled: filled),
+    ShellDestination.tasks => AppIcons.tasks(filled: filled),
+    ShellDestination.calendar => AppIcons.calendar(filled: filled),
+    ShellDestination.settings => AppIcons.settings(filled: filled),
+    ShellDestination.trash => AppIcons.trash(filled: filled),
+    ShellDestination.transfers => AppIcons.transfers(filled: filled),
   };
 
   @override
@@ -98,7 +99,7 @@ class AppSidebar extends StatelessWidget {
               _railButton(
                 colors,
                 key: const Key('sidebarQuickSwitch'),
-                icon: Icons.search_rounded,
+                icon: AppIcons.search,
                 tooltip: '搜索 (Ctrl+K)',
                 onTap: onQuickSwitch!,
               ),
@@ -203,14 +204,14 @@ class AppSidebar extends StatelessWidget {
             _iconButton(
               key: const Key('sidebarThemeToggle'),
               tooltip: colors.isDark ? '切换到浅色' : '切换到深色',
-              icon: colors.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              icon: colors.isDark ? AppIcons.lightMode : AppIcons.darkMode,
               onPressed: onToggleTheme!,
             ),
           if (wide)
             _iconButton(
               key: const Key('sidebarToggle'),
               tooltip: '收起侧边栏 (Ctrl+\\)',
-              icon: Icons.keyboard_double_arrow_left_rounded,
+              icon: AppIcons.sidebarCollapse,
               onPressed: onToggleCollapsed,
             ),
         ],
@@ -236,7 +237,7 @@ class AppSidebar extends StatelessWidget {
               children: [
                 SizedBox(
                   width: wide ? 20 : 24,
-                  child: Icon(Icons.search_rounded, size: wide ? 20 : 22, color: colors.text3),
+                  child: Icon(AppIcons.search, size: wide ? 20 : 22, color: colors.text3),
                 ),
                 SizedBox(width: wide ? Space.s + 2 : Space.m),
                 Expanded(
@@ -262,7 +263,7 @@ class AppSidebar extends StatelessWidget {
             _iconButton(
               key: const Key('sidebarNewPage'),
               tooltip: '新建页面',
-              icon: Icons.add_rounded,
+              icon: AppIcons.add,
               onPressed: onCreatePage!,
               size: 26,
             ),
@@ -280,7 +281,7 @@ class AppSidebar extends StatelessWidget {
       child: Row(
         children: [
           const SizedBox(width: Space.s + 2),
-          SizedBox(width: 20, child: Icon(Icons.note_add_outlined, size: 18, color: colors.text3)),
+          SizedBox(width: 20, child: Icon(AppIcons.pageAdd, size: 18, color: colors.text3)),
           const SizedBox(width: Space.s + 2),
           Text('新建第一个页面', style: AppText.body.style.copyWith(color: colors.text3)),
         ],
@@ -294,14 +295,14 @@ class AppSidebar extends StatelessWidget {
         : _iconButton(
             key: const Key('windowSizeToggle'),
             tooltip: (windowExpanded ?? true) ? '收起为小窗' : '展开窗口',
-            icon: (windowExpanded ?? true) ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
+            icon: (windowExpanded ?? true) ? AppIcons.windowCompact : AppIcons.windowExpand,
             onPressed: onToggleWindow!,
           );
     final expand = (wide && collapsed)
         ? _iconButton(
             key: const Key('sidebarToggle'),
             tooltip: '展开侧边栏 (Ctrl+\\)',
-            icon: Icons.keyboard_double_arrow_right_rounded,
+            icon: AppIcons.sidebarExpand,
             onPressed: onToggleCollapsed,
           )
         : null;
@@ -483,7 +484,7 @@ class AppSidebar extends StatelessWidget {
               child: Center(
                 child: emoji != null && emoji.isNotEmpty
                     ? Text(emoji, style: TextStyle(fontSize: wide ? 14 : 18, height: 1))
-                    : Icon(Icons.description_outlined, size: wide ? 20 : 22, color: on ? colors.accent : colors.text3),
+                    : Icon(AppIcons.page, size: wide ? 20 : 22, color: on ? colors.accent : colors.text3),
               ),
             ),
             SizedBox(width: wide ? Space.s + 2 : Space.m),
@@ -505,7 +506,7 @@ class AppSidebar extends StatelessWidget {
                   child: AnimatedRotation(
                     turns: expanded ? 0.25 : 0,
                     duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.micro,
-                    child: Icon(Icons.chevron_right_rounded, size: wide ? 16 : 20, color: colors.text3),
+                    child: Icon(AppIcons.chevronRight, size: wide ? 16 : 20, color: colors.text3),
                   ),
                 ),
               ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
@@ -55,7 +56,7 @@ Future<void> showItemMenu(
     moreEntry = ItemMenuEntry(
       key: 'actionMoreSubmenu',
       label: '更多…',
-      icon: Icons.more_horiz_rounded,
+      icon: AppIcons.more,
       group: 3,
       onSelected: () {},
     );
@@ -245,7 +246,7 @@ class _MenuRow extends StatelessWidget {
             style: AppText.body.style.copyWith(color: fg),
           ),
         ),
-        if (submenu) Icon(Icons.chevron_right_rounded, size: iconSize, color: colors.text3),
+        if (submenu) Icon(AppIcons.chevronRight, size: iconSize, color: colors.text3),
       ],
     );
   }
@@ -416,7 +417,7 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
                             child: Opacity(
                               opacity: progress,
                               child: Icon(
-                                widget.done ? Icons.undo_rounded : Icons.check_rounded,
+                                widget.done ? AppIcons.undo : AppIcons.check,
                                 color: Colors.white,
                                 size: m.icon + 4,
                               ),
@@ -525,7 +526,7 @@ class LeadIcon extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
     final glyph = done
-        ? Icon(Icons.check_rounded, size: m == Metrics.desktop ? 18 : 22, color: colors.success)
+        ? Icon(AppIcons.check, size: m == Metrics.desktop ? 18 : 22, color: colors.success)
         : emoji != null && emoji!.isNotEmpty
         ? Text(emoji!, style: TextStyle(fontSize: m.leadGlyph - 2, height: 1))
         : Icon(icon, size: m.leadGlyph, color: colors.text2);

@@ -6,6 +6,7 @@ import '../sync/backup.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
@@ -219,8 +220,8 @@ class TrashPageState extends State<TrashPage> {
                             child: EmptyState(
                               key: const Key('trashEmpty'),
                               icon: _search.text.trim().isEmpty
-                                  ? Icons.delete_outline_rounded
-                                  : Icons.search_off_rounded,
+                                  ? AppIcons.trash()
+                                  : AppIcons.search,
                               title: _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
                               message: _search.text.trim().isEmpty ? '删除的内容会先放在这里，可以随时恢复。' : '换个关键词再试试。',
                               tint: 'folder',
@@ -267,7 +268,7 @@ class TrashPageState extends State<TrashPage> {
       focusNode: _searchFocus,
       decoration: InputDecoration(
         hintText: '搜索已删除的条目…',
-        prefixIcon: Icon(Icons.search_rounded, size: m.icon),
+        prefixIcon: Icon(AppIcons.search, size: m.icon),
         prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
         contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
         isDense: true,
@@ -307,21 +308,21 @@ class TrashPageState extends State<TrashPage> {
     return [
       RoundIconButton(
         buttonKey: const Key('trashSearchToggle'),
-        icon: Icons.search_rounded,
+        icon: AppIcons.search,
         tooltip: '搜索（Ctrl F）',
         active: searchOpen,
         onTap: searchOpen ? _closeSearch : _openSearch,
       ),
       RoundIconButton(
         buttonKey: const Key('trashSelectToggle'),
-        icon: Icons.checklist_rounded,
+        icon: AppIcons.selectMode,
         tooltip: '选择',
         onTap: items.isEmpty ? null : () => setState(() => _selecting = true),
       ),
       Builder(
         builder: (btnContext) => RoundIconButton(
           buttonKey: const Key('trashEmptyButton'),
-          icon: Icons.delete_sweep_outlined,
+          icon: AppIcons.emptyTrash,
           tooltip: '清空回收站',
           onTap: items.isEmpty ? null : () => _empty(sync, anchor: globalRectOf(btnContext)),
         ),
@@ -335,13 +336,13 @@ class TrashPageState extends State<TrashPage> {
       ItemMenuEntry(
         key: 'trashRestore-${item.id}',
         label: '恢复',
-        icon: Icons.restore_rounded,
+        icon: AppIcons.restore,
         onSelected: () => _restore(sync, [item.id], anchor: globalRectOf(context)),
       ),
       ItemMenuEntry(
         key: 'trashPurge-${item.id}',
         label: '永久删除',
-        icon: Icons.delete_forever_outlined,
+        icon: AppIcons.deleteForever,
         danger: true,
         group: 1,
         onSelected: () => _purge(sync, [item.id], anchor: globalRectOf(context)),
@@ -390,7 +391,7 @@ class TrashPageState extends State<TrashPage> {
                           builder: (btnCtx) => IconButton(
                             key: Key('trashMore-${item.id}'),
                             tooltip: '更多操作',
-                            icon: Icon(Icons.more_horiz_rounded, size: m.icon + 4),
+                            icon: Icon(AppIcons.more, size: m.icon + 4),
                             style: IconButton.styleFrom(
                               minimumSize: Size.square(m.trailing - 4),
                               fixedSize: Size.square(m.trailing - 4),
@@ -418,7 +419,7 @@ class TrashPageState extends State<TrashPage> {
         lead: _selecting
             ? Center(
                 child: Icon(
-                  checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                  checked ? AppIcons.checkCircle : AppIcons.circle,
                   key: Key('trashCheck-${item.id}'),
                   size: m.leadGlyph,
                   color: checked ? colors.accent : colors.text3,

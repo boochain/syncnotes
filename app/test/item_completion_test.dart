@@ -7,6 +7,7 @@ import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
 import 'package:syncnotes/tasks/model.dart';
+import 'package:syncnotes/theme/app_icons.dart';
 import 'package:syncnotes/theme/tokens.dart';
 
 /// Completion without a leading checkbox: swipe, long-press menu, right-click
@@ -132,9 +133,9 @@ void main() {
     expect(r.height, closeTo(card.height, 0.5));
     expect(card.left, greaterThan(0)); // never touches the window edge
     // Slim 3px bar holds no cramped glyph; the check moves to the leading slot.
-    expect(find.descendant(of: bar, matching: find.byIcon(Icons.check_rounded)), findsNothing);
+    expect(find.descendant(of: bar, matching: find.byIcon(AppIcons.check)), findsNothing);
     expect(
-      find.descendant(of: find.byKey(const Key('taskLead-t2')), matching: find.byIcon(Icons.check_rounded)),
+      find.descendant(of: find.byKey(const Key('taskLead-t2')), matching: find.byIcon(AppIcons.check)),
       findsOneWidget,
     );
     final titleWidget = tester.widget<Text>(find.byKey(const Key('taskTitle-t2')));

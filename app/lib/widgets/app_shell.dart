@@ -17,6 +17,7 @@ import '../tasks/actions.dart';
 import '../tasks/model.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import 'wallpaper.dart';
 import '../theme/motion.dart';
@@ -489,7 +490,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                 key: const Key('openDrawer'),
                 iconSize: 24,
                 tooltip: '打开菜单',
-                icon: Icon(Icons.menu_rounded, color: colors.text),
+                icon: Icon(AppIcons.menu, color: colors.text),
                 onPressed: toggleSidebar,
               ),
             ),
@@ -502,7 +503,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                 key: const Key('narrowSearch'),
                 iconSize: 24,
                 tooltip: '搜索',
-                icon: Icon(Icons.search_rounded, color: colors.text),
+                icon: Icon(AppIcons.search, color: colors.text),
                 onPressed: _quickSwitch,
               ),
             ),

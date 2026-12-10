@@ -12,6 +12,7 @@ import '../tasks/lists.dart';
 import '../tasks/model.dart';
 import '../tasks/plan.dart';
 import '../tasks/progress.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -194,7 +195,7 @@ class TasksPageState extends State<TasksPage> {
                           padding: const EdgeInsets.only(right: Space.xs),
                           child: _RailItem(
                             key: Key('taskTag-${_tag!}'),
-                            icon: Icons.tag_rounded,
+                            icon: AppIcons.hash,
                             label: _tag!,
                             selected: true,
                             compact: true,
@@ -206,7 +207,7 @@ class TasksPageState extends State<TasksPage> {
                           padding: const EdgeInsets.only(right: Space.xs),
                           child: _RailItem(
                             key: Key('taskTag-$t'),
-                            icon: Icons.tag_rounded,
+                            icon: AppIcons.hash,
                             label: t,
                             count: count,
                             selected: _tag?.toLowerCase() == t.toLowerCase(),
@@ -258,7 +259,7 @@ class TasksPageState extends State<TasksPage> {
                       if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
                         _RailItem(
                           key: Key('taskTag-${_tag!}'),
-                          icon: Icons.tag_rounded,
+                          icon: AppIcons.hash,
                           label: _tag!,
                           selected: true,
                           onTap: () => toggleTag(_tag!),
@@ -266,7 +267,7 @@ class TasksPageState extends State<TasksPage> {
                       for (final (t, count) in tags)
                         _RailItem(
                           key: Key('taskTag-$t'),
-                          icon: Icons.tag_rounded,
+                          icon: AppIcons.hash,
                           label: t,
                           count: count,
                           selected: _tag?.toLowerCase() == t.toLowerCase(),
@@ -285,15 +286,15 @@ class TasksPageState extends State<TasksPage> {
   }
 
   static IconData _listIcon(SmartList list) => switch (list) {
-    SmartList.overview => Icons.space_dashboard_outlined,
-    SmartList.today => Icons.wb_sunny_outlined,
-    SmartList.upcoming => Icons.event_outlined,
-    SmartList.overdue => Icons.error_outline_rounded,
-    SmartList.inProgress => Icons.timelapse_rounded,
-    SmartList.atRisk => Icons.report_gmailerrorred_outlined,
-    SmartList.incomplete => Icons.radio_button_unchecked_rounded,
-    SmartList.done => Icons.task_alt_rounded,
-    SmartList.milestone => Icons.flag_outlined,
+    SmartList.overview => AppIcons.overview,
+    SmartList.today => AppIcons.today,
+    SmartList.upcoming => AppIcons.upcoming,
+    SmartList.overdue => AppIcons.overdue,
+    SmartList.inProgress => AppIcons.inProgress,
+    SmartList.atRisk => AppIcons.atRisk,
+    SmartList.incomplete => AppIcons.circle,
+    SmartList.done => AppIcons.checkCircleOutline,
+    SmartList.milestone => AppIcons.flag,
   };
 
   Widget _taskMain(
@@ -317,7 +318,7 @@ class TasksPageState extends State<TasksPage> {
       decoration: InputDecoration(
         hintText: '搜索任务…',
         isDense: true,
-        prefixIcon: Icon(Icons.search_rounded, size: m.icon),
+        prefixIcon: Icon(AppIcons.search, size: m.icon),
         prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
         contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
         fillColor: paneFill(context, colors),
@@ -334,17 +335,17 @@ class TasksPageState extends State<TasksPage> {
           PopupMenuItem(value: s, height: m.rowOneLine, child: Text('按${taskSortLabel(s)}')),
       ],
       child: IgnorePointer(
-        child: RoundIconButton(icon: Icons.swap_vert_rounded, tooltip: '排序：${taskSortLabel(_sort)}', onTap: () {}),
+        child: RoundIconButton(icon: AppIcons.sort, tooltip: '排序：${taskSortLabel(_sort)}', onTap: () {}),
       ),
     );
     final board = PillSegmented<String>(
       selected: _board,
       iconOnly: !rail,
       onChanged: (v) => setState(() => _board = v),
-      segments: const [
-        Segment(key: Key('taskBoard-list'), value: 'list', label: '列表', icon: Icons.view_list_rounded),
-        Segment(key: Key('taskBoard-gantt'), value: 'gantt', label: '甘特', icon: Icons.view_timeline_outlined),
-        Segment(key: Key('taskBoard-burndown'), value: 'burndown', label: '燃尽', icon: Icons.show_chart_rounded),
+      segments: [
+        Segment(key: const Key('taskBoard-list'), value: 'list', label: '列表', icon: AppIcons.viewList),
+        Segment(key: const Key('taskBoard-gantt'), value: 'gantt', label: '甘特', icon: AppIcons.viewTimeline),
+        Segment(key: const Key('taskBoard-burndown'), value: 'burndown', label: '燃尽', icon: AppIcons.viewBurndown),
       ],
     );
     final create = sync == null
@@ -360,7 +361,7 @@ class TasksPageState extends State<TasksPage> {
     final listBody = rows.isEmpty
         ? EmptyState(
             key: const Key('taskEmpty'),
-            icon: sync == null ? Icons.lock_outline_rounded : Icons.task_alt_rounded,
+            icon: sync == null ? AppIcons.lock : AppIcons.checkCircleOutline,
             title: sync == null ? '登录后即可建立任务' : (_query.isNotEmpty ? '没有匹配的任务' : '${smartListLabel(_list)}里没有任务'),
             message: sync == null ? null : '还没有符合条件的任务。点「新建」添加一项，或把页面里的待办块加入任务仪表盘。',
             tint: 'task',
@@ -416,7 +417,7 @@ class TasksPageState extends State<TasksPage> {
                     board,
                     RoundIconButton(
                       buttonKey: const Key('taskSearchToggle'),
-                      icon: Icons.search_rounded,
+                      icon: AppIcons.search,
                       tooltip: '搜索（Ctrl F）',
                       active: searchOpen,
                       onTap: searchOpen ? _closeSearch : _openSearch,
@@ -567,7 +568,7 @@ class TasksPageState extends State<TasksPage> {
     ItemMenuEntry(
       key: 'taskActionOpen',
       label: '打开',
-      icon: Icons.open_in_new_rounded,
+      icon: AppIcons.open,
       onSelected: () {
         final item = sync.items[task.id];
         if (item != null) openTask(item);
@@ -576,13 +577,13 @@ class TasksPageState extends State<TasksPage> {
     ItemMenuEntry(
       key: 'taskActionDone',
       label: task.isDone ? '标为未完成' : '标为已完成',
-      icon: task.isDone ? Icons.undo_rounded : Icons.check_rounded,
+      icon: task.isDone ? AppIcons.undo : AppIcons.check,
       onSelected: () => _toggleDone(sync, task),
     ),
     ItemMenuEntry(
       key: 'taskActionTags',
       label: '标签',
-      icon: Icons.sell_outlined,
+      icon: AppIcons.tag,
       onSelected: () async {
         if (!mounted) return;
         final tags = await showTagEditor(context: context, sync: sync, current: taskTags(task));
@@ -592,7 +593,7 @@ class TasksPageState extends State<TasksPage> {
     ItemMenuEntry(
       key: 'taskActionTrash',
       label: '移入回收站',
-      icon: Icons.delete_outline_rounded,
+      icon: AppIcons.trash(),
       danger: true,
       group: 1,
       onSelected: () async {
@@ -650,7 +651,7 @@ class TasksPageState extends State<TasksPage> {
           // menu action.
           lead: LeadIcon(
             key: Key('taskLead-${task.id}'),
-            icon: task.milestone ? Icons.flag_outlined : Icons.assignment_outlined,
+            icon: task.milestone ? AppIcons.flag : AppIcons.task,
             done: task.isDone,
           ),
           title: Text(

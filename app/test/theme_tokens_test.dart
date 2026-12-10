@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncnotes/theme/app_icons.dart';
 import 'package:syncnotes/theme/colors.dart';
 import 'package:syncnotes/theme/motion.dart';
 import 'package:syncnotes/theme/theme.dart';
@@ -125,5 +127,17 @@ void main() {
     expect(light.statusBarIconBrightness, Brightness.dark);
     expect(dark.statusBarIconBrightness, Brightness.light);
     expect(light.statusBarColor, Colors.transparent);
+  });
+
+  test('AppIcons switches to Fluent icons on desktop and Material icons on Android', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    expect(useFluentIcons, isFalse);
+    expect(AppIcons.inbox(), Icons.inbox_outlined);
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    expect(useFluentIcons, isTrue);
+    expect(AppIcons.inbox(), isNot(Icons.inbox_outlined));
+    expect(AppIcons.inbox().fontPackage, 'fluentui_system_icons');
   });
 }

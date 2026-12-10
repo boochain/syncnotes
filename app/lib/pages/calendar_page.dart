@@ -28,6 +28,7 @@ import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../tasks/model.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
@@ -617,7 +618,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _navArrow(colors, Icons.chevron_left_rounded, '上一段', _shiftPrev),
+          _navArrow(colors, AppIcons.chevronLeft, '上一段', _shiftPrev),
           InkWell(
             key: const Key('calendarToday'),
             onTap: _goToday,
@@ -628,7 +629,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               ),
             ),
           ),
-          _navArrow(colors, Icons.chevron_right_rounded, '下一段', _shiftNext),
+          _navArrow(colors, AppIcons.chevronRight, '下一段', _shiftNext),
         ],
       ),
     );
@@ -649,7 +650,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final options = Builder(
       builder: (context) => RoundIconButton(
         buttonKey: const Key('calendarViewMenu'),
-        icon: wide ? Icons.tune_rounded : Icons.view_module_outlined,
+        icon: wide ? AppIcons.options : AppIcons.viewGrid,
         tooltip: wide ? '视图选项' : '视图',
         onTap: () => unawaited(_pickView(includeViews: !wide)),
       ),
@@ -772,7 +773,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           _EventRow(
             height: 36,
             compact: true,
-            leading: Icon(Icons.notifications_none_rounded, color: colors.text3, size: 16),
+            leading: Icon(AppIcons.notification, color: colors.text3, size: 16),
             title: r.title,
             trailing: Text(_hmLabel(r.fireAt), style: AppText.caption.style.copyWith(color: colors.text3)),
             onTap: () => openItemId(r.itemId, from: context),
@@ -993,7 +994,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           IconButton(
             tooltip: '在这天新建',
             onPressed: () => unawaited(_create(day: _selected)),
-            icon: const Icon(Icons.add_rounded, size: 20),
+            icon: Icon(AppIcons.add, size: 20),
           ),
       ],
     );

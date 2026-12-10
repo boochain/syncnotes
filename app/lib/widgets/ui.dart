@@ -6,6 +6,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -677,17 +678,17 @@ class PrimaryActionChip extends StatelessWidget {
       child: compact
           ? Tooltip(
               message: label,
-              child: Icon(Icons.add_rounded, size: 20, color: colors.onAccent),
+              child: Icon(AppIcons.add, size: 20, color: colors.onAccent),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.add_rounded, size: 16, color: colors.onAccent),
+                Icon(AppIcons.add, size: 16, color: colors.onAccent),
                 const SizedBox(width: Space.xs + 2),
                 Text(label, style: AppText.bodyStrong.style.copyWith(color: colors.onAccent)),
                 if (menu) ...[
                   const SizedBox(width: Space.xs),
-                  Icon(Icons.expand_more_rounded, size: 16, color: colors.onAccent.withValues(alpha: 0.85)),
+                  Icon(AppIcons.chevronDown, size: 16, color: colors.onAccent.withValues(alpha: 0.85)),
                 ],
               ],
             ),

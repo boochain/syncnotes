@@ -8,6 +8,7 @@ import '../app.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -385,9 +386,9 @@ class InboxPageState extends State<InboxPage> {
           iconOnly: true,
           selected: _view,
           onChanged: (v) => setState(() => _view = v),
-          segments: const [
-            Segment(value: InboxView.list, label: '列表', icon: Icons.view_agenda_outlined, key: Key('inboxViewList')),
-            Segment(value: InboxView.canvas, label: '画布', icon: Icons.dashboard_outlined, key: Key('inboxViewCanvas')),
+          segments: [
+            Segment(value: InboxView.list, label: '列表', icon: AppIcons.viewList, key: const Key('inboxViewList')),
+            Segment(value: InboxView.canvas, label: '画布', icon: AppIcons.viewCanvas, key: const Key('inboxViewCanvas')),
           ],
         );
         final filters = PillSegmented<InboxFilter>(
@@ -423,7 +424,7 @@ class InboxPageState extends State<InboxPage> {
               if (wide || searchOpen)
                 RoundIconButton(
                   buttonKey: const Key('inboxSearchToggle'),
-                  icon: Icons.search_rounded,
+                  icon: AppIcons.search,
                   tooltip: '搜索（Ctrl F）',
                   active: searchOpen,
                   onTap: searchOpen ? _closeSearch : _openSearch,
@@ -563,7 +564,7 @@ class InboxPageState extends State<InboxPage> {
                 padding: const EdgeInsets.all(2),
                 child: MetaChip(
                   label: label,
-                  icon: selected ? Icons.close_rounded : Icons.tag_rounded,
+                  icon: selected ? AppIcons.close : AppIcons.hash,
                   tint: selected ? accent : null,
                   strong: selected,
                 ),
@@ -606,12 +607,12 @@ class InboxPageState extends State<InboxPage> {
         decoration: InputDecoration(
           hintText: '搜索标题、正文或文件名…',
           fillColor: paneFill(context, colors),
-          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+          prefixIcon: Icon(AppIcons.search, size: 18),
           prefixIconConstraints: const BoxConstraints(minWidth: 36),
           suffixIcon: _query.isNotEmpty
               ? IconButton(
                   tooltip: '清除',
-                  icon: const Icon(Icons.close_rounded, size: 16),
+                  icon: Icon(AppIcons.close, size: 16),
                   onPressed: () => setState(() {
                     _search.clear();
                     _query = '';
@@ -662,10 +663,10 @@ class InboxPageState extends State<InboxPage> {
   }
 
   IconData _filterIcon(InboxFilter f) => switch (f) {
-    InboxFilter.all => Icons.all_inbox_rounded,
-    InboxFilter.messages => Icons.chat_bubble_outline_rounded,
-    InboxFilter.notes => Icons.description_outlined,
-    InboxFilter.files => Icons.folder_outlined,
+    InboxFilter.all => AppIcons.inbox(),
+    InboxFilter.messages => AppIcons.message,
+    InboxFilter.notes => AppIcons.page,
+    InboxFilter.files => AppIcons.folder,
   };
 
   Widget _createMenu(AppColors colors, SyncController sync, {bool compact = false}) {
@@ -714,7 +715,7 @@ class InboxPageState extends State<InboxPage> {
             BoxShadow(color: Color(0x24000000), blurRadius: 8, offset: Offset(0, 4)),
           ],
         ),
-        child: Icon(Icons.add_rounded, size: 24, color: colors.onAccent),
+        child: Icon(AppIcons.add, size: 24, color: colors.onAccent),
       ),
     );
   }
@@ -823,7 +824,7 @@ class _ComposerState extends State<_Composer> {
               height: 40,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: colors.fill, shape: BoxShape.circle),
-              child: Icon(Icons.add_rounded, size: 22, color: colors.text2),
+              child: Icon(AppIcons.add, size: 22, color: colors.text2),
             ),
           ),
           const SizedBox(width: Space.s),
@@ -871,7 +872,7 @@ class _ComposerState extends State<_Composer> {
                           padding: const EdgeInsets.all(11),
                           child: CircularProgressIndicator(strokeWidth: 2, color: colors.text3),
                         )
-                      : Icon(Icons.arrow_upward_rounded, size: 20, color: ready ? colors.onAccent : colors.text3),
+                      : Icon(AppIcons.send, size: 20, color: ready ? colors.onAccent : colors.text3),
                 ),
               ),
             ),
@@ -934,14 +935,14 @@ class _Breadcrumb extends StatelessWidget {
       spacing: 0,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        crumb(const Key('inboxCrumbRoot'), '全部', folderId == null ? null : onRoot, icon: Icons.home_outlined),
+        crumb(const Key('inboxCrumbRoot'), '全部', folderId == null ? null : onRoot, icon: AppIcons.home),
         for (final folder in crumbs) ...[
-          Icon(Icons.chevron_right_rounded, size: 16, color: colors.text3),
+          Icon(AppIcons.chevronRight, size: 16, color: colors.text3),
           crumb(
             Key('inboxCrumb-${folder.id}'),
             folder.displayTitle,
             folder.id == folderId ? null : () => onOpen(folder.id),
-            icon: Icons.folder_outlined,
+            icon: AppIcons.folder,
           ),
         ],
       ],
@@ -1163,14 +1164,14 @@ class _InboxRow extends StatelessWidget {
         ? 'image'
         : (TaskRecord.isTaskItem(item) ? 'task' : item.type);
     final icon = switch (kind) {
-      'link' => Icons.link_rounded,
-      'image' => Icons.image_outlined,
-      'message' => Icons.chat_bubble_outline_rounded,
-      'note' => Icons.sticky_note_2_outlined,
-      'page' => Icons.description_outlined,
-      'folder' => Icons.folder_outlined,
-      'file' => Icons.insert_drive_file_outlined,
-      'task' => Icons.assignment_outlined,
+      'link' => AppIcons.link,
+      'image' => AppIcons.image,
+      'message' => AppIcons.message,
+      'note' => AppIcons.note,
+      'page' => AppIcons.page,
+      'folder' => AppIcons.folder,
+      'file' => AppIcons.file,
+      'task' => AppIcons.task,
       _ => typeIcon(item.type),
     };
     final emoji = item.isNoteLike ? item.payload['icon'] as String? : null;
@@ -1255,7 +1256,7 @@ class _InboxRow extends StatelessWidget {
                         builder: (context) => IconButton(
                           key: Key('inboxMore-${item.id}'),
                           tooltip: '更多操作',
-                          icon: Icon(Icons.more_horiz_rounded, size: m.icon + 4),
+                          icon: Icon(AppIcons.more, size: m.icon + 4),
                           style: IconButton.styleFrom(
                             minimumSize: Size.square(m.trailing - 4),
                             fixedSize: Size.square(m.trailing - 4),
@@ -1302,7 +1303,7 @@ class _InboxRow extends StatelessWidget {
                 Transform.translate(
                   offset: Offset((m.icon + 4) * 0.36, 0),
                   child: Icon(
-                    Icons.chevron_right_rounded,
+                    AppIcons.chevronRight,
                     key: Key('inboxChevron-${item.id}'),
                     size: m.icon + 4,
                     color: colors.text3,
@@ -1449,12 +1450,12 @@ List<PopupMenuEntry<String>> createMenuEntries({bool fileFirst = false}) {
       ],
     ),
   );
-  final file = item('file', 'inboxCreateFile', Icons.attach_file_rounded, '添加文件');
+  final file = item('file', 'inboxCreateFile', AppIcons.attach, '添加文件');
   return [
     if (fileFirst) file,
-    item('note', 'inboxCreateNote', Icons.description_outlined, '新建页面'),
-    item('template', 'inboxCreateTemplate', Icons.copy_all_outlined, '从模板新建'),
-    item('folder', 'inboxCreateFolder', Icons.create_new_folder_outlined, '新建文件夹'),
+    item('note', 'inboxCreateNote', AppIcons.page, '新建页面'),
+    item('template', 'inboxCreateTemplate', AppIcons.duplicate, '从模板新建'),
+    item('folder', 'inboxCreateFolder', AppIcons.folderAdd, '新建文件夹'),
     if (!fileFirst) file,
   ];
 }

@@ -7,6 +7,7 @@ import '../platform/support.dart';
 import '../sync/app_lock.dart';
 import '../sync/backup.dart';
 import '../sync/controller.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -33,7 +34,7 @@ class SettingsPageState extends State<SettingsPage> {
     final lock = AppLock(prefs);
     return _SettingRow(
       key: const Key('settingsAppLock'),
-      icon: Icons.lock_outline_rounded,
+      icon: AppIcons.lock,
       tint: 'task',
       title: '应用锁',
       subtitle: lock.enabled ? '已开启。回到前台时需要输入 PIN。' : '用 4–12 位 PIN 锁住这台设备上的界面（不加密数据）。',
@@ -109,7 +110,7 @@ class SettingsPageState extends State<SettingsPage> {
         subtitle: subtitle,
         danger: danger,
         onTap: onTap,
-        trailing: Icon(Icons.chevron_right_rounded, size: 20, color: colors.text3),
+        trailing: Icon(AppIcons.chevronRight, size: 20, color: colors.text3),
       );
     }
 
@@ -122,7 +123,7 @@ class SettingsPageState extends State<SettingsPage> {
             '${sync?.appSettings.wallpaperPath != null ? 'Windows 上不使用背景模糊。' : ''}',
         children: [
           _SettingRow(
-            icon: Icons.contrast_rounded,
+            icon: AppIcons.themeContrast,
             tint: 'page',
             title: '主题',
             subtitle: '浅色、深色或跟随系统',
@@ -136,26 +137,26 @@ class SettingsPageState extends State<SettingsPage> {
                   key: Key('theme-${ThemeMode.system}'),
                   value: ThemeMode.system,
                   label: '跟随系统',
-                  icon: narrow ? null : Icons.brightness_auto_outlined,
+                  icon: narrow ? null : AppIcons.themeContrast,
                 ),
                 Segment(
                   key: Key('theme-${ThemeMode.light}'),
                   value: ThemeMode.light,
                   label: '浅色',
-                  icon: narrow ? null : Icons.light_mode_outlined,
+                  icon: narrow ? null : AppIcons.lightMode,
                 ),
                 Segment(
                   key: Key('theme-${ThemeMode.dark}'),
                   value: ThemeMode.dark,
                   label: '深色',
-                  icon: narrow ? null : Icons.dark_mode_outlined,
+                  icon: narrow ? null : AppIcons.darkMode,
                 ),
               ],
             ),
           ),
           if (sync != null)
             _SettingRow(
-              icon: Icons.wallpaper_rounded,
+              icon: AppIcons.wallpaper,
               tint: 'image',
               title: '壁纸',
               subtitle: sync.appSettings.wallpaperPath == null
@@ -199,7 +200,7 @@ class SettingsPageState extends State<SettingsPage> {
           children: [
             toggle(
               key: const Key('settingsNotifications'),
-              icon: Icons.notifications_none_rounded,
+              icon: AppIcons.notification,
               tint: 'calendar',
               title: '通知',
               subtitle: '应用内提醒。关闭后不再弹出本地通知。',
@@ -211,7 +212,7 @@ class SettingsPageState extends State<SettingsPage> {
             ),
             toggle(
               key: const Key('settingsGlobalRead'),
-              icon: Icons.mark_chat_read_outlined,
+              icon: AppIcons.markRead,
               tint: 'message',
               title: '默认全局已读',
               subtitle: sync.appSettings.globalRead ? '在一台设备上标为已读后，其他设备也会同步。' : '已读只记在这台设备上（默认）。打开后改为全局同步。',
@@ -228,7 +229,7 @@ class SettingsPageState extends State<SettingsPage> {
           children: [
             action(
               const Key('settingsSyncNow'),
-              Icons.sync_rounded,
+              AppIcons.sync,
               'message',
               '立即同步',
               () => _syncNow(context, sync),
@@ -236,16 +237,16 @@ class SettingsPageState extends State<SettingsPage> {
             ),
             action(
               const Key('settingsBackup'),
-              Icons.inventory_2_outlined,
+              AppIcons.box,
               'file',
               '备份',
               () => _backup(context, sync),
               subtitle: '打包全部内容，保存到本机',
             ),
-            action(const Key('settingsExport'), Icons.ios_share_rounded, 'file', '导出', () => _export(context, sync)),
+            action(const Key('settingsExport'), AppIcons.share, 'file', '导出', () => _export(context, sync)),
             action(
               const Key('settingsRestore'),
-              Icons.restore_rounded,
+              AppIcons.restore,
               'task',
               '恢复',
               () => _restore(context, sync),
@@ -253,14 +254,14 @@ class SettingsPageState extends State<SettingsPage> {
             ),
             action(
               const Key('settingsImportV08'),
-              Icons.move_to_inbox_outlined,
+              AppIcons.download,
               'folder',
               '导入 0.8 备份',
               () => _importV08(context, sync),
             ),
             action(
               const Key('settingsClearCache'),
-              Icons.cleaning_services_outlined,
+              AppIcons.clean,
               'note',
               '清缓存重同步',
               () => _clearCache(context, sync),
@@ -274,14 +275,14 @@ class SettingsPageState extends State<SettingsPage> {
             _appLockTile(colors),
             action(
               const Key('settingsChangePassword'),
-              Icons.password_rounded,
+              AppIcons.password,
               'link',
               '修改密码',
               () => _promptChangePassword(context, sync),
             ),
             action(
               const Key('settingsNewRecovery'),
-              Icons.key_rounded,
+              AppIcons.key,
               'note',
               '重新生成恢复码',
               () => _promptNewRecovery(context, sync),
@@ -289,7 +290,7 @@ class SettingsPageState extends State<SettingsPage> {
             ),
             _SettingRow(
               key: const Key('settingsTransportPin'),
-              icon: Icons.fingerprint_rounded,
+              icon: AppIcons.fingerprint,
               tint: 'page',
               title: '传输指纹',
               subtitle: sync.session?.transportPin ?? '—',
@@ -304,7 +305,7 @@ class SettingsPageState extends State<SettingsPage> {
             ),
             action(
               const Key('settingsClearPin'),
-              Icons.gpp_maybe_outlined,
+              AppIcons.shieldAlert,
               'calendar',
               '清除服务器指纹',
               () => _clearPin(context, sync),
@@ -319,7 +320,7 @@ class SettingsPageState extends State<SettingsPage> {
           children: [
             toggle(
               key: const Key('settingsCloseToTray'),
-              icon: Icons.close_fullscreen_rounded,
+              icon: AppIcons.windowCompact,
               tint: 'file',
               title: '关闭窗口时最小化到托盘',
               subtitle: (sync?.appSettings.closeToTray ?? true)
@@ -351,7 +352,7 @@ class SettingsPageState extends State<SettingsPage> {
             ),
             toggle(
               key: const Key('settingsAutoStart'),
-              icon: Icons.rocket_launch_outlined,
+              icon: AppIcons.rocket,
               tint: 'link',
               title: '开机自启',
               subtitle: '登录系统时启动 SyncNotes。不会附加 --hidden，是否藏进托盘由「启动时最小化」决定。',
@@ -371,7 +372,7 @@ class SettingsPageState extends State<SettingsPage> {
                     },
             ),
             _SettingRow(
-              icon: Icons.power_settings_new_rounded,
+              icon: AppIcons.power,
               tint: 'calendar',
               title: '退出程序',
               subtitle: '结束 SyncNotes。打开「关闭窗口时最小化到托盘」后，点窗口的关闭按钮不会退出。',
@@ -505,7 +506,7 @@ class SettingsPageState extends State<SettingsPage> {
               OutlinedButton.icon(
                 key: const Key('settingsLogout'),
                 onPressed: sync.logout,
-                icon: const Icon(Icons.logout_rounded, size: 16),
+                icon: Icon(AppIcons.logout, size: 16),
                 label: const Text('退出登录'),
               ),
             ],

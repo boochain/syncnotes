@@ -5,6 +5,7 @@ import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../sync/transfers.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../widgets/item_card.dart';
@@ -47,8 +48,8 @@ class TransfersPage extends StatelessWidget {
           ),
           Expanded(
             child: active.isEmpty && files.isEmpty
-                ? const EmptyState(
-                    icon: Icons.swap_vert_rounded,
+                ? EmptyState(
+                    icon: AppIcons.transfers(),
                     title: '没有传输',
                     message: '还没有文件。可在收件箱里添加文件，或从其它应用分享进来。',
                     tint: 'file',
@@ -101,7 +102,7 @@ class TransfersPage extends StatelessWidget {
       key: Key('transfer-job-${job.id}'),
       lead: Center(
         child: Icon(
-          job.direction == TransferDirection.upload ? Icons.upload_rounded : Icons.download_rounded,
+          job.direction == TransferDirection.upload ? AppIcons.upload : AppIcons.download,
           size: m.leadGlyph,
           color: job.phase == TransferPhase.error ? colors.danger : colors.text2,
         ),
@@ -160,7 +161,7 @@ class TransfersPage extends StatelessWidget {
     final image = const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'bmp'}.contains(ext);
     return ItemRowContent(
       key: Key('transfer-${file.id}'),
-      lead: LeadIcon(icon: image ? Icons.image_outlined : typeIcon('file')),
+      lead: LeadIcon(icon: image ? AppIcons.image : typeIcon('file')),
       title: Text(
         name,
         maxLines: 1,

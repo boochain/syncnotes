@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import 'models.dart';
 
@@ -77,14 +78,14 @@ String typeLabel(String type) => switch (type) {
 };
 
 IconData typeIcon(String type) => switch (type) {
-  'message' => Icons.chat_bubble_outline,
-  'note' => Icons.sticky_note_2_outlined,
-  'page' => Icons.description_outlined,
-  'block' => Icons.notes_outlined,
-  'file' => Icons.insert_drive_file_outlined,
-  'folder' => Icons.folder_outlined,
-  'task' => Icons.check_circle_outline,
-  _ => Icons.inventory_2_outlined,
+  'message' => AppIcons.message,
+  'note' => AppIcons.note,
+  'page' => AppIcons.page,
+  'block' => AppIcons.note,
+  'file' => AppIcons.file,
+  'folder' => AppIcons.folder,
+  'task' => AppIcons.task,
+  _ => AppIcons.box,
 };
 
 extension InboxItem on Item {
