@@ -263,7 +263,7 @@ jobs:
       - name: Verify APK version and official signature
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/verify-android-release.sh dist/SyncNotes-android.apk
+        run: bash scripts/verify-android-release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: app-android

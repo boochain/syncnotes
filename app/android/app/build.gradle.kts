@@ -82,6 +82,8 @@ android {
 
     buildTypes {
         release {
+            // Avoid embedding Git/VCS metadata inside APK META-INF for cleaner, reproducible APKs.
+            vcsInfo.include = false
             // Official key when present. Debug fallback is for local flutter
             // run only; tag/release builds already failed above if the official
             // keystore is missing.
