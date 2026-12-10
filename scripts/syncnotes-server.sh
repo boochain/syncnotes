@@ -17,7 +17,7 @@
 #   list-users       列出用户
 #   reset-password <用户名> [--password X]  重置密码为默认 syncnotes123456（或 X / $SYNCNOTES_RESCUE_PASSWORD），
 #                    登录后强制修改；先自动备份数据库，所有设备退出，数据不变
-#   export <用户名> [输出.zip]  导出用户数据为 syncnotes-backup-9（含回收站；附件字节尚未包含）
+#   export <用户名> [输出.zip]  导出用户数据为 syncnotes-backup-9（含回收站与已完成附件）
 #   restore <用户名> <备份.zip>  把 syncnotes-backup-9 还原到该用户（先写保险备份；用户名和密码不变）
 #   backup           在线备份 v0.9 数据库（服务运行中也安全；按用户导出请用 export）
 #   proxy [域名]     打印 Caddy / Nginx 反代配置（不安装、不改防火墙）
@@ -804,7 +804,7 @@ cmd_export() {
   mv -f "$tmp/export.zip" "$out" || die "无法写入 $out"
   chmod 600 "$out"
   [ -n "${SUDO_USER-}" ] && chown "$SUDO_USER" "$out" 2>/dev/null
-  info "已导出到 $out（syncnotes-backup-9，含条目和回收站；附件字节尚未包含）"
+  info "已导出到 $out（syncnotes-backup-9，含条目、回收站与已完成附件）"
 }
 cmd_restore() {
   local user=${1-} zip=${2-}

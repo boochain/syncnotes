@@ -1,11 +1,11 @@
 import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../platform/support.dart';
 import '../sync/controller.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -91,15 +91,7 @@ class FileDropZoneState extends State<FileDropZone> {
                   ),
                   child: Center(
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: colors.accent.withValues(alpha: 0.16),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(CupertinoIcons.arrow_down_doc, size: 28, color: colors.accent),
-                      ),
+                      Icon(AppIcons.upload, size: 36, color: colors.accent),
                       const SizedBox(height: Space.m),
                       Text('松开以添加文件', style: AppText.title.style.copyWith(color: colors.text)),
                       const SizedBox(height: Space.xs),

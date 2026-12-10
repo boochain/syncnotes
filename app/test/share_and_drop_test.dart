@@ -55,7 +55,7 @@ void main() {
     final store = DiskBlobStore(Directory.systemTemp.createTempSync('sn-share-'));
     final sync = testSync(prefs, files: store);
     addTearDown(sync.dispose);
-    final disk = File('${Directory.systemTemp.path}/syncnotes-share-${DateTime.now().microsecondsSinceEpoch}.txt')
+    final disk = File('${Directory.systemTemp.path}${Platform.pathSeparator}syncnotes-share-${DateTime.now().microsecondsSinceEpoch}.txt')
       ..writeAsStringSync('shared-bytes');
     addTearDown(() {
       if (disk.existsSync()) disk.deleteSync();
@@ -129,7 +129,7 @@ void main() {
         ),
       ),
     );
-    final disk = File('${Directory.systemTemp.path}/syncnotes-drop-note.txt')..writeAsStringSync('hi');
+    final disk = File('${Directory.systemTemp.path}${Platform.pathSeparator}syncnotes-drop-note.txt')..writeAsStringSync('hi');
     addTearDown(() {
       if (disk.existsSync()) disk.deleteSync();
     });

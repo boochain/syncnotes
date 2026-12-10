@@ -203,7 +203,7 @@ abstract final class Elevation {
 }
 
 /// Outer margin around cards and the main content pane.
-/// Mobile (narrow, including a narrow Flutter web window): 12dp.
+/// Mobile (narrow, including a narrow Flutter web window): 16dp.
 /// Desktop / wide web: 24px. Both add the system safe area.
 abstract final class PageInsets {
   static const mobile = 16.0;

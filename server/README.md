@@ -2,7 +2,7 @@
 
 这一目录是 **syncnotes-9** 协议的新服务端，不兼容 v0.8 的协议、API 或数据库。上一份可发布的服务器在 Git 标签 `v0.8.5`。
 
-当前分支只包含可编译的骨架（配置、`GET /health`、模块划分）。认证、同步、文件与备份在里程碑 M1 起实现。设计见仓库根目录的 `docs/v0.9-protocol.md` 与 `docs/v0.9-rebuild.md`。
+包含认证与刷新令牌、`syncnotes-9-transport` 加密运输、`/v1/call` 与 `/v1/sync` 实时同步、`/v1/blobs` 分片文件管道、备份/还原、管理救援 CLI、局域网 mDNS 广播与可选的 v0.8 备份导入。设计见仓库根目录的 `docs/v0.9-protocol.md` 与 `docs/v0.9-rebuild.md`。
 
 ```bash
 cargo test --all-targets

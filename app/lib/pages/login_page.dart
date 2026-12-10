@@ -5,6 +5,7 @@ import '../platform/discovery.dart';
 import '../sync/api.dart';
 import '../sync/controller.dart';
 import '../sync/transport.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../version.dart';
 import '../theme/tokens.dart';
@@ -218,15 +219,7 @@ class _LoginPageState extends State<LoginPage> {
       padding: const EdgeInsets.only(top: Space.m),
       child: Row(
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(Radii.small),
-            ),
-            child: Icon(icon, size: 16, color: onBrand),
-          ),
+          Icon(icon, size: 18, color: onBrand.withValues(alpha: 0.92)),
           const SizedBox(width: Space.m),
           Expanded(
             child: Text(text, style: AppText.body.style.copyWith(color: onBrand)),
@@ -234,12 +227,8 @@ class _LoginPageState extends State<LoginPage> {
         ],
       ),
     );
-    final start = colors.isDark ? const Color(0xFF1E4F8F) : const Color(0xFF0F5FA8);
-    final end = colors.isDark ? const Color(0xFF3B2F7A) : const Color(0xFF4B3BA8);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [start, end]),
-      ),
+      decoration: BoxDecoration(color: colors.accentFill),
       child: Padding(
         padding: EdgeInsets.all(split ? Space.xxl : Space.xl),
         child: Column(
@@ -252,9 +241,9 @@ class _LoginPageState extends State<LoginPage> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(Radii.medium + 2),
-                boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 4))],
+                boxShadow: const [BoxShadow(color: Color(0x26000000), blurRadius: 10, offset: Offset(0, 3))],
               ),
-              child: Icon(Icons.menu_book_rounded, color: start, size: 24),
+              child: Icon(AppIcons.note, color: colors.accentFill, size: 24),
             ),
             const SizedBox(height: Space.l),
             Text('SyncNotes', style: AppText.display.style.copyWith(color: onBrand)),
@@ -265,9 +254,9 @@ class _LoginPageState extends State<LoginPage> {
             ),
             if (split) ...[
               const SizedBox(height: Space.l),
-              feature(Icons.bolt_rounded, '消息、笔记和文件，一个收件箱'),
-              feature(Icons.cloud_sync_outlined, '自建服务器同步，离线可用'),
-              feature(Icons.devices_rounded, 'Windows · Android · 网页'),
+              feature(AppIcons.inbox(), '消息、笔记和文件，一个收件箱'),
+              feature(AppIcons.sync, '自建服务器同步，离线可用'),
+              feature(AppIcons.page, 'Windows · Linux · Android · 网页'),
               const Spacer(),
               const SizedBox(height: Space.xl),
               Text('v$appVersion', style: AppText.caption.style.copyWith(color: onBrand.withValues(alpha: 0.75))),
