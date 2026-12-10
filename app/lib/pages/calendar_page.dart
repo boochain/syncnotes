@@ -943,28 +943,25 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final header = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Container(
-          width: 52,
-          height: 52,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: isToday ? colors.accentFill : colors.fill,
-            borderRadius: BorderRadius.circular(Radii.medium),
-          ),
+        ConstrainedBox(
+          key: const Key('calendarPanelDate'),
+          constraints: const BoxConstraints(minWidth: 44),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 '${_selected.month}月',
                 style: AppText.caption.style.copyWith(
-                  color: isToday ? colors.onAccent.withValues(alpha: 0.85) : colors.text2,
-                  fontSize: 10.5,
+                  color: isToday ? colors.accent : colors.text2,
                   height: 1.2,
                 ),
               ),
               Text(
                 '${_selected.day}',
-                style: AppText.headline.style.copyWith(color: isToday ? colors.onAccent : colors.text, height: 1.1),
+                style: const TypeStyle(28, 36, FontWeight.w600).style.copyWith(
+                  color: isToday ? colors.accent : colors.text,
+                  height: 1.05,
+                ),
               ),
             ],
           ),
