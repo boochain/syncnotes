@@ -12,6 +12,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../version.dart';
 import '../widgets/confirm_card.dart';
+import '../widgets/item_card.dart';
 import 'app_lock_dialog.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/stage.dart';
@@ -871,19 +872,18 @@ class _SettingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final t = danger
-        ? CategoryTint(colors.danger, colors.danger.withValues(alpha: colors.isDark ? 0.18 : 0.10))
-        : CategoryTint.of(tint, colors);
+    final m = Metrics.of(context);
+    final hasSub = subtitle != null && subtitle!.isNotEmpty;
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title, style: AppText.body.style.copyWith(color: danger ? colors.danger : colors.text)),
-        if (subtitle != null && subtitle!.isNotEmpty) ...[
+        Text(title, style: RowText.title(context).copyWith(color: danger ? colors.danger : colors.text)),
+        if (hasSub) ...[
           const SizedBox(height: 2),
           Text(
             subtitle!,
-            style: AppText.caption.style.copyWith(
+            style: RowText.secondary(context).copyWith(
               color: colors.text2,
               fontFamilyFallback: mono ? const ['Cascadia Mono', 'Consolas', 'monospace'] : null,
             ),
@@ -893,19 +893,23 @@ class _SettingRow extends StatelessWidget {
     );
     final head = Row(
       children: [
-        TintedIconTile(icon: icon, tint: t, size: 32),
-        const SizedBox(width: Space.m),
+        SizedBox.square(
+          dimension: m.leadTile,
+          child: Center(child: Icon(icon, size: m.leadGlyph, color: danger ? colors.danger : colors.text2)),
+        ),
+        SizedBox(width: m.leadGap),
         Expanded(child: text),
         if (trailing != null && !stackTrailing) ...[const SizedBox(width: Space.m), trailing!],
       ],
     );
-    final body = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
+    final body = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: hasSub ? m.rowTwoLine : m.rowOneLine),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: m.rowPadH, vertical: m.rowPadV),
         child: stackTrailing && trailing != null
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   head,
                   const SizedBox(height: Space.s),

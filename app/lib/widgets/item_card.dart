@@ -167,8 +167,10 @@ class ItemCard extends StatefulWidget {
     required this.child,
     required this.onTap,
     required this.menuEntries,
+    this.onLongPress,
     this.menuTitle,
     this.done = false,
+    this.selected = false,
     this.onToggleDone,
     this.completeLabel = '标为已完成',
     this.reopenLabel = '标为未完成',
@@ -178,8 +180,13 @@ class ItemCard extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
   final List<ItemMenuEntry> Function() menuEntries;
+
+  /// Optional override for long-press (e.g. entering selection mode in Trash).
+  /// Defaults to opening the item menu when null.
+  final VoidCallback? onLongPress;
   final String? menuTitle;
   final bool done;
+  final bool selected;
 
   /// Null when the item cannot be completed (folders): no swipe either.
   final VoidCallback? onToggleDone;
@@ -254,10 +261,10 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
               OpenOrigin.last = globalRectOfContext(context);
               widget.onTap();
             },
-            onLongPress: () => openMenu(),
+            onLongPress: widget.onLongPress ?? () => openMenu(),
             onSecondaryTapUp: (d) => openMenu(d.globalPosition),
             hoverColor: Colors.transparent,
-            child: widget.child,
+            child: widget.selected ? ColoredBox(color: colors.selected, child: widget.child) : widget.child,
           ),
           if (widget.done)
             Positioned(

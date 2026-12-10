@@ -82,6 +82,7 @@ void main() {
     expect(find.byKey(const Key('trashItem-gone')), findsOneWidget);
     expect(find.byKey(const Key('trashItem-other')), findsOneWidget);
     expect(find.byKey(const Key('trashItem-keep')), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
 
     await tester.tap(find.byKey(const Key('trashSearchToggle')));
     await tester.pumpAndSettle();
@@ -93,10 +94,16 @@ void main() {
     await tester.enterText(find.byKey(const Key('trashSearch')), '');
     await tester.pumpAndSettle();
 
+    // Tapping a row opens the item menu with Restore / Permanent Delete.
+    await tester.tap(find.byKey(const Key('trashItem-gone')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('trashRestore-gone')));
     await tester.pumpAndSettle();
     expect(sync.items['gone']!.lifecycle, Lifecycle.active);
 
+    // Selection mode: toggle select, pick item, purge selected with confirmation.
+    await tester.tap(find.byKey(const Key('trashSelectToggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('trashCheck-other')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('trashPurgeSelected')));
@@ -116,8 +123,9 @@ void main() {
     await wideApp(tester, sync, prefs);
     await tester.tap(find.byKey(const Key('sidebarTrash')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('trashCheck-gone')));
+    await tester.longPress(find.byKey(const Key('trashItem-gone')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('trashCheck-gone')), findsOneWidget);
     expect(find.byKey(const Key('trashRestoreSelected')), findsOneWidget);
 
     final state = tester.state<TrashPageState>(find.byType(TrashPage));

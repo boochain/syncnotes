@@ -7,7 +7,7 @@ import '../sync/models.dart';
 import '../sync/transfers.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
-import '../theme/typography.dart';
+import '../widgets/item_card.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
 
@@ -89,6 +89,7 @@ class TransfersPage extends StatelessWidget {
   }
 
   Widget _jobTile(BuildContext context, AppColors colors, SyncController? sync, TransferJob job) {
+    final m = Metrics.of(context);
     final rate = formatRate(job.bytesPerSecond);
     final label = switch (job.phase) {
       TransferPhase.queued => '排队',
@@ -96,17 +97,32 @@ class TransfersPage extends StatelessWidget {
       TransferPhase.error => job.error ?? '失败',
       TransferPhase.done => '完成',
     };
-    return ListTile(
+    return ItemRowContent(
       key: Key('transfer-job-${job.id}'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
-      leading: TintedIconTile(
-        icon: job.direction == TransferDirection.upload ? Icons.upload_rounded : Icons.download_rounded,
-        tint: job.phase == TransferPhase.error
-            ? CategoryTint(colors.danger, colors.danger.withValues(alpha: colors.isDark ? 0.18 : 0.10))
-            : CategoryTint.of('message', colors),
+      lead: Center(
+        child: Icon(
+          job.direction == TransferDirection.upload ? Icons.upload_rounded : Icons.download_rounded,
+          size: m.leadGlyph,
+          color: job.phase == TransferPhase.error ? colors.danger : colors.text2,
+        ),
       ),
-      title: Text(job.name, style: AppText.body.style.copyWith(color: colors.text)),
-      subtitle: Column(
+      title: Text(
+        job.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: RowText.title(context).copyWith(color: colors.text),
+      ),
+      titleTrailing: [
+        if (job.phase == TransferPhase.error) ...[
+          const SizedBox(width: Space.s),
+          TextButton(
+            key: Key('transfer-retry-${job.id}'),
+            onPressed: sync == null ? null : () => sync.retryTransfer(job.id),
+            child: const Text('重试'),
+          ),
+        ],
+      ],
+      secondary: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: Space.xs),
@@ -126,17 +142,12 @@ class TransfersPage extends StatelessWidget {
               if (rate.isNotEmpty) rate,
             ].join(' · '),
             key: Key('transfer-rate-${job.id}'),
-            style: AppText.caption.style.copyWith(color: colors.text3),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: RowText.secondary(context).copyWith(color: colors.text2),
           ),
         ],
       ),
-      trailing: job.phase == TransferPhase.error
-          ? TextButton(
-              key: Key('transfer-retry-${job.id}'),
-              onPressed: sync == null ? null : () => sync.retryTransfer(job.id),
-              child: const Text('重试'),
-            )
-          : null,
     );
   }
 
@@ -147,42 +158,46 @@ class TransfersPage extends StatelessWidget {
     final dot = name.lastIndexOf('.');
     final ext = dot > 0 && dot < name.length - 1 ? name.substring(dot + 1).toLowerCase() : '';
     final image = const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'bmp'}.contains(ext);
-    return ListTile(
+    return ItemRowContent(
       key: Key('transfer-${file.id}'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
-      leading: TintedIconTile(
-        icon: image ? Icons.image_outlined : typeIcon('file'),
-        tint: CategoryTint.of(image ? 'image' : 'file', colors),
-      ),
+      lead: LeadIcon(icon: image ? Icons.image_outlined : typeIcon('file')),
       title: Text(
         name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: AppText.body.style.copyWith(color: colors.text),
+        style: RowText.title(context).copyWith(color: colors.text),
       ),
-      subtitle: Text(
-        [
-          if (size.isNotEmpty) size,
-          if (file.pending) '待同步',
-          if (ext.isNotEmpty) ext.toUpperCase(),
-          if (ready) '已有文件内容' else if (file.payload['local_only_bytes'] == true) '仅元数据',
-        ].join(' · '),
-        style: AppText.caption.style.copyWith(color: colors.text3),
+      titleTrailing: [
+        if (ready) ...[
+          const SizedBox(width: Space.s),
+          OutlinedButton(
+            key: Key('transfer-open-${file.id}'),
+            onPressed: sync == null
+                ? null
+                : () async {
+                    final message = await sync.openSavedFile(file);
+                    if (message != null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+                    }
+                  },
+            child: const Text('打开'),
+          ),
+        ],
+      ],
+      secondary: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text(
+          [
+            if (size.isNotEmpty) size,
+            if (file.pending) '待同步',
+            if (ext.isNotEmpty) ext.toUpperCase(),
+            if (ready) '已有文件内容' else if (file.payload['local_only_bytes'] == true) '仅元数据',
+          ].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: RowText.secondary(context).copyWith(color: colors.text2),
+        ),
       ),
-      trailing: ready
-          ? OutlinedButton(
-              key: Key('transfer-open-${file.id}'),
-              onPressed: sync == null
-                  ? null
-                  : () async {
-                      final message = await sync.openSavedFile(file);
-                      if (message != null && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-                      }
-                    },
-              child: const Text('打开'),
-            )
-          : null,
     );
   }
 }

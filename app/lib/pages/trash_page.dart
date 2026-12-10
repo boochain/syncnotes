@@ -7,9 +7,11 @@ import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../theme/colors.dart';
+import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/confirm_card.dart';
+import '../widgets/item_card.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
@@ -327,87 +329,148 @@ class TrashPageState extends State<TrashPage> {
     ];
   }
 
+  List<ItemMenuEntry> _itemMenu(BuildContext context, SyncController? sync, Item item) {
+    if (sync == null) return const [];
+    return [
+      ItemMenuEntry(
+        key: 'trashRestore-${item.id}',
+        label: '恢复',
+        icon: Icons.restore_rounded,
+        onSelected: () => _restore(sync, [item.id], anchor: globalRectOf(context)),
+      ),
+      ItemMenuEntry(
+        key: 'trashPurge-${item.id}',
+        label: '永久删除',
+        icon: Icons.delete_forever_outlined,
+        danger: true,
+        onSelected: () => _purge(sync, [item.id], anchor: globalRectOf(context)),
+      ),
+    ];
+  }
+
   Widget _row(BuildContext context, SyncController? sync, Item item, bool wide) {
     final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
     final checked = _selected.contains(item.id);
-    final when = _formatTime(item.updatedAt != 0 ? item.updatedAt : item.createdAt);
-    final subtitle = [typeLabel(item.type), if (when.isNotEmpty) '删除于 $when', if (item.pending) '待同步'].join(' · ');
-    final kind = switch (item.type) {
-      'note' => 'note',
-      'page' => 'page',
-      'file' => 'file',
-      'folder' => 'folder',
-      'task' => 'task',
-      'event' || 'calendar' => 'calendar',
-      _ => 'message',
-    };
-    // Each deleted item is its own content-layer card (inbox pattern).
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Space.s),
-      child: SurfaceCard(
-        child: ListTile(
-          key: Key('trashItem-${item.id}'),
-          mouseCursor: SystemMouseCursors.click,
-          selected: checked,
-          selectedTileColor: colors.accentContainer.withValues(alpha: 0.7),
-          contentPadding: const EdgeInsets.only(left: Space.xs, right: Space.m),
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Checkbox(key: Key('trashCheck-${item.id}'), value: checked, onChanged: (_) => _toggle(item.id)),
-              TintedIconTile(icon: typeIcon(item.type), tint: CategoryTint.of(kind, colors), size: 32),
-            ],
-          ),
-          title: Text(
-            item.displayTitle,
+    final ts = item.updatedAt != 0 ? item.updatedAt : item.createdAt;
+    final when = ts > 0 ? relativeTime(DateTime.fromMillisecondsSinceEpoch(ts)) : '';
+    final secondaryText = [typeLabel(item.type), if (item.pending) '待同步'].join(' · ');
+
+    Widget buildContent(BuildContext rowCtx, bool hovered) {
+      final Widget? trailingMeta = when.isEmpty && !hoverCapable
+          ? null
+          : !hoverCapable || _selecting
+          ? (when.isEmpty
+                ? null
+                : Text(when, style: AppText.caption.style.copyWith(color: colors.text3)))
+          : Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.centerRight,
+              children: [
+                AnimatedOpacity(
+                  opacity: hovered ? 0 : 1,
+                  duration: Motion.of(rowCtx, Motion.hover),
+                  child: when.isEmpty
+                      ? const SizedBox(width: 20, height: 20)
+                      : Text(when, style: AppText.caption.style.copyWith(color: colors.text3)),
+                ),
+                Positioned.fill(
+                  child: OverflowBox(
+                    alignment: Alignment.centerRight,
+                    minWidth: 0,
+                    maxWidth: m.trailing - 4,
+                    maxHeight: m.trailing - 4,
+                    child: IgnorePointer(
+                      ignoring: !hovered,
+                      child: AnimatedOpacity(
+                        opacity: hovered ? 1 : 0,
+                        duration: Motion.of(rowCtx, Motion.hover),
+                        child: Builder(
+                          builder: (btnCtx) => IconButton(
+                            key: Key('trashMore-${item.id}'),
+                            tooltip: '更多操作',
+                            icon: Icon(Icons.more_horiz_rounded, size: m.icon + 4),
+                            style: IconButton.styleFrom(
+                              minimumSize: Size.square(m.trailing - 4),
+                              fixedSize: Size.square(m.trailing - 4),
+                              padding: EdgeInsets.zero,
+                            ),
+                            onPressed: () {
+                              final r = globalRectOfContext(btnCtx);
+                              showItemMenu(
+                                rowCtx,
+                                entries: _itemMenu(rowCtx, sync, item),
+                                position: r?.bottomLeft,
+                                title: item.displayTitle,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+
+      return ItemRowContent(
+        lead: _selecting
+            ? Center(
+                child: Icon(
+                  checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                  key: Key('trashCheck-${item.id}'),
+                  size: m.leadGlyph,
+                  color: checked ? colors.accent : colors.text3,
+                ),
+              )
+            : LeadIcon(icon: typeIcon(item.type)),
+        title: Text(
+          item.displayTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: RowText.title(context).copyWith(color: colors.text),
+        ),
+        titleTrailing: [
+          if (trailingMeta != null) ...[const SizedBox(width: Space.s), trailingMeta],
+        ],
+        secondary: Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            secondaryText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: AppText.body.style.copyWith(color: colors.text),
+            style: RowText.secondary(context).copyWith(color: colors.text2),
           ),
-          subtitle: Text(subtitle, style: AppText.caption.style.copyWith(color: colors.text3)),
-          trailing: wide
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      key: Key('trashRestore-${item.id}'),
-                      onPressed: sync == null ? null : () => _restore(sync, [item.id], anchor: globalRectOf(context)),
-                      child: const Text('恢复'),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(foregroundColor: colors.danger),
-                      key: Key('trashPurge-${item.id}'),
-                      onPressed: sync == null ? null : () => _purge(sync, [item.id], anchor: globalRectOf(context)),
-                      child: const Text('永久删除'),
-                    ),
-                  ],
-                )
-              : IconButton(
-                  key: Key('trashRestore-${item.id}'),
-                  tooltip: '恢复',
-                  icon: const Icon(Icons.restore),
-                  onPressed: sync == null ? null : () => _restore(sync, [item.id], anchor: globalRectOf(context)),
-                ),
+        ),
+      );
+    }
+
+    // Each deleted item is its own content-layer card on the shared Metrics grid.
+    return Padding(
+      padding: EdgeInsets.only(bottom: m.cardGap),
+      child: Builder(
+        builder: (rowCtx) => ItemCard(
+          key: Key('trashItem-${item.id}'),
+          selected: checked,
+          menuTitle: item.displayTitle,
+          semanticLabel: item.displayTitle,
+          menuEntries: () => _itemMenu(rowCtx, sync, item),
           onTap: () {
-            if (_selecting || wide) {
+            if (_selecting) {
               _toggle(item.id);
             } else {
-              setState(() {
-                _selecting = true;
-                _selected.add(item.id);
-              });
+              showItemMenu(
+                rowCtx,
+                entries: _itemMenu(rowCtx, sync, item),
+                position: globalRectOfContext(rowCtx)?.center,
+                title: item.displayTitle,
+              );
             }
           },
           onLongPress: () => _toggle(item.id),
+          child: HoverReveal(builder: (c, hovered) => buildContent(c, hovered)),
         ),
       ),
     );
-  }
-
-  String _formatTime(int ms) {
-    if (ms <= 0) return '';
-    final d = DateTime.fromMillisecondsSinceEpoch(ms);
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 }

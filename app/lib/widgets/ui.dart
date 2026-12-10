@@ -503,7 +503,13 @@ class SectionCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0) Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: Metrics.mobile.rowPadH + Metrics.mobile.leadTile + Metrics.mobile.leadGap,
+                        endIndent: Metrics.mobile.rowPadH,
+                        color: colors.separator,
+                      ),
                     children[i],
                   ],
                 ],
