@@ -41,6 +41,17 @@ class TrashPageState extends State<TrashPage> {
   final _searchFocus = FocusNode();
   final _selected = <String>{};
   bool _selecting = false;
+  bool _searchOpen = false;
+
+  void _openSearch() {
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    setState(() => _searchOpen = false);
+  }
 
   @override
   void dispose() {
@@ -57,8 +68,8 @@ class TrashPageState extends State<TrashPage> {
       });
       return true;
     }
-    if (_search.text.isNotEmpty) {
-      setState(() => _search.clear());
+    if (_searchOpen || _search.text.isNotEmpty) {
+      _closeSearch();
       return true;
     }
     if (_searchFocus.hasFocus) {
@@ -134,12 +145,15 @@ class TrashPageState extends State<TrashPage> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
     final sync = AppScope.maybeOf(context);
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     final items = selectTrashItems(items: sync?.items.values ?? const [], query: _search.text);
     final days = sync?.trashRetentionDays ?? 30;
     final gutter = wide ? PageInsets.desktop : PageInsets.mobile;
+    final statusLine = '${items.length} 项 · ${days == 0 ? '不自动清理' : '保留 $days 天'}';
     final retention = days == 0 ? '服务端已关闭自动清理。条目会一直留在回收站，直到你永久删除。' : '服务端会保留 $days 天。到期后会写成墓碑并级联仍在回收站的子项，旧编号不能再恢复。';
+    final searchOpen = _searchOpen || _search.text.isNotEmpty;
 
     final shortcuts = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.escape): handleBack,
@@ -147,7 +161,7 @@ class TrashPageState extends State<TrashPage> {
         const SingleActivator(LogicalKeyboardKey.enter): () => _restore(sync, _selected),
       if (sync != null && _selected.isNotEmpty)
         const SingleActivator(LogicalKeyboardKey.delete): () => _purge(sync, List.of(_selected), anchor: null),
-      ...offWebKeyBindings(LogicalKeyboardKey.keyF, () => _searchFocus.requestFocus()),
+      ...offWebKeyBindings(LogicalKeyboardKey.keyF, _openSearch),
       if (items.isNotEmpty)
         ...offWebKeyBindings(LogicalKeyboardKey.keyA, () {
           setState(() {
@@ -159,6 +173,16 @@ class TrashPageState extends State<TrashPage> {
         }),
     };
 
+    final footer = Padding(
+      padding: const EdgeInsets.only(top: Space.m, bottom: Space.s),
+      child: Text(
+        retention,
+        key: const Key('trashRetention'),
+        textAlign: TextAlign.center,
+        style: AppText.caption.style.copyWith(color: colors.text3),
+      ),
+    );
+
     return CallbackShortcuts(
       bindings: {for (final e in shortcuts.entries) e.key: e.value},
       child: Focus(
@@ -168,31 +192,62 @@ class TrashPageState extends State<TrashPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PageHeader(
-                title: wide ? '回收站' : '',
-                compact: !wide,
-                subtitle: Text(retention, key: const Key('trashRetention')),
-                actions: [if (wide) SizedBox(width: 280, child: _searchField())],
-                bottom: wide ? null : _searchField(),
-              ),
               Padding(
-                padding: EdgeInsets.fromLTRB(gutter, 0, gutter, Space.m),
-                child: _toolbar(context, sync, items, wide),
+                padding: EdgeInsets.fromLTRB(gutter, wide ? Space.xl : Space.s, gutter, Space.m),
+                child: CenteredHeader(
+                  title: '回收站',
+                  showTitle: wide,
+                  status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  controls: _headerControls(context, sync, items, searchOpen),
+                  below: [
+                    if (searchOpen) ...[
+                      const SizedBox(height: Space.s + 2),
+                      Center(
+                        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: _searchField()),
+                      ),
+                    ],
+                  ],
+                ),
               ),
               Expanded(
                 child: items.isEmpty
-                    ? EmptyState(
-                        key: const Key('trashEmpty'),
-                        icon: _search.text.trim().isEmpty ? Icons.delete_outline_rounded : Icons.search_off_rounded,
-                        title: _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
-                        message: _search.text.trim().isEmpty ? '删除的内容会先放在这里，可以随时恢复。' : '换个关键词再试试。',
-                        tint: 'folder',
+                    ? Column(
+                        children: [
+                          Expanded(
+                            child: EmptyState(
+                              key: const Key('trashEmpty'),
+                              icon: _search.text.trim().isEmpty
+                                  ? Icons.delete_outline_rounded
+                                  : Icons.search_off_rounded,
+                              title: _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
+                              message: _search.text.trim().isEmpty ? '删除的内容会先放在这里，可以随时恢复。' : '换个关键词再试试。',
+                              tint: 'folder',
+                            ),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, Space.l),
+                            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: footer),
+                          ),
+                        ],
                       )
-                    : ListView.builder(
+                    : ListView(
                         key: const Key('trashList'),
                         padding: EdgeInsets.fromLTRB(gutter, 0, gutter, Space.xl),
-                        itemCount: items.length,
-                        itemBuilder: (context, i) => _row(context, sync, items[i], wide),
+                        children: [
+                          Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 760),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final item in items) _row(context, sync, item, wide),
+                                  footer,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
               ),
             ],
@@ -203,13 +258,16 @@ class TrashPageState extends State<TrashPage> {
   }
 
   Widget _searchField() {
+    final m = Metrics.of(context);
     return TextField(
       key: const Key('trashSearch'),
       controller: _search,
       focusNode: _searchFocus,
       decoration: InputDecoration(
         hintText: '搜索已删除的条目…',
-        prefixIcon: const Icon(Icons.search, size: 18),
+        prefixIcon: Icon(Icons.search_rounded, size: m.icon),
+        prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
         isDense: true,
         fillColor: paneFill(context, AppColors.ofContext(context)),
       ),
@@ -217,50 +275,56 @@ class TrashPageState extends State<TrashPage> {
     );
   }
 
-  Widget _toolbar(BuildContext context, SyncController? sync, List<Item> items, bool wide) {
-    if (sync == null) return const SizedBox.shrink();
+  List<Widget> _headerControls(BuildContext context, SyncController? sync, List<Item> items, bool searchOpen) {
+    if (sync == null) return const [];
     final colors = AppColors.ofContext(context);
-    final selected = _selected.isNotEmpty;
-    return Wrap(
-      spacing: Space.s,
-      runSpacing: Space.s,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (selected)
-          Text('已选 ${_selected.length} 项', style: AppText.bodyStrong.style.copyWith(color: colors.accent))
-        else
-          Text('${items.length} 项', style: AppText.caption.style.copyWith(color: colors.text2)),
-        if (selected) ...[
-          FilledButton(
-            key: const Key('trashRestoreSelected'),
-            onPressed: () => _restore(sync, List.of(_selected), anchor: globalRectOf(context)),
-            child: const Text('恢复'),
-          ),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(foregroundColor: colors.danger),
-            key: const Key('trashPurgeSelected'),
-            onPressed: () => _purge(sync, List.of(_selected), anchor: globalRectOf(context)),
-            child: const Text('永久删除'),
-          ),
-          TextButton(
-            key: const Key('trashClearSelection'),
-            onPressed: () => setState(() {
-              _selected.clear();
-              _selecting = false;
-            }),
-            child: const Text('取消选择'),
-          ),
-        ] else ...[
-          OutlinedButton.icon(
-            icon: const Icon(Icons.delete_sweep_outlined, size: 16),
-            style: OutlinedButton.styleFrom(foregroundColor: colors.danger),
-            key: const Key('trashEmptyButton'),
-            onPressed: items.isEmpty ? null : () => _empty(sync, anchor: globalRectOf(context)),
-            label: const Text('清空回收站'),
-          ),
-        ],
-      ],
-    );
+    if (_selecting || _selected.isNotEmpty) {
+      return [
+        Text('已选 ${_selected.length} 项', style: AppText.bodyStrong.style.copyWith(color: colors.accent)),
+        FilledButton(
+          key: const Key('trashRestoreSelected'),
+          onPressed: _selected.isEmpty ? null : () => _restore(sync, List.of(_selected), anchor: globalRectOf(context)),
+          child: const Text('恢复'),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: colors.danger),
+          key: const Key('trashPurgeSelected'),
+          onPressed: _selected.isEmpty ? null : () => _purge(sync, List.of(_selected), anchor: globalRectOf(context)),
+          child: const Text('永久删除'),
+        ),
+        TextButton(
+          key: const Key('trashClearSelection'),
+          onPressed: () => setState(() {
+            _selected.clear();
+            _selecting = false;
+          }),
+          child: const Text('取消'),
+        ),
+      ];
+    }
+    return [
+      RoundIconButton(
+        buttonKey: const Key('trashSearchToggle'),
+        icon: Icons.search_rounded,
+        tooltip: '搜索（Ctrl F）',
+        active: searchOpen,
+        onTap: searchOpen ? _closeSearch : _openSearch,
+      ),
+      RoundIconButton(
+        buttonKey: const Key('trashSelectToggle'),
+        icon: Icons.checklist_rounded,
+        tooltip: '选择',
+        onTap: items.isEmpty ? null : () => setState(() => _selecting = true),
+      ),
+      Builder(
+        builder: (btnContext) => RoundIconButton(
+          buttonKey: const Key('trashEmptyButton'),
+          icon: Icons.delete_sweep_outlined,
+          tooltip: '清空回收站',
+          onTap: items.isEmpty ? null : () => _empty(sync, anchor: globalRectOf(btnContext)),
+        ),
+      ),
+    ];
   }
 
   Widget _row(BuildContext context, SyncController? sync, Item item, bool wide) {

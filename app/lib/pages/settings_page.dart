@@ -67,7 +67,8 @@ class SettingsPageState extends State<SettingsPage> {
     final colors = AppColors.ofContext(context);
     final app = context.findAncestorStateOfType<SyncNotesAppState>();
     final sync = AppScope.maybeOf(context);
-    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
+    final narrow = !wide;
     final mode = app?.themeMode ?? ThemeMode.system;
 
     Widget toggle({
@@ -390,25 +391,44 @@ class SettingsPageState extends State<SettingsPage> {
       ),
     ];
 
+    final hPad = wide ? PageInsets.desktop : PageInsets.mobile;
     return PageFrame(
       pageKey: const Key('pageSettings'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!narrow) const PageHeader(title: '设置'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.m),
+            child: CenteredHeader(
+              title: '设置',
+              showTitle: wide,
+              status: sync == null
+                  ? const Text('未登录')
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        StatusDot(color: syncStatusColor(sync.status, colors), size: 7),
+                        const SizedBox(width: Space.s - 2),
+                        Flexible(
+                          child: Text(
+                            syncStatusLabel(sync.status),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+              controls: const [],
+            ),
+          ),
           Expanded(
             child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                narrow ? PageInsets.mobile : PageInsets.desktop,
-                narrow ? Space.m : 0,
-                narrow ? PageInsets.mobile : PageInsets.desktop,
-                Space.xxl,
-              ),
+              padding: EdgeInsets.fromLTRB(hPad, wide ? 0 : Space.s, hPad, Space.xxl),
               children: [
                 Align(
-                  alignment: Alignment.topLeft,
+                  alignment: Alignment.topCenter,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 880),
+                    constraints: const BoxConstraints(maxWidth: 760),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
                   ),
                 ),

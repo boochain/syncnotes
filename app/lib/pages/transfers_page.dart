@@ -25,18 +25,25 @@ class TransfersPage extends StatelessWidget {
             .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active)
             .toList()
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    final narrow = MediaQuery.sizeOf(context).width < 600;
-    final hPad = narrow ? PageInsets.mobile : PageInsets.desktop;
+    final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
+    final hPad = wide ? PageInsets.desktop : PageInsets.mobile;
     final totalBytes = files.fold<int>(0, (sum, f) => sum + (f.fileSize ?? 0));
+    final statusLine =
+        '进行中 ${active.length} · 文件 ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}';
+    const transferFooter = '同时 1 个上传、2 个下载。分片 4 MB，可从上次成功的分片继续。';
     return PageFrame(
       pageKey: const Key('pageTransfers'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PageHeader(
-            title: narrow ? '' : '传输',
-            compact: narrow,
-            subtitle: const Text('同时 1 个上传、2 个下载。分片 4 MB，可从上次成功的分片继续。'),
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.m),
+            child: CenteredHeader(
+              title: '传输',
+              showTitle: wide,
+              status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+              controls: const [],
+            ),
           ),
           Expanded(
             child: active.isEmpty && files.isEmpty
@@ -47,24 +54,26 @@ class TransfersPage extends StatelessWidget {
                     tint: 'file',
                   )
                 : ListView(
-                    padding: EdgeInsets.fromLTRB(hPad, narrow ? Space.m : 0, hPad, Space.xxl),
+                    padding: EdgeInsets.fromLTRB(hPad, wide ? 0 : Space.s, hPad, Space.xxl),
                     children: [
                       Align(
-                        alignment: Alignment.topLeft,
+                        alignment: Alignment.topCenter,
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 880),
+                          constraints: const BoxConstraints(maxWidth: 760),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (active.isNotEmpty)
                                 SectionCard(
                                   title: '进行中 · ${active.length}',
+                                  footer: files.isEmpty ? transferFooter : null,
                                   children: [for (final job in active) _jobTile(context, colors, sync, job)],
                                 ),
                               if (files.isNotEmpty)
                                 SectionCard(
                                   title:
                                       '文件 · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
+                                  footer: transferFooter,
                                   children: [for (final file in files) _fileTile(context, colors, sync, file)],
                                 ),
                             ],

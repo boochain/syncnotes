@@ -78,11 +78,13 @@ void main() {
     expect(find.byKey(const Key('pageTrash')), findsOneWidget);
     expect(find.textContaining('将在备份与回收站里程碑接入'), findsNothing);
     expect(find.byKey(const Key('trashRetention')), findsOneWidget);
-    expect(find.textContaining('30 天'), findsOneWidget);
+    expect(find.textContaining('30 天'), findsWidgets);
     expect(find.byKey(const Key('trashItem-gone')), findsOneWidget);
     expect(find.byKey(const Key('trashItem-other')), findsOneWidget);
     expect(find.byKey(const Key('trashItem-keep')), findsNothing);
 
+    await tester.tap(find.byKey(const Key('trashSearchToggle')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('trashSearch')), '草稿');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('trashItem-gone')), findsOneWidget);
@@ -226,5 +228,40 @@ void main() {
     await settings.markReadLocal('u1', 'n1');
     expect(settings.appearsUnread(item, userId: 'u1'), isFalse);
     expect(item.payload['unread'], isTrue);
+  });
+
+  testWidgets('660px window never shows duplicate titles across destinations', (tester) async {
+    tester.view.physicalSize = const Size(660, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final prefs = await SharedPreferences.getInstance();
+    final sync = signedSync(prefs);
+    addTearDown(sync.dispose);
+    await tester.pumpWidget(SyncNotesApp(
+      themeMode: ThemeMode.light,
+      prefs: prefs,
+      controller: sync,
+      pollInterval: Duration.zero,
+    ));
+    await tester.pumpAndSettle();
+
+    Future<void> visit(String sidebarKey, String label) async {
+      await tester.tap(find.byKey(const Key('openDrawer')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(sidebarKey)).last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pageTitle')), findsNothing, reason: '$label should not duplicate title at 660px');
+      expect(
+        find.descendant(of: find.byKey(const Key('narrowTitle')), matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+
+    expect(find.byKey(const Key('pageTitle')), findsNothing);
+    await visit('sidebarTasks', '任务');
+    await visit('sidebarTransfers', '传输');
+    await visit('sidebarTrash', '回收站');
+    await visit('sidebarSettings', '设置');
   });
 }

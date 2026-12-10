@@ -603,7 +603,7 @@ class RoundIconButton extends StatelessWidget {
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool active;
   final Key? buttonKey;
 
@@ -611,10 +611,12 @@ class RoundIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
+    final enabled = onTap != null;
     return Tooltip(
       message: tooltip,
       child: Semantics(
         button: true,
+        enabled: enabled,
         label: tooltip,
         child: Material(
           color: active ? colors.accentContainer : baseWash(colors),
@@ -628,7 +630,11 @@ class RoundIconButton extends StatelessWidget {
               child: Icon(
                 icon,
                 size: m == Metrics.desktop ? 16 : 20,
-                color: active ? colors.onAccentContainer : colors.text2,
+                color: !enabled
+                    ? colors.text3.withValues(alpha: 0.45)
+                    : active
+                    ? colors.onAccentContainer
+                    : colors.text2,
               ),
             ),
           ),

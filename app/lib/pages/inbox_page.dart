@@ -403,24 +403,24 @@ class InboxPageState extends State<InboxPage> {
               ),
           ],
         );
-        final gutter = roomy ? PageInsets.desktop : PageInsets.mobile;
+        final gutter = wide ? PageInsets.desktop : PageInsets.mobile;
         // 0.8.5-style header: title + status centered on the content column,
         // 新建 compact at the top right, then one centered group: filter,
         // search and view toggle. No outlines; fills and spacing only.
-        final create = sync == null ? null : _createMenu(colors, sync, compact: !roomy);
+        final create = sync == null ? null : _createMenu(colors, sync, compact: !wide);
         final searchOpen = _searchOpen || _query.isNotEmpty;
         final header = Padding(
-          padding: EdgeInsets.fromLTRB(gutter, roomy ? Space.xl : Space.s, gutter, Space.m),
+          padding: EdgeInsets.fromLTRB(gutter, wide ? Space.xl : Space.s, gutter, Space.m),
           child: CenteredHeader(
             title: '收件箱',
-            showTitle: roomy,
-            status: _StatusLine(sync: sync, total: rows.length, compact: !roomy),
+            showTitle: wide,
+            status: _StatusLine(sync: sync, total: rows.length, compact: !wide),
             // Phone: one + only, in the composer (or the FAB on 笔记/文件).
-            action: roomy ? create : null,
+            action: wide ? create : null,
             controls: [
               filters,
               // Phone: the app bar already has the one search button.
-              if (roomy || searchOpen)
+              if (wide || searchOpen)
                 RoundIconButton(
                   buttonKey: const Key('inboxSearchToggle'),
                   icon: Icons.search_rounded,
@@ -436,7 +436,7 @@ class InboxPageState extends State<InboxPage> {
                 Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
-                    child: _searchField(colors, roomy),
+                    child: _searchField(colors, wide),
                   ),
                 ),
               ],
@@ -513,7 +513,7 @@ class InboxPageState extends State<InboxPage> {
                     left: 0,
                     right: 0,
                     top: 0,
-                    bottom: showComposer ? 52 + (roomy ? Space.l : Space.m) + Space.s : 0,
+                    bottom: showComposer ? 52 + (wide ? Space.l : Space.m) + Space.s : 0,
                     child: list,
                   ),
                   // Same left/right edges as the header and the cards.
@@ -521,7 +521,7 @@ class InboxPageState extends State<InboxPage> {
                     Positioned(
                       left: gutter,
                       right: gutter,
-                      bottom: roomy ? Space.l : Space.m,
+                      bottom: wide ? Space.l : Space.m,
                       child: _Composer(
                         controller: _composer,
                         sending: _sending,
@@ -530,7 +530,7 @@ class InboxPageState extends State<InboxPage> {
                       ),
                     ),
                   // Phone, 笔记/文件 (no composer): the M3 FAB carries the same menu.
-                  if (!showComposer && !roomy && sync != null)
+                  if (!showComposer && !wide && sync != null)
                     Positioned(
                       right: gutter,
                       bottom: Space.l,

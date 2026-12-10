@@ -152,10 +152,11 @@ class TasksPageState extends State<TasksPage> {
       for (final l in SmartList.values)
         if (l != SmartList.overview) l: selectTasks(byId: byId, list: l, now: now).length,
     };
+    final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     return LayoutBuilder(
       builder: (context, constraints) {
         final rail = constraints.maxWidth >= 640;
-        final main = _taskMain(context, colors, sync, byId, counts, rows, wide: rail, now: now);
+        final main = _taskMain(context, colors, sync, byId, counts, rows, wide: wide, rail: rail, now: now);
         if (!rail) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -245,6 +246,7 @@ class TasksPageState extends State<TasksPage> {
     OverviewCounts counts,
     List<TaskRecord> rows, {
     required bool wide,
+    required bool rail,
     required DateTime now,
   }) {
     final open = byId.values.where((t) => t.isOpen).length;
@@ -279,7 +281,7 @@ class TasksPageState extends State<TasksPage> {
     );
     final board = PillSegmented<String>(
       selected: _board,
-      iconOnly: !wide,
+      iconOnly: !rail,
       onChanged: (v) => setState(() => _board = v),
       segments: const [
         Segment(key: Key('taskBoard-list'), value: 'list', label: '列表', icon: Icons.view_list_rounded),
