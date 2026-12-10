@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app.dart';
@@ -366,7 +367,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                   child: ClipRect(
                     key: const Key('drawerClip'),
                     child: SizedBox(
-                      width: Sizes.sidebarWidth,
+                      width: math.min(304.0, width - 56.0),
                       height: MediaQuery.sizeOf(context).height,
                       child: sidebar,
                     ),

@@ -77,9 +77,16 @@ void main() {
     await tester.tap(find.byKey(const Key('openDrawer')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drawerClip')), findsOneWidget);
+    // M3 phone drawer: width = min(304, 412 - 56) = 304dp, nav rows = 56dp, icons = 24dp.
+    expect(tester.getRect(find.byKey(const Key('drawerClip'))).width, closeTo(304, 0.5));
+    expect(tester.getRect(find.byKey(const Key('sidebarInbox'))).height, closeTo(56, 0.5));
+    final inboxIcon = tester.widget<Icon>(
+      find.descendant(of: find.byKey(const Key('sidebarInbox')), matching: find.byType(Icon)),
+    );
+    expect(inboxIcon.size, 24);
     for (final e in find.byType(BackdropFilter).evaluate()) {
       final clipped = find.ancestor(of: find.byWidget(e.widget), matching: find.byKey(const Key('drawerClip')));
-      final inDrawer = tester.getRect(find.byWidget(e.widget)).left < 260;
+      final inDrawer = tester.getRect(find.byWidget(e.widget)).left < 304;
       if (inDrawer) expect(clipped, findsOneWidget);
     }
   });
