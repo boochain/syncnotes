@@ -22,6 +22,7 @@ import '../widgets/ui.dart';
 import '../widgets/item_card.dart';
 import '../widgets/list_motion.dart';
 import '../theme/motion.dart';
+import 'inbox_actions.dart';
 import 'trash_page.dart';
 import 'task_editor.dart';
 import 'task_quick_add.dart';
@@ -37,6 +38,7 @@ class TasksPage extends StatefulWidget {
 
 class TasksPageState extends State<TasksPage> {
   SmartList _list = SmartList.overview;
+  String? _tag;
   String _board = 'list';
   TaskSort _sort = TaskSort.importance;
   final _search = TextEditingController();
@@ -147,11 +149,15 @@ class TasksPageState extends State<TasksPage> {
     final byId = sync == null ? <String, TaskRecord>{} : taskIndex(sync.items);
     final now = DateTime.now();
     final counts = overviewCounts(byId, now: now);
-    final rows = selectTasks(byId: byId, list: _list, sort: _sort, query: _query, now: now);
+    final rows = selectTasks(byId: byId, list: _list, sort: _sort, query: _query, tag: _tag, now: now);
+    final tags = allTaskTags(byId.values);
     final listCounts = {
       for (final l in SmartList.values)
         if (l != SmartList.overview) l: selectTasks(byId: byId, list: l, now: now).length,
     };
+    void toggleTag(String t) => setState(() {
+      _tag = _tag?.toLowerCase() == t.toLowerCase() ? null : t;
+    });
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -181,6 +187,34 @@ class TasksPageState extends State<TasksPage> {
                           onTap: () => setState(() => _list = list),
                         ),
                       ),
+                    if (tags.isNotEmpty || _tag != null) ...[
+                      const SizedBox(width: Space.xs),
+                      if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.xs),
+                          child: _RailItem(
+                            key: Key('taskTag-${_tag!}'),
+                            icon: Icons.tag_rounded,
+                            label: _tag!,
+                            selected: true,
+                            compact: true,
+                            onTap: () => toggleTag(_tag!),
+                          ),
+                        ),
+                      for (final (t, count) in tags)
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.xs),
+                          child: _RailItem(
+                            key: Key('taskTag-$t'),
+                            icon: Icons.tag_rounded,
+                            label: t,
+                            count: count,
+                            selected: _tag?.toLowerCase() == t.toLowerCase(),
+                            compact: true,
+                            onTap: () => toggleTag(t),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               ),
@@ -214,6 +248,30 @@ class TasksPageState extends State<TasksPage> {
                         danger: list == SmartList.overdue,
                         onTap: () => setState(() => _list = list),
                       ),
+                    ],
+                    if (tags.isNotEmpty || _tag != null) ...[
+                      const SizedBox(height: Space.l),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
+                        child: Text('标签', style: AppText.label.style.copyWith(color: colors.text3)),
+                      ),
+                      if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+                        _RailItem(
+                          key: Key('taskTag-${_tag!}'),
+                          icon: Icons.tag_rounded,
+                          label: _tag!,
+                          selected: true,
+                          onTap: () => toggleTag(_tag!),
+                        ),
+                      for (final (t, count) in tags)
+                        _RailItem(
+                          key: Key('taskTag-$t'),
+                          icon: Icons.tag_rounded,
+                          label: t,
+                          count: count,
+                          selected: _tag?.toLowerCase() == t.toLowerCase(),
+                          onTap: () => toggleTag(t),
+                        ),
                     ],
                   ],
                 ),
@@ -315,7 +373,7 @@ class TasksPageState extends State<TasksPage> {
                   if (mounted) setState(() {});
                 },
                 enabled: !Motion.reduced(context),
-                scope: (_list, _sort, _query, _board),
+                scope: (_list, _sort, _query, _board, _tag),
               );
               return ListView.builder(
                 padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.xl),
@@ -347,7 +405,7 @@ class TasksPageState extends State<TasksPage> {
             status: Text(
               sync == null
                   ? '登录后可在这里管理任务：智能列表、加权进度、子任务与健康状态。'
-                  : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}',
+                  : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}${_tag != null ? ' · #$_tag' : ''}',
               key: const Key('taskStatus'),
               textAlign: TextAlign.center,
             ),
@@ -522,6 +580,16 @@ class TasksPageState extends State<TasksPage> {
       onSelected: () => _toggleDone(sync, task),
     ),
     ItemMenuEntry(
+      key: 'taskActionTags',
+      label: '标签',
+      icon: Icons.sell_outlined,
+      onSelected: () async {
+        if (!mounted) return;
+        final tags = await showTagEditor(context: context, sync: sync, current: taskTags(task));
+        if (tags != null) await sync.enqueueUpdate(task.id, payload: {'tags': tags});
+      },
+    ),
+    ItemMenuEntry(
       key: 'taskActionTrash',
       label: '移入回收站',
       icon: Icons.delete_outline_rounded,
@@ -555,6 +623,7 @@ class TasksPageState extends State<TasksPage> {
       if (task.items.isNotEmpty) '子任务 ${task.items.where((i) => i.done).length}/${task.items.length}',
       if (task.milestone) '里程碑',
       if (health == TaskHealth.atRisk) healthLabel(health),
+      for (final t in taskTags(task)) '#$t',
     ].take(2).toList();
     final ringColor = switch (health) {
       TaskHealth.done => colors.success,
@@ -859,14 +928,14 @@ class _RailItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final fg = selected ? colors.onAccentContainer : colors.text;
+    final fg = selected ? colors.text : colors.text2;
     final iconColor = selected ? colors.accent : (danger && (count ?? 0) > 0 ? colors.danger : colors.text2);
     final showCount = count != null && count! > 0;
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? colors.accentContainer : (compact ? colors.fill : Colors.transparent),
+        color: selected ? colors.selected : (compact ? baseWash(colors) : Colors.transparent),
         borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.small),
         child: InkWell(
           onTap: onTap,

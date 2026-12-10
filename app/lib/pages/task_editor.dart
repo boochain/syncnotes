@@ -7,6 +7,7 @@ import '../sync/controller.dart';
 import '../sync/models.dart';
 import '../tasks/actions.dart';
 import '../tasks/model.dart';
+import 'inbox_actions.dart';
 import 'task_plan_dialog.dart';
 import '../tasks/progress.dart';
 import '../theme/colors.dart';
@@ -216,24 +217,46 @@ class TaskEditorState extends State<TaskEditor> {
               const SizedBox(height: Space.s),
               Align(
                 alignment: Alignment.centerLeft,
-                child: Builder(
-                  builder: (buttonContext) => TextButton(
-                    key: const Key('taskPlan'),
-                    onPressed: () async {
-                      final changed = await editTaskPlan(
-                        context,
-                        _task,
-                        byId: _byId,
-                        anchor: globalRectOf(buttonContext),
-                      );
-                      if (!mounted) return;
-                      if (changed) {
-                        setState(() {});
+                child: Wrap(
+                  spacing: Space.s,
+                  runSpacing: Space.xs,
+                  children: [
+                    Builder(
+                      builder: (buttonContext) => TextButton(
+                        key: const Key('taskPlan'),
+                        onPressed: () async {
+                          final changed = await editTaskPlan(
+                            context,
+                            _task,
+                            byId: _byId,
+                            anchor: globalRectOf(buttonContext),
+                          );
+                          if (!mounted) return;
+                          if (changed) {
+                            setState(() {});
+                            _schedule();
+                          }
+                        },
+                        child: Text(planLabel(_task)),
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('taskEditorTags'),
+                      onPressed: () async {
+                        final tags = await showTagEditor(
+                          context: context,
+                          sync: widget.sync,
+                          current: taskTags(_task),
+                        );
+                        if (!mounted || tags == null) return;
+                        setState(() => setTaskTags(_task, tags));
                         _schedule();
-                      }
-                    },
-                    child: Text(planLabel(_task)),
-                  ),
+                      },
+                      child: Text(
+                        taskTags(_task).isEmpty ? '添加标签' : taskTags(_task).map((t) => '#$t').join(' '),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: Space.s),

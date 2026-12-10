@@ -105,4 +105,66 @@ void main() {
     expect(sync.items['t1']!.payload['status'], 'done');
     expect(sync.items['t1']!.payload['done'], isTrue);
   });
+
+  testWidgets('tasks page filters by neutral tag rows in the rail without FilterChips', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final prefs = await SharedPreferences.getInstance();
+    final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+      ..ready = true
+      ..session = Session(
+        serverUrl: 'http://127.0.0.1:7700',
+        userId: 'u1',
+        username: 'ada',
+        accessToken: 'a',
+        accessExpiresAt: 0,
+        refreshToken: 'r',
+        deviceId: 'd1',
+        deviceName: 'Test',
+      )
+      ..status = SyncStatus.offline;
+    addTearDown(sync.dispose);
+
+    sync.items['t1'] = Item(
+      id: 't1',
+      type: 'task',
+      revision: 1,
+      createdAt: 1,
+      payload: {...TaskRecord(id: 't1', title: '准备发布').toPayload(), 'tags': ['发布', '高优']},
+    );
+    sync.items['t2'] = Item(
+      id: 't2',
+      type: 'task',
+      revision: 1,
+      createdAt: 2,
+      payload: {...TaskRecord(id: 't2', title: '买牛奶').toPayload(), 'tags': ['生活']},
+    );
+
+    await tester.pumpWidget(
+      SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sidebarTasks')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FilterChip), findsNothing);
+    expect(find.byKey(const Key('taskTag-发布')), findsOneWidget);
+    expect(find.byKey(const Key('taskTag-生活')), findsOneWidget);
+    expect(find.byKey(const Key('taskRow-t1')), findsOneWidget);
+    expect(find.byKey(const Key('taskRow-t2')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('taskTag-发布')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('taskRow-t1')), findsOneWidget);
+    expect(find.byKey(const Key('taskRow-t2')), findsNothing);
+
+    // Tapping the active tag again clears the filter.
+    await tester.tap(find.byKey(const Key('taskTag-发布')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('taskRow-t1')), findsOneWidget);
+    expect(find.byKey(const Key('taskRow-t2')), findsOneWidget);
+  });
 }

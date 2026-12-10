@@ -120,22 +120,48 @@ bool matchesSmartList(TaskRecord task, SmartList list, Map<String, TaskRecord> b
   };
 }
 
+/// Tags in use across active (non-cancelled) tasks, most used first.
+List<(String, int)> allTaskTags(Iterable<TaskRecord> tasks) {
+  final counts = <String, int>{};
+  final names = <String, String>{};
+  for (final task in tasks) {
+    if (task.isCancelled) continue;
+    for (final tag in taskTags(task)) {
+      final key = tag.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+      names.putIfAbsent(key, () => tag);
+    }
+  }
+  final keys = counts.keys.toList()
+    ..sort((a, b) {
+      final c = counts[b]!.compareTo(counts[a]!);
+      return c != 0 ? c : names[a]!.compareTo(names[b]!);
+    });
+  return [for (final k in keys) (names[k]!, counts[k]!)];
+}
+
 List<TaskRecord> selectTasks({
   required Map<String, TaskRecord> byId,
   required SmartList list,
   TaskSort sort = TaskSort.importance,
   String query = '',
+  String? tag,
   DateTime? now,
 }) {
   final clock = now ?? DateTime.now();
   final q = query.trim().toLowerCase();
+  final wantTag = tag?.trim().toLowerCase();
   final result = [
     for (final task in byId.values)
       if (matchesSmartList(task, list, byId, now: clock))
-        if (q.isEmpty ||
-            task.title.toLowerCase().contains(q) ||
-            task.notes.toLowerCase().contains(q))
-          task,
+        if (wantTag == null ||
+            wantTag.isEmpty ||
+            taskTags(task).any((t) => t.toLowerCase() == wantTag))
+          if (q.isEmpty ||
+              task.title.toLowerCase().contains(q) ||
+              task.notes.toLowerCase().contains(q) ||
+              taskTags(task).any((t) => t.toLowerCase().contains(q)))
+            task,
   ];
   result.sort((a, b) => compareTasks(a, b, sort: sort, byId: byId, now: clock));
   return result;

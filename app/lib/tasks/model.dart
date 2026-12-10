@@ -1,3 +1,4 @@
+import '../sync/inbox.dart';
 import '../sync/models.dart';
 
 /// Importance stored as payload.priority 0–4 (无 / 低 / 中 / 高 / 紧急).
@@ -398,6 +399,25 @@ void setTaskReminderMinutes(TaskRecord task, int? minutes) {
     task.extra.remove('reminder_minutes');
   } else {
     task.extra['reminder_minutes'] = minutes;
+  }
+}
+
+/// Tags stored in `payload.tags` (same normalized wire format as inbox items).
+List<String> taskTags(TaskRecord task) {
+  final raw = task.extra['tags'];
+  if (raw is! List) return const [];
+  return normalizeTags([
+    for (final t in raw)
+      if (t is String) t,
+  ]);
+}
+
+void setTaskTags(TaskRecord task, Iterable<String> tags) {
+  final next = normalizeTags(tags);
+  if (next.isEmpty) {
+    task.extra.remove('tags');
+  } else {
+    task.extra['tags'] = next;
   }
 }
 
