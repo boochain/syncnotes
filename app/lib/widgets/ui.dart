@@ -216,29 +216,29 @@ class KeyCap extends StatelessWidget {
   }
 }
 
-/// Rounded tile with a tinted fill behind an icon (or an emoji).
+/// Bare monochrome leading glyph (no gray/tinted backing box).
+/// [tint] and [size] are kept for API compatibility; danger items keep danger ink.
 class TintedIconTile extends StatelessWidget {
-  const TintedIconTile({super.key, this.icon, this.emoji, required this.tint, this.size = Sizes.iconTile});
+  const TintedIconTile({super.key, this.icon, this.emoji, required this.tint, this.size});
 
   final IconData? icon;
   final String? emoji;
   final CategoryTint tint;
-  final double size;
+  final double? size;
 
   @override
   Widget build(BuildContext context) {
-    // Restrained palette: one neutral tile and a neutral line icon for every
-    // type. [tint] is kept for API compatibility (and categorical charts), but
-    // the default UI no longer colors icons per type.
     final colors = AppColors.ofContext(context);
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(size * 0.28)),
-      child: emoji != null
-          ? Text(emoji!, style: TextStyle(fontSize: size * 0.5, height: 1))
-          : Icon(icon, size: size * 0.55, color: colors.text2),
+    final m = Metrics.of(context);
+    final glyph = size != null ? size!.clamp(16.0, m.leadGlyph) : m.leadGlyph;
+    final fg = tint.foreground == colors.danger ? colors.danger : colors.text2;
+    return SizedBox.square(
+      dimension: m.leadTile,
+      child: Center(
+        child: emoji != null
+            ? Text(emoji!, style: TextStyle(fontSize: glyph - 2, height: 1))
+            : Icon(icon, size: glyph, color: fg),
+      ),
     );
   }
 }
@@ -320,7 +320,6 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final t = CategoryTint.of(tint, colors);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(Space.xxl),
@@ -329,12 +328,7 @@ class EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(color: t.container, shape: BoxShape.circle),
-                child: Icon(icon, size: 30, color: t.foreground),
-              ),
+              Icon(icon, size: 40, color: colors.text3),
               const SizedBox(height: Space.l),
               Text(
                 title,

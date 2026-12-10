@@ -10,6 +10,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/item_card.dart';
 import '../widgets/overlay_card.dart';
+import '../widgets/ui.dart';
 import 'trash_page.dart';
 
 /// Every action for an inbox item. One list feeds the right-click menu, the
@@ -186,27 +187,50 @@ Future<void> showPriorityPicker({
     context: context,
     builder: (context) {
       final colors = AppColors.ofContext(context);
+      final m = Metrics.of(context);
       return OverlayCard(
+        width: 300,
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('优先级', style: AppText.title.style.copyWith(color: colors.text)),
-            const SizedBox(height: Space.m),
-            Wrap(
-              spacing: Space.s,
-              runSpacing: Space.s,
-              children: [
-                for (final p in ItemPriority.values)
-                  ChoiceChip(
-                    key: Key('priority-${priorityWire(p)}'),
-                    selected: item.priority == p,
-                    label: Text(priorityLabel(p)),
-                    selectedColor: priorityColor(p, colors).withValues(alpha: 0.25),
-                    onSelected: (_) => Navigator.pop(context, p),
+            const SizedBox(height: Space.s),
+            for (final p in ItemPriority.values)
+              Material(
+                color: item.priority == p ? colors.selected : Colors.transparent,
+                borderRadius: BorderRadius.circular(Radii.small),
+                child: InkWell(
+                  key: Key('priority-${priorityWire(p)}'),
+                  borderRadius: BorderRadius.circular(Radii.small),
+                  onTap: () => Navigator.pop(context, p),
+                  child: SizedBox(
+                    height: m.rowOneLine,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: m.rowPadH),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            child: p == ItemPriority.urgent
+                                ? Center(child: StatusDot(color: colors.danger, size: 6))
+                                : null,
+                          ),
+                          Expanded(
+                            child: Text(
+                              priorityLabel(p),
+                              style: (item.priority == p ? AppText.bodyStrong : AppText.body).style.copyWith(
+                                color: colors.text,
+                              ),
+                            ),
+                          ),
+                          if (item.priority == p) Icon(Icons.check_rounded, size: m.icon, color: colors.accent),
+                        ],
+                      ),
+                    ),
                   ),
-              ],
-            ),
+                ),
+              ),
           ],
         ),
       );

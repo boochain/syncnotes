@@ -50,6 +50,8 @@ ThemeData buildAppTheme(Brightness brightness) {
     return null;
   });
   final menuShape = rounded(Radii.card, BorderSide(color: colors.stroke));
+  final wash = colors.isDark ? const Color(0x12FFFFFF) : const Color(0x0D000000);
+  final buttonHeight = useCompactDensity ? Metrics.desktop.control : Metrics.mobile.control;
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
@@ -203,9 +205,9 @@ ThemeData buildAppTheme(Brightness brightness) {
           (s) => s.contains(WidgetState.selected) ? colors.onAccentContainer : colors.text2,
         ),
         backgroundColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? colors.accentContainer : Colors.transparent,
+          (s) => s.contains(WidgetState.selected) ? colors.accentContainer : wash,
         ),
-        side: WidgetStatePropertyAll(BorderSide(color: colors.stroke)),
+        side: const WidgetStatePropertyAll(BorderSide.none),
         overlayColor: overlay(),
       ),
     ),
@@ -234,7 +236,7 @@ ThemeData buildAppTheme(Brightness brightness) {
         foregroundColor: colors.onAccent,
         disabledBackgroundColor: colors.fill,
         disabledForegroundColor: colors.text3,
-        minimumSize: const Size(64, Sizes.input),
+        minimumSize: Size(64, buttonHeight),
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
         shape: rounded(Radii.small),
         textStyle: AppText.bodyStrong.style,
@@ -243,10 +245,10 @@ ThemeData buildAppTheme(Brightness brightness) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: colors.text,
-        // Secondary buttons are a quiet neutral fill, not an outlined box.
+        // Secondary buttons are a quiet neutral fill (baseWash), never an outlined box.
         side: BorderSide.none,
-        backgroundColor: colors.isDark ? const Color(0x14FFFFFF) : const Color(0x0D000000),
-        minimumSize: const Size(64, Sizes.input),
+        backgroundColor: wash,
+        minimumSize: Size(64, buttonHeight),
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
         shape: rounded(Radii.small),
         textStyle: AppText.bodyStrong.style,
@@ -255,7 +257,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: colors.accent,
-        minimumSize: const Size(64, Sizes.input),
+        minimumSize: Size(64, buttonHeight),
         shape: rounded(Radii.small),
         textStyle: AppText.bodyStrong.style,
       ),

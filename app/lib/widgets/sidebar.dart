@@ -150,15 +150,8 @@ class AppSidebar extends StatelessWidget {
           width: 32,
           height: 32,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [colors.accentFill, Color.lerp(colors.accentFill, const Color(0xFF7A55D3), 0.55)!],
-            ),
-            shape: BoxShape.circle,
-          ),
-          child: Text(initial, style: AppText.title.style.copyWith(color: Colors.white, height: 1)),
+          decoration: BoxDecoration(color: colors.accentFill, shape: BoxShape.circle),
+          child: Text(initial, style: AppText.title.style.copyWith(color: colors.onAccent, height: 1)),
         ),
         Positioned(
           right: -2,

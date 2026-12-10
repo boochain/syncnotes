@@ -441,15 +441,8 @@ class SettingsPageState extends State<SettingsPage> {
                 width: 56,
                 height: 56,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [colors.accent, Color.lerp(colors.accent, const Color(0xFF7B5CD6), 0.6)!],
-                  ),
-                ),
-                child: Text(initial, style: AppText.display.style.copyWith(color: Colors.white, height: 1)),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: colors.accentFill),
+                child: Text(initial, style: AppText.display.style.copyWith(color: colors.onAccent, height: 1)),
               ),
               const SizedBox(width: Space.l),
               Expanded(
