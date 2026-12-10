@@ -982,6 +982,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               ),
               Text(
                 [formatIsoDate(_selected), if (_showLunar && lunar != null) '农历$lunar'].join(' · '),
+                // Keep the date + lunar on one line; it used to wrap "初二"
+                // so the last character dropped to its own line.
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.fade,
                 style: AppText.caption.style.copyWith(color: colors.text2),
               ),
             ],
