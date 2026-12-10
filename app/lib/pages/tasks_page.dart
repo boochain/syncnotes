@@ -390,28 +390,24 @@ class TasksPageState extends State<TasksPage> {
   }
 
   Widget _overview(AppColors colors, OverviewCounts c, bool wide) {
-    Widget card(String key, String label, int count, SmartList list, IconData icon, CategoryTint tint) {
-      return SurfaceCard(
+    Widget stat(String key, String label, int count, SmartList list, {bool danger = false}) {
+      final valueColor = count == 0 ? colors.text3 : (danger ? colors.danger : colors.text);
+      return Expanded(
         child: InkWell(
           key: Key(key),
+          borderRadius: BorderRadius.circular(Radii.small),
           onTap: () => setState(() => _list = list),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(Space.m, Space.m, Space.m, Space.m),
+            padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs + 2),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    TintedIconTile(icon: icon, tint: tint, size: 28),
-                    const Spacer(),
-                    Text(
-                      '$count',
-                      style: AppText.display.style.copyWith(color: count > 0 ? colors.text : colors.text3, height: 1.1),
-                    ),
-                  ],
+                Text(
+                  '$count',
+                  maxLines: 1,
+                  style: AppText.headline.style.copyWith(color: valueColor, height: 1.15),
                 ),
-                const SizedBox(height: Space.s),
+                const SizedBox(height: 2),
                 Text(
                   label,
                   maxLines: 1,
@@ -425,80 +421,59 @@ class TasksPageState extends State<TasksPage> {
       );
     }
 
-    final danger = CategoryTint(colors.danger, colors.danger.withValues(alpha: colors.isDark ? 0.18 : 0.10));
-    final warn = CategoryTint(colors.warning, colors.warning.withValues(alpha: colors.isDark ? 0.18 : 0.12));
-    final cards = [
-      card('taskCard-overdue', '逾期', c.overdue, SmartList.overdue, Icons.error_outline_rounded, danger),
-      card('taskCard-today', '今天', c.today, SmartList.today, Icons.wb_sunny_outlined, CategoryTint.of('note', colors)),
-      card(
-        'taskCard-inProgress',
-        '进行中',
-        c.inProgress,
-        SmartList.inProgress,
-        Icons.timelapse_rounded,
-        CategoryTint.of('message', colors),
-      ),
-      card('taskCard-atRisk', '有风险', c.atRisk, SmartList.atRisk, Icons.report_gmailerrorred_outlined, warn),
-      card(
-        'taskCard-weekDone',
-        '本周已完成',
-        c.completedThisWeek,
-        SmartList.done,
-        Icons.task_alt_rounded,
-        CategoryTint.of('task', colors),
-      ),
+    final stats = [
+      stat('taskCard-overdue', '逾期', c.overdue, SmartList.overdue, danger: true),
+      stat('taskCard-today', '今天', c.today, SmartList.today),
+      stat('taskCard-inProgress', '进行中', c.inProgress, SmartList.inProgress),
+      stat('taskCard-atRisk', '有风险', c.atRisk, SmartList.atRisk),
+      stat('taskCard-weekDone', '本周完成', c.completedThisWeek, SmartList.done),
     ];
-    final progress = SurfaceCard(
-      padding: const EdgeInsets.all(Space.m),
-      child: Row(
-        children: [
-          ProgressRing(value: c.overallProgress, size: 52, showPercent: true, color: colors.accent),
-          const SizedBox(width: Space.m),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+    final summaryText = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('总进度', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+        const SizedBox(height: 2),
+        Text(
+          c.totalActive == 0 ? '还没有任务' : '${c.doneCount}/${c.totalActive} 已完成',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.caption.style.copyWith(color: colors.text2),
+        ),
+      ],
+    );
+
+    if (!wide) {
+      return SurfaceCard(
+        padding: const EdgeInsets.all(Space.l),
+        child: Column(
+          key: const Key('taskOverview'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
               children: [
-                Text('总进度', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
-                const SizedBox(height: 2),
-                Text(
-                  c.totalActive == 0 ? '还没有任务' : '${c.doneCount}/${c.totalActive} 已完成',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.caption.style.copyWith(color: colors.text2),
-                ),
+                ProgressRing(value: c.overallProgress, size: 32, showPercent: true, color: colors.accent),
+                const SizedBox(width: Space.m),
+                Expanded(child: summaryText),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-    if (!wide) {
-      return Column(
-        key: const Key('taskOverview'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          progress,
-          const SizedBox(height: Space.s),
-          SizedBox(
-            height: 92,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: cards.length,
-              separatorBuilder: (_, _) => const SizedBox(width: Space.s),
-              itemBuilder: (_, i) => SizedBox(width: 112, child: cards[i]),
-            ),
-          ),
-        ],
+            const SizedBox(height: Space.m),
+            Row(children: stats),
+          ],
+        ),
       );
     }
-    return IntrinsicHeight(
-      key: const Key('taskOverview'),
+    return SurfaceCard(
+      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        key: const Key('taskOverview'),
         children: [
-          Expanded(flex: 2, child: progress),
-          for (final card in cards) ...[const SizedBox(width: Space.s), Expanded(flex: 1, child: card)],
+          ProgressRing(value: c.overallProgress, size: 40, showPercent: true, color: colors.accent),
+          const SizedBox(width: Space.m),
+          summaryText,
+          const SizedBox(width: Space.xl),
+          Expanded(child: Row(children: stats)),
         ],
       ),
     );
