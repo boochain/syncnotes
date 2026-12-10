@@ -24,6 +24,7 @@ import '../calendar/notifications.dart';
 import '../calendar/scheduler.dart';
 import '../sync/inbox.dart';
 import '../theme/tokens.dart';
+import 'ui.dart';
 import 'back_scope.dart';
 import 'file_drop.dart';
 import 'destination.dart';
@@ -42,6 +43,9 @@ class AppShell extends StatefulWidget {
 }
 
 class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// Status line the current page header publishes as the phone bar subtitle.
+  final ValueNotifier<Widget?> _phoneStatus = ValueNotifier<Widget?>(null);
+
   ShellDestination _dest = ShellDestination.inbox;
   bool _collapsed = false;
   bool _wide = false;
@@ -396,7 +400,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                 Column(
                   children: [
                     _narrowBar(colors, sync),
-                    Expanded(child: content),
+                    Expanded(child: ShellStatusScope(notifier: _phoneStatus, child: content)),
                   ],
                 ),
                 drawer,
@@ -448,11 +452,29 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
-                  child: Text(
-                    _dest.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TypeStyle(22, 28, FontWeight.w500).style.copyWith(color: colors.text),
+                  child: ValueListenableBuilder<Widget?>(
+                    valueListenable: _phoneStatus,
+                    builder: (context, status, _) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _dest.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TypeStyle(22, 28, FontWeight.w500).style.copyWith(color: colors.text),
+                        ),
+                        if (status != null) ...[
+                          const SizedBox(height: 2),
+                          DefaultTextStyle.merge(
+                            style: AppText.caption.style.copyWith(color: colors.text2),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            child: status,
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ],

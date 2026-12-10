@@ -720,6 +720,34 @@ class CenteredHeader extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
     final wide = m == Metrics.desktop;
+    // Phone inside the shell: the status becomes the app bar subtitle (M3
+    // title/subtitle pair, 2dp apart) and the primary action joins the end of
+    // the control row, so nothing pushes the status off-centre.
+    final scope = wide || showTitle ? null : ShellStatusScope.maybeOf(context);
+    if (scope != null) {
+      final row = [...controls, ?action];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _StatusPublisher(notifier: scope, status: status),
+          if (row.isNotEmpty)
+            Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  key: const Key('headerControls'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < row.length; i++) ...[if (i > 0) const SizedBox(width: Space.s), row[i]],
+                  ],
+                ),
+              ),
+            ),
+          ...below,
+        ],
+      );
+    }
     final titleBlock = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -771,4 +799,61 @@ class CenteredHeader extends StatelessWidget {
       ],
     );
   }
+}
+
+
+/// Provided by the narrow app shell: the page header publishes its status line
+/// here and the shell shows it as the app bar subtitle.
+class ShellStatusScope extends InheritedWidget {
+  const ShellStatusScope({super.key, required this.notifier, required super.child});
+  final ValueNotifier<Widget?> notifier;
+
+  static ValueNotifier<Widget?>? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellStatusScope>()?.notifier;
+
+  @override
+  bool updateShouldNotify(ShellStatusScope oldWidget) => oldWidget.notifier != notifier;
+}
+
+class _StatusPublisher extends StatefulWidget {
+  const _StatusPublisher({required this.notifier, required this.status});
+  final ValueNotifier<Widget?> notifier;
+  final Widget status;
+
+  @override
+  State<_StatusPublisher> createState() => _StatusPublisherState();
+}
+
+class _StatusPublisherState extends State<_StatusPublisher> {
+  void _publish() {
+    final status = widget.status;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.notifier.value = status;
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _publish();
+  }
+
+  @override
+  void didUpdateWidget(_StatusPublisher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _publish();
+  }
+
+  @override
+  void dispose() {
+    final n = widget.notifier;
+    final mine = widget.status;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(n.value, mine)) n.value = null;
+    });
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

@@ -421,12 +421,23 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
   }
   final status = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_StatusLine');
   _near('status center', r(status).center.dx, center);
-  _near('new button right', r(find.byKey(const Key('inboxCreate'))).right, right);
   final filters = find.byType(PillSegmented<InboxFilter>);
   final toggle = find.byType(PillSegmented<InboxView>);
   final searchBtn = find.byKey(const Key('inboxSearchToggle'));
-  // One centered group: filter · search · view toggle.
-  _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
+  final create = r(find.byKey(const Key('inboxCreate')));
+  if (phone) {
+    // Phone: the status is the app bar subtitle, 2dp under the title, and
+    // 新建 ends the one centered control row.
+    final title = r(find.descendant(of: find.byKey(const Key('narrowTitle')), matching: find.text('收件箱')));
+    final gap = r(status).top - title.bottom;
+    expect(gap, inInclusiveRange(0, 4), reason: 'title to status gap $gap');
+    _near('control group center', (r(filters).left + create.right) / 2, center);
+    _near('new button row', create.center.dy, r(toggle).center.dy);
+  } else {
+    _near('new button right', create.right, right);
+    // One centered group: filter · search · view toggle.
+    _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
+  }
   if (searchBtn.evaluate().isEmpty) {
     // Phone: the app bar owns the single search button (no duplicate).
     expect(find.byKey(const Key('narrowSearch')), findsOneWidget);
