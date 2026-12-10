@@ -399,3 +399,44 @@ abstract final class RowText {
   static TextStyle secondary(BuildContext context) =>
       (Metrics.of(context) == Metrics.desktop ? AppText.caption : const TypeStyle(14, 20, FontWeight.w400)).style;
 }
+
+
+/// Row lead: a bare monochrome line glyph (M3 list leading icon 24dp, Fluent
+/// list icon 20px), no container tile, like Microsoft To Do and Things.
+class LeadIcon extends StatelessWidget {
+  const LeadIcon({super.key, required this.icon, this.emoji, this.badge = false});
+
+  final IconData icon;
+  final String? emoji;
+
+  /// Unread: a small accent dot on the glyph's top-right corner.
+  final bool badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    final glyph = emoji != null && emoji!.isNotEmpty
+        ? Text(emoji!, style: TextStyle(fontSize: m.leadGlyph - 2, height: 1))
+        : Icon(icon, size: m.leadGlyph, color: colors.text2);
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        glyph,
+        if (badge)
+          Positioned(
+            top: -3,
+            right: -4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: cardFill(colors), width: 2),
+              ),
+              child: StatusDot(color: colors.accent, size: 8),
+            ),
+          ),
+      ],
+    );
+  }
+}

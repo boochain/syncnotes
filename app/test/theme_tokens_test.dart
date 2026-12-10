@@ -44,10 +44,10 @@ void main() {
     const m = Metrics.mobile;
     // Fluent: 32 controls, WinUI ListViewItemMinHeight 40, 8px cards, 4px gaps.
     expect([d.control, d.rowOneLine, d.rowTwoLine, d.cardRadius, d.cardGap, d.rowPadH], [32, 40, 56, 8, 4, 12]);
-    expect([d.navItem, d.leadTile, d.controlRadius], [36, 32, 4]);
+    expect([d.navItem, d.leadTile, d.controlRadius], [36, 20, 4]);
     // M3: 48dp touch target, 56/72 list items, 12dp card corner, 8dp gap.
     expect([m.hitTarget, m.rowOneLine, m.rowTwoLine, m.cardRadius, m.cardGap, m.rowPadH], [48, 56, 72, 12, 8, 16]);
-    expect([m.navItem, m.leadTile, m.appBar, m.icon], [56, 40, 64, 24]);
+    expect([m.navItem, m.leadTile, m.appBar, m.icon], [56, 24, 64, 24]);
     // The completed bar fits inside the row's leading padding.
     expect(d.doneBar < d.rowPadH, isTrue);
     expect(m.doneBar < m.rowPadH, isTrue);

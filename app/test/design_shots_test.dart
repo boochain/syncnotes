@@ -466,20 +466,22 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
   for (final id in ['f1', 'm1', 'n1', 'm2', 'file1']) {
     final row = find.byKey(Key('inboxItem-$id'));
     if (row.evaluate().isEmpty) continue;
-    final tile = find.descendant(of: row, matching: find.byType(TintedIconTile));
+    final tile = find.descendant(of: row, matching: find.byType(Icon)).first;
     final title = find.byKey(Key('inboxTitle-$id'));
     final time = find.byKey(Key(id == 'f1' ? 'inboxChevron-$id' : 'inboxTime-$id'));
     final lead = find.byKey(Key('inboxLead-$id'));
+    final mt = phone ? Metrics.mobile : Metrics.desktop;
+    // The chevron is shifted by its side bearing so its ink meets the times.
+    double inkRight(Finder f) => r(f).right - (id == 'f1' ? (mt.icon + 4) * 0.36 : 0);
     leadX ??= r(lead).left;
     iconX ??= r(tile).left;
     titleX ??= r(title).left;
-    timeRight ??= r(time).right;
+    timeRight ??= inkRight(time);
     _near('lead column ($id)', r(lead).left, leadX);
     _near('icon column ($id)', r(tile).left, iconX);
     _near('title column ($id)', r(title).left, titleX);
-    _near('time right ($id)', r(time).right, timeRight);
-    // Shared text column: card edge + padH + lead tile + gap (Metrics).
-    final mt = phone ? Metrics.mobile : Metrics.desktop;
+    _near('time right ($id)', inkRight(time), timeRight);
+    // Shared text column: card edge + padH + lead glyph + gap (Metrics).
     _near('title from card edge ($id)', r(title).left - left, mt.rowPadH + mt.leadTile + mt.leadGap);
     expect(find.descendant(of: row, matching: find.byType(Checkbox)), findsNothing);
   }

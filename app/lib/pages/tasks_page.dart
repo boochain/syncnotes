@@ -601,11 +601,9 @@ class TasksPageState extends State<TasksPage> {
           // A neutral type tile, same as the inbox. No ring or circle here:
           // an empty circle reads as a checkbox, and completion is a swipe /
           // menu action.
-          lead: TintedIconTile(
+          lead: LeadIcon(
             key: Key('taskLead-${task.id}'),
             icon: task.milestone ? Icons.flag_outlined : Icons.assignment_outlined,
-            tint: CategoryTint.of('task', colors),
-            size: m.leadTile,
           ),
           title: Text(
             title,

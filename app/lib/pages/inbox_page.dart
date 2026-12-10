@@ -965,9 +965,13 @@ class _StatusLine extends StatelessWidget {
       return Text('消息、笔记与文件在同一收件箱里筛选，而不是拆成互不相通的根级页面。', style: AppText.caption.style.copyWith(color: colors.text2));
     }
     final unread = sync.items.values.where((i) => i.lifecycle == Lifecycle.active && sync.itemAppearsUnread(i)).length;
+    final detailRestates = !compact && (sync.statusDetail?.startsWith(syncStatusLabel(sync.status)) ?? false);
     final parts = <String>[
-      syncStatusLabel(sync.status),
-      if (sync.statusDetail != null && !compact) sync.statusDetail!,
+      detailRestates ? sync.statusDetail! : syncStatusLabel(sync.status),
+      // The detail often restates the label ("离线，将使用本地队列"): show it
+      // once, as the detail alone.
+      if (sync.statusDetail != null && !compact && !sync.statusDetail!.startsWith(syncStatusLabel(sync.status)))
+        sync.statusDetail!,
       '$total 项',
       if (unread > 0) '$unread 未读',
       if (sync.outbox.isNotEmpty) '待发送 ${sync.outbox.length}',
@@ -1158,16 +1162,15 @@ class _InboxRow extends StatelessWidget {
         : (item.isFile && mime.startsWith('image/'))
         ? 'image'
         : (TaskRecord.isTaskItem(item) ? 'task' : item.type);
-    final tint = CategoryTint.of(kind, colors);
     final icon = switch (kind) {
       'link' => Icons.link_rounded,
       'image' => Icons.image_outlined,
       'message' => Icons.chat_bubble_outline_rounded,
       'note' => Icons.sticky_note_2_outlined,
       'page' => Icons.description_outlined,
-      'folder' => Icons.folder_rounded,
+      'folder' => Icons.folder_outlined,
       'file' => Icons.insert_drive_file_outlined,
-      'task' => Icons.check_circle_outline_rounded,
+      'task' => Icons.assignment_outlined,
       _ => typeIcon(item.type),
     };
     final emoji = item.isNoteLike ? item.payload['icon'] as String? : null;
@@ -1218,53 +1221,59 @@ class _InboxRow extends StatelessWidget {
         context,
       ).copyWith(color: item.done ? colors.text3 : colors.text, fontWeight: unread ? FontWeight.w600 : FontWeight.w500),
     );
-    final lead = Stack(
-      key: Key('inboxLead-${item.id}'),
-      clipBehavior: Clip.none,
-      children: [
-        TintedIconTile(icon: icon, emoji: emoji, tint: tint, size: m.leadTile),
-        // Unread is a badge on the tile, so the title column never moves.
-        if (unread)
-          Positioned(
-            top: -3,
-            right: -3,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: cardFill(colors), width: 2),
+    final lead = LeadIcon(key: Key('inboxLead-${item.id}'), icon: icon, emoji: emoji, badge: unread);
+    // Pointer devices: hovering anywhere on the row swaps the time (or the
+    // folder chevron) for a "…" button in the same spot, so no empty column is
+    // reserved on the right and the row keeps equal side padding. Touch: no
+    // button (long-press / swipe instead).
+    Widget endSlot(Widget meta) {
+      if (!hoverCapable) return meta;
+      return Builder(
+        builder: (context) {
+          final hovered = _RowHover.of(context);
+          final d = Motion.of(context, Motion.hover);
+          return Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.centerRight,
+            children: [
+              AnimatedOpacity(opacity: hovered ? 0 : 1, duration: d, child: meta),
+              Positioned.fill(
+                child: OverflowBox(
+                  alignment: Alignment.centerRight,
+                  minWidth: 0,
+                  maxWidth: m.trailing - 4,
+                  maxHeight: m.trailing - 4,
+                  child: IgnorePointer(
+                    ignoring: !hovered,
+                    child: AnimatedOpacity(
+                      opacity: hovered ? 1 : 0,
+                      duration: d,
+                      child: Builder(
+                        builder: (context) => IconButton(
+                          key: Key('inboxMore-${item.id}'),
+                          tooltip: '更多操作',
+                          icon: Icon(Icons.more_horiz_rounded, size: m.icon + 4),
+                          style: IconButton.styleFrom(
+                            minimumSize: Size.square(m.trailing - 4),
+                            fixedSize: Size.square(m.trailing - 4),
+                            padding: EdgeInsets.zero,
+                          ),
+                          onPressed: () {
+                            final r = globalRectOfContext(context);
+                            onMore(item, r?.bottomLeft);
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              child: StatusDot(color: colors.accent, size: 9),
-            ),
-          ),
-      ],
-    );
-    // Trailing slot is identical on every row: the hover "…" on pointer
-    // devices, nothing on touch (long-press / swipe instead).
-    Widget? trailing;
-    if (hoverCapable) {
-      trailing = HoverReveal(
-        builder: (context, hovered) => AnimatedOpacity(
-          opacity: hovered ? 1 : 0,
-          duration: Motion.of(context, Motion.hover),
-          child: Builder(
-            builder: (context) => IconButton(
-              key: Key('inboxMore-${item.id}'),
-              tooltip: '更多操作',
-              icon: Icon(Icons.more_horiz_rounded, size: m.icon + 4),
-              style: IconButton.styleFrom(
-                minimumSize: Size.square(m.trailing),
-                fixedSize: Size.square(m.trailing),
-                padding: EdgeInsets.zero,
-              ),
-              onPressed: () {
-                final r = globalRectOfContext(context);
-                onMore(item, r?.bottomLeft);
-              },
-            ),
-          ),
-        ),
+            ],
+          );
+        },
       );
     }
+
     return Padding(
       padding: EdgeInsets.only(bottom: m.cardGap),
       child: ItemCard(
@@ -1276,29 +1285,42 @@ class _InboxRow extends StatelessWidget {
         onToggleDone: sync == null || item.isFolder ? null : () => toggleItemDone(context, sync!, item),
         menuEntries: () =>
             sync == null ? const [] : itemMenuEntries(context: context, sync: sync!, item: item, onOpen: onOpen),
-        child: ItemRowContent(
+        child: _RowHover.wrap(
+          child: ItemRowContent(
           lead: lead,
           title: title,
           titleTrailing: [
             if (urgent && !item.done) ...[const SizedBox(width: Space.s), StatusDot(color: colors.danger, size: 6)],
             if (item.isFolder) ...[
               const SizedBox(width: Space.s),
-              Icon(
-                Icons.chevron_right_rounded,
-                key: Key('inboxChevron-${item.id}'),
-                size: m.icon + 4,
-                color: colors.text3,
+              // The glyph has ~36% side bearing; shift it so its ink, not its
+              // box, ends on the same edge as the time stamps.
+              endSlot(
+                Transform.translate(
+                  offset: Offset((m.icon + 4) * 0.36, 0),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    key: Key('inboxChevron-${item.id}'),
+                    size: m.icon + 4,
+                    color: colors.text3,
+                  ),
+                ),
               ),
             ] else if (time.isNotEmpty) ...[
               const SizedBox(width: Space.s),
-              Text(
-                time,
-                key: Key('inboxTime-${item.id}'),
-                style: AppText.caption.style.copyWith(
-                  color: unread ? colors.accent : colors.text3,
-                  fontWeight: unread ? FontWeight.w500 : null,
+              endSlot(
+                Text(
+                  time,
+                  key: Key('inboxTime-${item.id}'),
+                  style: AppText.caption.style.copyWith(
+                    color: unread ? colors.accent : colors.text3,
+                    fontWeight: unread ? FontWeight.w500 : null,
+                  ),
                 ),
               ),
+            ] else if (hoverCapable) ...[
+              const SizedBox(width: Space.s),
+              endSlot(const SizedBox(width: 20, height: 20)),
             ],
           ],
           secondary: secondary.isEmpty && !item.conflict
@@ -1321,11 +1343,25 @@ class _InboxRow extends StatelessWidget {
                     style: RowText.secondary(context).copyWith(color: colors.text2),
                   ),
                 ),
-          trailing: trailing,
+          ),
         ),
       ),
     );
   }
+}
+
+/// Hover state of a whole inbox row, read by its end slot.
+class _RowHover extends InheritedWidget {
+  const _RowHover({required this.hovered, required super.child});
+  final bool hovered;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_RowHover>()?.hovered ?? false;
+
+  static Widget wrap({required Widget child}) =>
+      HoverReveal(builder: (context, hovered) => _RowHover(hovered: hovered, child: child));
+
+  @override
+  bool updateShouldNotify(_RowHover oldWidget) => oldWidget.hovered != hovered;
 }
 
 bool _isPreviewableImage(Item item) {
