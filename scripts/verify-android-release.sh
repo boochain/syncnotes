@@ -129,8 +129,9 @@ if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT/scripts/inspect-apk-structu
   echo "apk-structure: ok (no gaps/issues, CHUNKED_SHA256=$recomp)"
 fi
 
-# Collect every SHA-256 digest apksigner printed and require an exact official match.
-mapfile -t certs < <(printf '%s\n' "$verify_out" | sed -nE 's/.*SHA-256 digest:[[:space:]]*([0-9A-Fa-f]+).*/\1/p')
+# Collect every certificate SHA-256 digest apksigner printed (ignoring public key SHA-256
+# printed under --verbose) and require an exact official match.
+mapfile -t certs < <(printf '%s\n' "$verify_out" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f]+).*/\1/p')
 [ "${#certs[@]}" -gt 0 ] || fail "apksigner did not print a certificate SHA-256 digest"
 
 official_lc="$(printf '%s' "$OFFICIAL_CERT_SHA256" | tr 'A-F' 'a-f')"
