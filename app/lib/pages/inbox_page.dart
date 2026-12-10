@@ -1217,11 +1217,14 @@ class _InboxRow extends StatelessWidget {
       key: Key('inboxTitle-${item.id}'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: RowText.title(
-        context,
-      ).copyWith(color: item.done ? colors.text3 : colors.text, fontWeight: unread ? FontWeight.w600 : FontWeight.w500),
+      style: RowText.title(context).copyWith(
+        color: item.done ? colors.text3 : colors.text,
+        fontWeight: unread ? FontWeight.w600 : FontWeight.w500,
+        decoration: item.done ? TextDecoration.lineThrough : null,
+        decorationColor: colors.text3,
+      ),
     );
-    final lead = LeadIcon(key: Key('inboxLead-${item.id}'), icon: icon, emoji: emoji, badge: unread);
+    final lead = LeadIcon(key: Key('inboxLead-${item.id}'), icon: icon, emoji: emoji, badge: unread, done: item.done);
     // Pointer devices: hovering anywhere on the row swaps the time (or the
     // folder chevron) for a "…" button in the same spot, so no empty column is
     // reserved on the right and the row keeps equal side padding. Touch: no

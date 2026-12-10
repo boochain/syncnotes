@@ -269,8 +269,6 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
                   key: const Key('doneBar'),
                   width: m.doneBar,
                   color: colors.success,
-                  alignment: Alignment.center,
-                  child: Icon(Icons.check_rounded, size: m.doneBar - 2, color: Colors.white),
                 ),
               ),
             ),
@@ -403,8 +401,10 @@ abstract final class RowText {
 
 /// Row lead: a bare monochrome line glyph (M3 list leading icon 24dp, Fluent
 /// list icon 20px), no container tile, like Microsoft To Do and Things.
+/// Completed rows swap the type glyph for a success check in the same slot so
+/// the text column never shifts.
 class LeadIcon extends StatelessWidget {
-  const LeadIcon({super.key, required this.icon, this.emoji, this.badge = false});
+  const LeadIcon({super.key, required this.icon, this.emoji, this.badge = false, this.done = false});
 
   final IconData icon;
   final String? emoji;
@@ -412,11 +412,16 @@ class LeadIcon extends StatelessWidget {
   /// Unread: a small accent dot on the glyph's top-right corner.
   final bool badge;
 
+  /// Completed: swaps the type glyph for a clean success check mark.
+  final bool done;
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
-    final glyph = emoji != null && emoji!.isNotEmpty
+    final glyph = done
+        ? Icon(Icons.check_rounded, size: m == Metrics.desktop ? 18 : 22, color: colors.success)
+        : emoji != null && emoji!.isNotEmpty
         ? Text(emoji!, style: TextStyle(fontSize: m.leadGlyph - 2, height: 1))
         : Icon(icon, size: m.leadGlyph, color: colors.text2);
     return Stack(

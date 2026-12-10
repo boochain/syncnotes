@@ -148,7 +148,7 @@ class Metrics {
     navIcon: 18,
     appBar: 48,
     trailing: 32,
-    doneBar: 10,
+    doneBar: 3,
     controlRadius: 4,
   );
 
@@ -172,7 +172,7 @@ class Metrics {
     navIcon: 24,
     appBar: 64,
     trailing: 40,
-    doneBar: 12,
+    doneBar: 4,
     controlRadius: 20,
   );
 

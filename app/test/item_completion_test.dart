@@ -131,8 +131,14 @@ void main() {
     expect(r.width, Metrics.desktop.doneBar);
     expect(r.height, closeTo(card.height, 0.5));
     expect(card.left, greaterThan(0)); // never touches the window edge
-    final icon = find.descendant(of: bar, matching: find.byIcon(Icons.check_rounded));
-    expect(icon, findsOneWidget);
+    // Slim 3px bar holds no cramped glyph; the check moves to the leading slot.
+    expect(find.descendant(of: bar, matching: find.byIcon(Icons.check_rounded)), findsNothing);
+    expect(
+      find.descendant(of: find.byKey(const Key('taskLead-t2')), matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    final titleWidget = tester.widget<Text>(find.byKey(const Key('taskTitle-t2')));
+    expect(titleWidget.style?.decoration, TextDecoration.lineThrough);
     // Text column unchanged.
     final title = tester.getRect(find.byKey(const Key('taskTitle-t2')));
     const m = Metrics.desktop;

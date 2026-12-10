@@ -604,13 +604,18 @@ class TasksPageState extends State<TasksPage> {
           lead: LeadIcon(
             key: Key('taskLead-${task.id}'),
             icon: task.milestone ? Icons.flag_outlined : Icons.assignment_outlined,
+            done: task.isDone,
           ),
           title: Text(
             title,
             key: Key('taskTitle-${task.id}'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: RowText.title(context).copyWith(color: closed ? colors.text3 : colors.text),
+            style: RowText.title(context).copyWith(
+              color: closed ? colors.text3 : colors.text,
+              decoration: task.isDone ? TextDecoration.lineThrough : null,
+              decorationColor: colors.text3,
+            ),
           ),
           titleTrailing: [
             if (urgent) ...[const SizedBox(width: Space.s), StatusDot(color: colors.danger, size: 6)],
