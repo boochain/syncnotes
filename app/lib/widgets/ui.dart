@@ -142,13 +142,13 @@ class PillSegmented<T> extends StatelessWidget {
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
         children: [
           for (final s in segments)
-            if (expand) Expanded(child: _segment(context, colors, s)) else _segment(context, colors, s),
+            if (expand) Expanded(child: _segment(context, colors, s, height)) else _segment(context, colors, s, height),
         ],
       ),
     );
   }
 
-  Widget _segment(BuildContext context, AppColors colors, Segment<T> s) {
+  Widget _segment(BuildContext context, AppColors colors, Segment<T> s, double height) {
     final on = s.value == selected;
     final fg = on ? colors.text : colors.text2;
     Widget content = Row(
@@ -167,15 +167,21 @@ class PillSegmented<T> extends StatelessWidget {
     content = AnimatedContainer(
       duration: Motion.of(context, Motion.micro),
       curve: MotionCurves.standard,
-      padding: EdgeInsets.symmetric(horizontal: iconOnly ? Space.s : Space.m),
+      padding: EdgeInsets.symmetric(horizontal: iconOnly ? 0 : Space.m),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: on ? cardFill(colors) : Colors.transparent,
-        borderRadius: BorderRadius.circular(Metrics.of(context).controlRadius),
+        borderRadius: BorderRadius.circular(iconOnly ? Radii.pill : Metrics.of(context).controlRadius),
         boxShadow: on ? restShadow(colors.isDark) : null,
       ),
       child: expand ? FittedBox(fit: BoxFit.scaleDown, child: content) : content,
     );
+    if (iconOnly) {
+      // Icon-only segments are perfect circles: a square whose side equals the
+      // track's inner height (track height minus the 2px inset on each side).
+      final side = height - 4;
+      content = SizedBox.square(dimension: side, child: content);
+    }
     final tap = Semantics(
       button: true,
       selected: on,
@@ -183,7 +189,7 @@ class PillSegmented<T> extends StatelessWidget {
       child: InkWell(
         key: s.key,
         onTap: () => onChanged(s.value),
-        borderRadius: BorderRadius.circular(Metrics.of(context).controlRadius),
+        borderRadius: BorderRadius.circular(iconOnly ? Radii.pill : Metrics.of(context).controlRadius),
         child: content,
       ),
     );

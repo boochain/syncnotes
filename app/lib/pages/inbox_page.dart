@@ -818,7 +818,7 @@ class _ComposerState extends State<_Composer> {
               width: 40,
               height: 40,
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(Radii.small + 2)),
+              decoration: BoxDecoration(color: colors.fill, shape: BoxShape.circle),
               child: Icon(Icons.add_rounded, size: 22, color: colors.text2),
             ),
           ),
@@ -854,7 +854,7 @@ class _ComposerState extends State<_Composer> {
             message: '发送 (Enter)',
             child: Material(
               color: ready ? colors.accentFill : colors.fill,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.small + 2)),
+              shape: const CircleBorder(),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const Key('inboxSend'),

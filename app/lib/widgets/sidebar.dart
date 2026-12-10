@@ -156,7 +156,7 @@ class AppSidebar extends StatelessWidget {
               end: Alignment.bottomRight,
               colors: [colors.accentFill, Color.lerp(colors.accentFill, const Color(0xFF7A55D3), 0.55)!],
             ),
-            borderRadius: BorderRadius.circular(Radii.small + 2),
+            shape: BoxShape.circle,
           ),
           child: Text(initial, style: AppText.title.style.copyWith(color: Colors.white, height: 1)),
         ),

@@ -944,7 +944,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          width: 48,
+          width: 52,
           height: 52,
           alignment: Alignment.center,
           decoration: BoxDecoration(
@@ -1110,79 +1110,93 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               return ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topCenter,
+                  // OverflowBox loosens width; pin it to the cell width so the
+                  // day header can centre its label and park badges at the edge.
+                  maxWidth: box.maxWidth,
                   maxHeight: box.maxHeight + 4,
-                  child: Column(
+                  child: SizedBox(
+                    width: box.maxWidth,
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
                         height: metrics.dayLine,
-                        child: Row(
+                        width: double.infinity,
+                        // The day number + lunar label are centred in the cell
+                        // so they line up with the centred weekday header.
+                        // Overflow/pin badges sit at the right edge and do not
+                        // push the centred group sideways.
+                        child: Stack(
+                          alignment: Alignment.center,
                           children: [
-                            Container(
-                              constraints: BoxConstraints(minWidth: metrics.dayLine - 2),
-                              height: metrics.dayLine - 2,
-                              padding: EdgeInsets.symmetric(horizontal: metrics.compact ? 2 : 4),
-                              alignment: Alignment.center,
-                              decoration: isToday
-                                  ? BoxDecoration(
-                                      color: colors.accentFill,
-                                      borderRadius: BorderRadius.circular(Radii.pill),
-                                    )
-                                  : null,
-                              child: Text('${day.day}', maxLines: 1, textScaler: TextScaler.noScaling, style: dayStyle),
-                            ),
-                            if (lunar != null && !metrics.stacked) ...[
-                              const SizedBox(width: 3),
-                              Flexible(
-                                flex: 3,
-                                child: Text(
-                                  lunar,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.clip,
-                                  softWrap: false,
-                                  textScaler: TextScaler.noScaling,
-                                  style: AppText.caption.style.copyWith(
-                                    color: _lunarIsFestival(lunar) ? colors.accent : colors.text3,
-                                    fontSize: metrics.compact ? 9 : 10.5,
-                                    height: 1,
-                                  ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  key: isToday ? const Key('calendarTodayBadge') : null,
+                                  // Perfect circle for today: fixed square, no
+                                  // horizontal padding that would stretch it.
+                                  width: metrics.dayLine - 2,
+                                  height: metrics.dayLine - 2,
+                                  alignment: Alignment.center,
+                                  decoration: isToday
+                                      ? BoxDecoration(
+                                          color: colors.accentFill,
+                                          borderRadius: BorderRadius.circular(Radii.pill),
+                                        )
+                                      : null,
+                                  child: Text('${day.day}', maxLines: 1, textScaler: TextScaler.noScaling, style: dayStyle),
                                 ),
-                              ),
-                            ],
-                            Expanded(
-                              flex: 2,
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (hidden > 0)
-                                        Container(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: metrics.compact ? 2 : 4,
-                                            vertical: 1,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: colors.fill,
-                                            borderRadius: BorderRadius.circular(Radii.extraSmall),
-                                          ),
-                                          child: Text(
-                                            '+$hidden',
-                                            key: Key('calendarMore-${formatIsoDate(day)}'),
-                                            textScaler: TextScaler.noScaling,
-                                            style: AppText.caption.style.copyWith(
-                                              color: colors.text2,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.1,
-                                            ),
+                                if (lunar != null && !metrics.stacked) ...[
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    lunar,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.clip,
+                                    softWrap: false,
+                                    textScaler: TextScaler.noScaling,
+                                    style: AppText.caption.style.copyWith(
+                                      color: _lunarIsFestival(lunar) ? colors.accent : colors.text3,
+                                      fontSize: metrics.compact ? 9 : 10.5,
+                                      height: 1,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            Positioned(
+                              right: 0,
+                              top: 0,
+                              bottom: 0,
+                              child: Center(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (hidden > 0)
+                                      Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: metrics.compact ? 2 : 4,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.fill,
+                                          borderRadius: BorderRadius.circular(Radii.extraSmall),
+                                        ),
+                                        child: Text(
+                                          '+$hidden',
+                                          key: Key('calendarMore-${formatIsoDate(day)}'),
+                                          textScaler: TextScaler.noScaling,
+                                          style: AppText.caption.style.copyWith(
+                                            color: colors.text2,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.1,
                                           ),
                                         ),
-                                      if (pin) Icon(Icons.push_pin_rounded, size: 11, color: colors.danger),
-                                    ],
-                                  ),
+                                      ),
+                                    if (pin) Icon(Icons.push_pin_rounded, size: 11, color: colors.danger),
+                                  ],
                                 ),
                               ),
                             ),
@@ -1192,8 +1206,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                       if (lunar != null && metrics.stacked)
                         SizedBox(
                           height: metrics.lunarLine,
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 2),
+                          child: Center(
                             child: Text(
                               lunar,
                               maxLines: 1,
@@ -1298,6 +1311,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                           ),
                         ),
                     ],
+                  ),
                   ),
                 ),
               );
