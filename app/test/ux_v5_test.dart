@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,5 +90,22 @@ void main() {
       final inDrawer = tester.getRect(find.byWidget(e.widget)).left < 304;
       if (inDrawer) expect(clipped, findsOneWidget);
     }
+  });
+
+  testWidgets('inbox context menu groups actions with dividers and tucks low-frequency items under 更多…', (tester) async {
+    await boot(tester);
+    final at = tester.getCenter(find.byKey(const Key('inboxTitle-m1')));
+    await tester.tapAt(at, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    // Primary menu stays compact (<= 9 items), separated by dividers, with secondary actions under 更多….
+    expect(find.byType(PopupMenuItem<dynamic>).evaluate().length, lessThanOrEqualTo(9));
+    expect(find.byType(PopupMenuDivider), findsWidgets);
+    expect(find.byKey(const Key('actionMoreSubmenu')), findsOneWidget);
+    expect(find.byKey(const Key('actionCopy')), findsNothing);
+    // Tapping 更多… opens the secondary menu with Copy / Share / Duplicate.
+    await tester.tap(find.byKey(const Key('actionMoreSubmenu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('actionCopy')), findsOneWidget);
+    expect(find.byKey(const Key('actionDuplicate')), findsOneWidget);
   });
 }

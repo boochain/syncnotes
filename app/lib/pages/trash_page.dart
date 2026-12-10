@@ -343,6 +343,7 @@ class TrashPageState extends State<TrashPage> {
         label: '永久删除',
         icon: Icons.delete_forever_outlined,
         danger: true,
+        group: 1,
         onSelected: () => _purge(sync, [item.id], anchor: globalRectOf(context)),
       ),
     ];

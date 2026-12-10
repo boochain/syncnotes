@@ -28,12 +28,14 @@ List<ItemMenuEntry> itemMenuEntries({
         key: 'actionKeepCopy',
         label: '用这份冲突副本替换原条目',
         icon: Icons.call_merge_rounded,
+        group: 0,
         onSelected: () => sync.resolveConflict(item.id, keepCopy: true),
       ),
       ItemMenuEntry(
         key: 'actionKeepOriginal',
         label: '保留原条目，丢弃这份冲突副本',
         icon: Icons.restore_rounded,
+        group: 0,
         onSelected: () => sync.resolveConflict(item.id, keepCopy: false),
       ),
     ],
@@ -41,6 +43,7 @@ List<ItemMenuEntry> itemMenuEntries({
       key: 'actionOpen',
       label: item.isFolder ? '打开文件夹' : '打开',
       icon: Icons.open_in_new_rounded,
+      group: 1,
       onSelected: () => onOpen(item),
     ),
     if (!item.isFolder)
@@ -48,48 +51,37 @@ List<ItemMenuEntry> itemMenuEntries({
         key: 'actionDone',
         label: item.done ? '标为未完成' : '标为已完成',
         icon: item.done ? Icons.undo_rounded : Icons.check_rounded,
+        group: 1,
         onSelected: () => toggleItemDone(context, sync, item),
       ),
-    if (item.isMessage)
-      ItemMenuEntry(
-        key: 'actionCopy',
-        label: '复制正文',
-        icon: Icons.content_copy_rounded,
-        onSelected: () => Clipboard.setData(ClipboardData(text: item.bodyText)),
-      ),
-    if (item.isMessage || item.bodyText.trim().isNotEmpty)
-      ItemMenuEntry(
-        key: 'actionShare',
-        label: '分享',
-        icon: Icons.ios_share_rounded,
-        onSelected: () {
-          if (context.mounted) ShareOut.text(context, item.bodyText.isNotEmpty ? item.bodyText : item.displayTitle);
-        },
-      ),
     ItemMenuEntry(
-      key: 'actionPriority',
-      label: '优先级：${priorityLabel(item.priority)}',
-      icon: Icons.flag_outlined,
-      onSelected: () {
-        if (context.mounted) showPriorityPicker(context: context, sync: sync, item: item);
-      },
+      key: 'actionPin',
+      label: isPinned(item) ? '取消置顶' : '置顶',
+      icon: Icons.push_pin_outlined,
+      group: 1,
+      onSelected: () => sync.enqueueUpdate(item.id, payload: {'pinned': !isPinned(item)}),
     ),
     ItemMenuEntry(
       key: 'actionRead',
       label: unread ? '标为已读' : '标为未读',
       icon: unread ? Icons.drafts_outlined : Icons.mark_email_unread_outlined,
+      group: 1,
       onSelected: () => sync.markItemRead(item, unread: !unread),
     ),
     ItemMenuEntry(
-      key: 'actionPin',
-      label: isPinned(item) ? '取消置顶' : '置顶',
-      icon: Icons.push_pin_outlined,
-      onSelected: () => sync.enqueueUpdate(item.id, payload: {'pinned': !isPinned(item)}),
+      key: 'actionPriority',
+      label: '优先级：${priorityLabel(item.priority)}',
+      icon: Icons.flag_outlined,
+      group: 2,
+      onSelected: () {
+        if (context.mounted) showPriorityPicker(context: context, sync: sync, item: item);
+      },
     ),
     ItemMenuEntry(
       key: 'actionTags',
       label: '标签',
       icon: Icons.sell_outlined,
+      group: 2,
       onSelected: () async {
         if (!context.mounted) return;
         final tags = await showTagEditor(context: context, sync: sync, current: itemTags(item));
@@ -100,15 +92,38 @@ List<ItemMenuEntry> itemMenuEntries({
       key: 'actionMove',
       label: '移动到文件夹',
       icon: Icons.drive_file_move_outline,
+      group: 2,
       onSelected: () {
         if (context.mounted) showMovePicker(context: context, sync: sync, item: item);
       },
     ),
+    if (item.isMessage)
+      ItemMenuEntry(
+        key: 'actionCopy',
+        label: '复制正文',
+        icon: Icons.content_copy_rounded,
+        group: 3,
+        overflow: true,
+        onSelected: () => Clipboard.setData(ClipboardData(text: item.bodyText)),
+      ),
+    if (item.isMessage || item.bodyText.trim().isNotEmpty)
+      ItemMenuEntry(
+        key: 'actionShare',
+        label: '分享',
+        icon: Icons.ios_share_rounded,
+        group: 3,
+        overflow: true,
+        onSelected: () {
+          if (context.mounted) ShareOut.text(context, item.bodyText.isNotEmpty ? item.bodyText : item.displayTitle);
+        },
+      ),
     if (item.type != 'folder')
       ItemMenuEntry(
         key: 'actionDuplicate',
         label: '创建副本',
         icon: Icons.copy_all_outlined,
+        group: 3,
+        overflow: true,
         onSelected: () async {
           final copy = await sync.duplicateItem(item.id);
           if (copy != null && context.mounted) {
@@ -121,6 +136,8 @@ List<ItemMenuEntry> itemMenuEntries({
         key: 'actionSaveTemplate',
         label: '另存为模板',
         icon: Icons.bookmark_add_outlined,
+        group: 3,
+        overflow: true,
         onSelected: () async {
           final t = await sync.saveAsTemplate(item.id);
           if (t != null && context.mounted) {
@@ -133,6 +150,7 @@ List<ItemMenuEntry> itemMenuEntries({
       label: '移入回收站',
       icon: Icons.delete_outline_rounded,
       danger: true,
+      group: 4,
       onSelected: () async {
         await sync.trashItem(item.id);
         if (context.mounted) showTrashUndoBar(context, sync, [item.id]);

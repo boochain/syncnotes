@@ -526,6 +526,7 @@ class TasksPageState extends State<TasksPage> {
       label: '移入回收站',
       icon: Icons.delete_outline_rounded,
       danger: true,
+      group: 1,
       onSelected: () async {
         await sync.trashItem(task.id);
         if (mounted) showTrashUndoBar(context, sync, [task.id]);

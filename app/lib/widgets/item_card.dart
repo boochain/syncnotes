@@ -18,12 +18,20 @@ class ItemMenuEntry {
     required this.onSelected,
     this.icon,
     this.danger = false,
+    this.group = 0,
+    this.overflow = false,
   });
 
   final String key;
   final String label;
   final IconData? icon;
   final bool danger;
+
+  /// Adjacent entries with different [group] values are separated by a divider.
+  final int group;
+
+  /// Secondary low-frequency actions tucked under a "更多…" submenu.
+  final bool overflow;
   final VoidCallback onSelected;
 }
 
@@ -38,9 +46,51 @@ Future<void> showItemMenu(
   final colors = AppColors.ofContext(context);
   final m = Metrics.of(context);
   final wide = m == Metrics.desktop;
+
+  final primary = <ItemMenuEntry>[for (final e in entries) if (!e.overflow) e];
+  final secondary = <ItemMenuEntry>[for (final e in entries) if (e.overflow) e];
+  ItemMenuEntry? moreEntry;
+  final visible = <ItemMenuEntry>[];
+  if (secondary.isNotEmpty) {
+    moreEntry = ItemMenuEntry(
+      key: 'actionMoreSubmenu',
+      label: '更多…',
+      icon: Icons.more_horiz_rounded,
+      group: 3,
+      onSelected: () {},
+    );
+    var inserted = false;
+    for (final e in primary) {
+      if (!inserted && e.danger) {
+        visible.add(moreEntry);
+        inserted = true;
+      }
+      visible.add(e);
+    }
+    if (!inserted) visible.add(moreEntry);
+  } else {
+    visible.addAll(primary);
+  }
+
   if (wide) {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final at = position ?? (globalRectOfContext(context)?.bottomLeft ?? overlay.size.center(Offset.zero));
+    final items = <PopupMenuEntry<ItemMenuEntry>>[];
+    int? prevGroup;
+    for (final e in visible) {
+      if (prevGroup != null && e.group != prevGroup) {
+        items.add(const PopupMenuDivider(height: 9));
+      }
+      prevGroup = e.group;
+      items.add(
+        PopupMenuItem<ItemMenuEntry>(
+          key: Key(e.key),
+          value: e,
+          height: Sizes.navItem,
+          child: _MenuRow(entry: e, colors: colors, iconSize: 16, submenu: identical(e, moreEntry)),
+        ),
+      );
+    }
     final chosen = await showMenu<ItemMenuEntry>(
       context: context,
       position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
@@ -48,18 +98,53 @@ Future<void> showItemMenu(
         duration: Motion.of(context, Motion.menuEnter),
         reverseDuration: Motion.of(context, Motion.menuExit),
       ),
-      items: [
-        for (final e in entries)
-          PopupMenuItem<ItemMenuEntry>(
-            key: Key(e.key),
-            value: e,
-            height: Sizes.navItem,
-            child: _MenuRow(entry: e, colors: colors, iconSize: 16),
-          ),
-      ],
+      items: items,
     );
-    chosen?.onSelected();
+    if (chosen == null) return;
+    if (identical(chosen, moreEntry)) {
+      if (!context.mounted) return;
+      await showItemMenu(
+        context,
+        entries: [
+          for (final s in secondary)
+            ItemMenuEntry(
+              key: s.key,
+              label: s.label,
+              icon: s.icon,
+              danger: s.danger,
+              group: 0,
+              onSelected: s.onSelected,
+            ),
+        ],
+        position: at,
+        title: '更多操作',
+      );
+      return;
+    }
+    chosen.onSelected();
     return;
+  }
+
+  final rows = <Widget>[];
+  int? prevGroup;
+  for (final e in visible) {
+    if (prevGroup != null && e.group != prevGroup) {
+      rows.add(Divider(height: 9, indent: Space.xxl, endIndent: Space.xxl, color: colors.separator));
+    }
+    prevGroup = e.group;
+    rows.add(
+      InkWell(
+        key: Key(e.key),
+        onTap: () => Navigator.pop(context, e),
+        child: SizedBox(
+          height: Metrics.mobile.rowOneLine,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
+            child: _MenuRow(entry: e, colors: colors, iconSize: 24, submenu: identical(e, moreEntry)),
+          ),
+        ),
+      ),
+    );
   }
   final chosen = await showModalBottomSheet<ItemMenuEntry>(
     context: context,
@@ -70,38 +155,49 @@ Future<void> showItemMenu(
       reverseDuration: Motion.of(context, Motion.dialogExit),
     ),
     builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xxl, 0, Space.xxl, Space.s),
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.bodyStrong.style.copyWith(color: colors.text2),
-              ),
-            ),
-          for (final e in entries)
-            InkWell(
-              key: Key(e.key),
-              onTap: () => Navigator.pop(context, e),
-              child: SizedBox(
-                height: Metrics.mobile.rowOneLine,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
-                  child: _MenuRow(entry: e, colors: colors, iconSize: 24),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (title != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.xxl, 0, Space.xxl, Space.s),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.bodyStrong.style.copyWith(color: colors.text2),
                 ),
               ),
-            ),
-          const SizedBox(height: Space.s),
-        ],
+            ...rows,
+            const SizedBox(height: Space.s),
+          ],
+        ),
       ),
     ),
   );
-  chosen?.onSelected();
+  if (chosen == null) return;
+  if (identical(chosen, moreEntry)) {
+    if (!context.mounted) return;
+    await showItemMenu(
+      context,
+      entries: [
+        for (final s in secondary)
+          ItemMenuEntry(
+            key: s.key,
+            label: s.label,
+            icon: s.icon,
+            danger: s.danger,
+            group: 0,
+            onSelected: s.onSelected,
+          ),
+      ],
+      title: '更多操作',
+    );
+    return;
+  }
+  chosen.onSelected();
 }
 
 /// The card a page was last opened from (global rect), consumed by the page
@@ -123,10 +219,11 @@ Rect? globalRectOfContext(BuildContext context) {
 }
 
 class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.entry, required this.colors, required this.iconSize});
+  const _MenuRow({required this.entry, required this.colors, required this.iconSize, this.submenu = false});
   final ItemMenuEntry entry;
   final AppColors colors;
   final double iconSize;
+  final bool submenu;
 
   @override
   Widget build(BuildContext context) {
@@ -148,6 +245,7 @@ class _MenuRow extends StatelessWidget {
             style: AppText.body.style.copyWith(color: fg),
           ),
         ),
+        if (submenu) Icon(Icons.chevron_right_rounded, size: iconSize, color: colors.text3),
       ],
     );
   }
