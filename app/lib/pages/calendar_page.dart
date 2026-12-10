@@ -946,7 +946,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       children: [
         ConstrainedBox(
           key: const Key('calendarPanelDate'),
-          constraints: const BoxConstraints(minWidth: 44),
+          constraints: const BoxConstraints(minWidth: 38),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -967,7 +967,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             ],
           ),
         ),
-        const SizedBox(width: Space.m),
+        const SizedBox(width: Space.s + 2),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -994,7 +994,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           IconButton(
             tooltip: '在这天新建',
             onPressed: () => unawaited(_create(day: _selected)),
-            icon: Icon(AppIcons.add, size: 20),
+            icon: Icon(AppIcons.add, size: 18),
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(32),
+              fixedSize: const Size.square(32),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
       ],
     );

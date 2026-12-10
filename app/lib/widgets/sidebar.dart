@@ -170,9 +170,9 @@ class AppSidebar extends StatelessWidget {
       );
     }
     return Padding(
-      // Sidebar grid: surfaces start at x=10, leading glyphs at x=20, labels
-      // at x=50 (nav) / x=62 (account, larger avatar).
-      padding: const EdgeInsets.fromLTRB(20, Space.m, Space.s, Space.s),
+      // Desktop grid: surfaces x=10, glyphs x=20, labels x=50.
+      // Phone M3 drawer: surfaces x=12, glyphs & avatar x=28.
+      padding: EdgeInsets.fromLTRB(wide ? 20 : Space.m + Space.l, Space.m, wide ? Space.s : Space.m, Space.s),
       child: Row(
         children: [
           avatar,
@@ -253,7 +253,7 @@ class AppSidebar extends StatelessWidget {
 
   Widget _sectionHeader(AppColors colors) {
     return Padding(
-      padding: const EdgeInsets.only(left: Space.s + 2, bottom: Space.xs),
+      padding: EdgeInsets.only(left: wide ? Space.s + 2 : Space.l, bottom: Space.xs),
       child: Row(
         children: [
           Expanded(

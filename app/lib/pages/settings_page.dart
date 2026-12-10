@@ -914,9 +914,12 @@ class _SettingRow extends StatelessWidget {
                 children: [
                   head,
                   const SizedBox(height: Space.s),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: trailing!),
+                  Padding(
+                    padding: EdgeInsets.only(left: m.leadTile + m.leadGap),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: trailing!),
+                    ),
                   ),
                 ],
               )
