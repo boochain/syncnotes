@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../widgets/wallpaper.dart';
 
-/// Color roles for light and dark. Neutrals follow the Windows 11 / Fluent 2
-/// layering (a gray shell, white or near-black content layer, hairline
-/// strokes); the accent is Fluent's communication blue.
+/// Color roles for light and dark, modeled on the v0.8.5 Apple HIG palette
+/// fused with Linear's three-step tonal surface ladder:
+/// [sidebar] (navigation shell) -> [canvas] (workspace stage) -> [elevated]
+/// (floating content cards, composer, menus and dialogs).
 ///
-/// Status colors ([danger], [success], [warning]) mean status. Item types get
-/// their own categorical tints from [CategoryTint], never a status color.
+/// Status colors ([danger], [success], [warning]) strictly represent status.
 @immutable
 class AppColors {
   const AppColors({
     required this.background,
+    required this.canvas,
     required this.sidebar,
     required this.elevated,
     required this.fill,
@@ -34,19 +35,22 @@ class AppColors {
     required this.scrim,
   });
 
-  /// Content layer (list panes, editors, full-screen pages).
+  /// Content/paper layer (editors, full-screen reading surfaces, light cards).
   final Color background;
 
-  /// Shell layer behind the content card and under the navigation.
+  /// Workspace base stage behind floating content cards (between [sidebar] and [elevated]).
+  final Color canvas;
+
+  /// Navigation shell layer behind the sidebar / drawer.
   final Color sidebar;
 
-  /// Cards, menus, dialogs, the floating composer.
+  /// Floating cards, menus, dialogs, and the quick-send capsule.
   final Color elevated;
 
-  /// Inputs, chips, segmented-control tracks, skeletons.
+  /// Sunken tracks, inputs, neutral pills, and skeletons.
   final Color fill;
 
-  /// Dividers inside a surface.
+  /// Hairline dividers inside a grouped surface or between panes.
   final Color separator;
 
   /// Hairline border around cards and floating surfaces.
@@ -56,14 +60,14 @@ class AppColors {
   final Color text2;
   final Color text3;
 
-  /// Accent for text, icons and focus rings (meets AA on [background]).
+  /// Accent for text, active icons and focus rings (clears WCAG AA on [background]).
   final Color accent;
 
-  /// Fill behind white text on primary buttons and badges.
+  /// Primary action fill behind white text (v0.8.5 system blue).
   final Color accentFill;
   final Color onAccent;
 
-  /// Low-emphasis accent wash: the selected nav pill, today, chips.
+  /// Low-emphasis accent wash for active pills, today highlights and badges.
   final Color accentContainer;
   final Color onAccentContainer;
 
@@ -71,33 +75,34 @@ class AppColors {
   final Color success;
   final Color warning;
 
-  /// State layers, painted over any surface.
+  /// State layers painted over interactive surfaces.
   final Color hover;
   final Color pressed;
   final Color selected;
 
-  /// Light Notion-like dimming for partial overlays. Not a heavy blur.
+  /// Light dimming for partial overlays.
   final Color scrim;
 
   bool get isDark => background.computeLuminance() < 0.5;
 
   static const light = AppColors(
     background: Color(0xFFFFFFFF),
-    sidebar: Color(0xFFF3F3F5),
+    canvas: Color(0xFFF6F6F9),
+    sidebar: Color(0xFFF0F1F5),
     elevated: Color(0xFFFFFFFF),
-    fill: Color(0xFFF1F2F4),
-    separator: Color(0xFFE6E7EB),
-    stroke: Color(0xFFE1E2E7),
-    text: Color(0xFF1B1C1F),
-    text2: Color(0xFF55575E),
-    // Still clears WCAG AA (4.5:1) for 12px captions on [fill].
-    text3: Color(0xFF6A6C73),
-    accent: Color(0xFF0F6CBD),
-    accentFill: Color(0xFF0F6CBD),
+    fill: Color(0xFFEFEFF4),
+    separator: Color(0xFFE5E5EA),
+    stroke: Color(0xFFE2E2E8),
+    text: Color(0xFF1D1D1F),
+    text2: Color(0xFF515156),
+    // Clears WCAG AA (>= 5.2:1) on both [fill] and [background].
+    text3: Color(0xFF636369),
+    accent: Color(0xFF0066CC),
+    accentFill: Color(0xFF007AFF),
     onAccent: Color(0xFFFFFFFF),
-    accentContainer: Color(0xFFE3EEFA),
-    onAccentContainer: Color(0xFF0B4C86),
-    danger: Color(0xFFC92A2A),
+    accentContainer: Color(0xFFE5F1FF),
+    onAccentContainer: Color(0xFF004C99),
+    danger: Color(0xFFD92D20),
     success: Color(0xFF16833A),
     warning: Color(0xFFB86E00),
     hover: Color(0x0A000000), // 4% black
@@ -107,41 +112,41 @@ class AppColors {
   );
 
   static const dark = AppColors(
-    background: Color(0xFF232326),
-    sidebar: Color(0xFF19191B),
-    elevated: Color(0xFF2C2C30),
-    fill: Color(0xFF2F3034),
-    separator: Color(0xFF35363B),
-    stroke: Color(0xFF3A3B41),
-    text: Color(0xFFF3F3F5),
-    text2: Color(0xFFBBBCC2),
-    // Clears AA for 12px captions on [elevated].
-    text3: Color(0xFFA2A3AA),
-    accent: Color(0xFF6CB0F5),
-    accentFill: Color(0xFF2F6FCB),
+    background: Color(0xFF1A1B20),
+    canvas: Color(0xFF15161A),
+    sidebar: Color(0xFF111216),
+    elevated: Color(0xFF212228),
+    fill: Color(0xFF2A2B32),
+    separator: Color(0xFF31323A),
+    stroke: Color(0xFF383942),
+    text: Color(0xFFF5F5F7),
+    text2: Color(0xFFB8B9C2),
+    // Clears WCAG AA (>= 5.8:1) on [elevated] and [background].
+    text3: Color(0xFF9E9FA8),
+    accent: Color(0xFF52A8FF),
+    accentFill: Color(0xFF0A84FF),
     onAccent: Color(0xFFFFFFFF),
-    accentContainer: Color(0xFF1C3450),
-    onAccentContainer: Color(0xFFD3E6FB),
+    accentContainer: Color(0xFF152E4D),
+    onAccentContainer: Color(0xFFD4E8FF),
     danger: Color(0xFFFF6B6B),
     success: Color(0xFF4CC38A),
     warning: Color(0xFFF5B544),
     hover: Color(0x0FFFFFFF), // 6% white
     pressed: Color(0x1AFFFFFF), // 10% white
-    selected: Color(0x17FFFFFF), // 9% white
-    scrim: Color(0x52000000), // 32% black (M3 scrim opacity)
+    selected: Color(0x16FFFFFF), // 8.6% white
+    scrim: Color(0x52000000), // 32% black
   );
 
   static AppColors of(Brightness brightness) => brightness == Brightness.dark ? dark : light;
 
-  /// Colors for panes that show a wallpaper through frost: secondary text is
-  /// one step stronger, so the tint can stay translucent and still reach 4.5:1
-  /// (Fluent: text on acrylic uses its own, stronger fills).
+  /// Stronger secondary text over translucent frosted panes so contrast keeps AA.
   AppColors get overWallpaper => isDark
-      ? copyText(text2: const Color(0xFFD4D5DA), text3: const Color(0xFFC0C1C7))
-      : copyText(text2: const Color(0xFF3F4046), text3: const Color(0xFF52545B));
+      ? copyText(text2: const Color(0xFFD5D6DD), text3: const Color(0xFFC1C2CA))
+      : copyText(text2: const Color(0xFF3E3E44), text3: const Color(0xFF505057));
 
   AppColors copyText({required Color text2, required Color text3}) => AppColors(
     background: background,
+    canvas: canvas,
     sidebar: sidebar,
     elevated: elevated,
     fill: fill,
@@ -170,8 +175,7 @@ class AppColors {
   }
 }
 
-/// Categorical tint for an item type or a tag: a readable foreground plus a
-/// soft container behind it (icon tiles, chips). Not a status color.
+/// Categorical tint for an item type or calendar role.
 @immutable
 class CategoryTint {
   const CategoryTint(this.foreground, this.container);
@@ -181,12 +185,12 @@ class CategoryTint {
 
   static const _hues = <String, (int, int)>{
     // type: (light foreground, dark foreground)
-    'message': (0xFF1F6FC5, 0xFF79B8F7),
+    'message': (0xFF0066CC, 0xFF66B2FF),
     'note': (0xFFA35F00, 0xFFF2BC5C),
     'page': (0xFF6A4BC4, 0xFFB9A3F5),
     'file': (0xFF0B7A70, 0xFF5CCFC2),
     'folder': (0xFFB8560F, 0xFFF4A261),
-    'task': (0xFF2A8540, 0xFF6FD08A),
+    'task': (0xFF1D8348, 0xFF6FD08A),
     'link': (0xFF4652C4, 0xFF9AA4F7),
     'calendar': (0xFFB8326A, 0xFFF08DB5),
     'image': (0xFF8A3FB0, 0xFFD39CF2),
@@ -198,7 +202,7 @@ class CategoryTint {
     return CategoryTint(fg, fg.withValues(alpha: colors.isDark ? 0.18 : 0.11));
   }
 
-  /// Stable tint for free-form labels (tags, calendars) from a small palette.
+  /// Stable tint for free-form labels (calendars) from a small palette.
   static CategoryTint forLabel(String label, AppColors colors) {
     const order = ['message', 'page', 'file', 'note', 'calendar', 'task', 'link', 'folder', 'image'];
     var h = 0;

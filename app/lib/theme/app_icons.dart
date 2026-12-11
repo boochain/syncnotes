@@ -44,6 +44,7 @@ abstract final class AppIcons {
   );
 
   // Shell & chrome
+  static IconData get back => _pick(FluentIcons.arrow_left_20_regular, Icons.arrow_back_rounded);
   static IconData get menu => _pick(FluentIcons.navigation_20_regular, Icons.menu_rounded);
   static IconData get search => _pick(FluentIcons.search_20_regular, Icons.search_rounded);
   static IconData get add => _pick(FluentIcons.add_20_regular, Icons.add_rounded);
@@ -99,6 +100,7 @@ abstract final class AppIcons {
   static IconData get open => _pick(FluentIcons.open_20_regular, Icons.open_in_new_rounded);
   static IconData get check => _pick(FluentIcons.checkmark_20_regular, Icons.check_rounded);
   static IconData get undo => _pick(FluentIcons.arrow_undo_20_regular, Icons.undo_rounded);
+  static IconData get redo => _pick(FluentIcons.arrow_redo_20_regular, Icons.redo_rounded);
   static IconData get pin => _pick(FluentIcons.pin_20_regular, Icons.push_pin_outlined);
   static IconData get markRead => _pick(FluentIcons.mail_read_20_regular, Icons.drafts_outlined);
   static IconData get markUnread => _pick(FluentIcons.mail_unread_20_regular, Icons.mark_email_unread_outlined);

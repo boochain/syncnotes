@@ -1,6 +1,5 @@
-/// Shared building blocks for the v0.9 visual language (Fluent 2 desktop,
-/// Material 3 Android, Notion-like web). Pages compose these instead of
-/// hand-rolling headers, chips and empty states. See docs/v0.9-design-system.md.
+/// Shared building blocks for the SyncNotes visual language: v0.8.5 Apple HIG
+/// clarity + Linear surface hierarchy + Material 3 touch targets.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -15,8 +14,7 @@ import '../theme/typography.dart';
 import 'frost.dart';
 import 'wallpaper.dart';
 
-/// True when the pointer is a mouse (desktop, web). Hover-only affordances
-/// stay visible on touch platforms.
+/// True when the primary pointer supports hover (desktop, web).
 bool get hoverCapable =>
     kIsWeb ||
     defaultTargetPlatform == TargetPlatform.windows ||
@@ -39,8 +37,6 @@ class PageHeader extends StatelessWidget {
   final Widget? subtitle;
   final List<Widget> actions;
   final Widget? bottom;
-
-  /// Narrow layouts use the headline size; wide ones use [AppText.display].
   final bool compact;
   final EdgeInsets? padding;
 
@@ -50,20 +46,18 @@ class PageHeader extends StatelessWidget {
     return Padding(
       padding:
           padding ??
-          // Same gutter as the content below it (one layout grid).
           EdgeInsets.fromLTRB(
             compact ? PageInsets.mobile : PageInsets.desktop,
-            compact ? Space.m : Space.xl,
+            compact ? Space.m : Space.l,
             compact ? PageInsets.mobile : PageInsets.desktop,
-            Space.l,
+            Space.m,
           ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            // Actions line up with the title line (not the title+subtitle block).
-            crossAxisAlignment: title.isEmpty ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+            crossAxisAlignment: title.isEmpty ? CrossAxisAlignment.center : CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
@@ -108,8 +102,8 @@ class Segment<T> {
   final String? tooltip;
 }
 
-/// Pill segmented control: a sunken track with a raised thumb on the
-/// selected segment (Windows 11 / iOS style). Icon-only when [iconOnly].
+/// v0.8.5-style capsule segmented control: sunken pill track with a crisp
+/// elevated floating thumb on the active segment.
 class PillSegmented<T> extends StatelessWidget {
   const PillSegmented({
     super.key,
@@ -126,8 +120,6 @@ class PillSegmented<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
   final bool iconOnly;
   final bool dense;
-
-  /// Fill the available width; every segment gets an equal share.
   final bool expand;
 
   @override
@@ -137,8 +129,11 @@ class PillSegmented<T> extends StatelessWidget {
     final height = dense ? Sizes.compact : m.control;
     return Container(
       height: height,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(m.controlRadius + 2)),
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        color: baseWash(colors),
+        borderRadius: BorderRadius.circular(Radii.pill),
+      ),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
         children: [
@@ -152,16 +147,35 @@ class PillSegmented<T> extends StatelessWidget {
   Widget _segment(BuildContext context, AppColors colors, Segment<T> s, double height) {
     final on = s.value == selected;
     final fg = on ? colors.text : colors.text2;
+    final thumbFill = colors.isDark ? const Color(0xFF2F313A) : colors.elevated;
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (s.icon != null) Icon(s.icon, size: 16, color: on ? colors.accent : fg),
-        if (s.icon != null && !iconOnly) const SizedBox(width: Space.xs + 2),
-        if (!iconOnly) Text(s.label, style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(color: fg)),
+        if (s.icon != null) Icon(s.icon, size: 15, color: on ? colors.accentFill : fg),
+        if (s.icon != null && !iconOnly) const SizedBox(width: Space.xs + 1),
+        if (!iconOnly)
+          Text(
+            s.label,
+            style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(color: fg, fontSize: 13.5),
+          ),
         if (!iconOnly && s.count != null && s.count! > 0) ...[
-          const SizedBox(width: Space.xs + 2),
-          Text('${s.count}', style: AppText.caption.style.copyWith(color: colors.text3)),
+          const SizedBox(width: Space.xs + 1),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: on ? colors.accentContainer : baseWash(colors),
+              borderRadius: BorderRadius.circular(Radii.pill),
+            ),
+            child: Text(
+              '${s.count}',
+              style: AppText.label.style.copyWith(
+                color: on ? colors.onAccentContainer : colors.text3,
+                fontSize: 11,
+                height: 1.15,
+              ),
+            ),
+          ),
         ],
       ],
     );
@@ -171,16 +185,15 @@ class PillSegmented<T> extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: iconOnly ? 0 : Space.m),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: on ? cardFill(colors) : Colors.transparent,
-        borderRadius: BorderRadius.circular(iconOnly ? Radii.pill : Metrics.of(context).controlRadius),
+        color: on ? thumbFill : Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.pill),
+        border: on && colors.isDark ? Border.all(color: const Color(0x1AFFFFFF), width: 0.75) : null,
         boxShadow: on ? restShadow(colors.isDark) : null,
       ),
       child: expand ? FittedBox(fit: BoxFit.scaleDown, child: content) : content,
     );
     if (iconOnly) {
-      // Icon-only segments are perfect circles: a square whose side equals the
-      // track's inner height (track height minus the 2px inset on each side).
-      final side = height - 4;
+      final side = height - 5;
       content = SizedBox.square(dimension: side, child: content);
     }
     final tap = Semantics(
@@ -190,7 +203,7 @@ class PillSegmented<T> extends StatelessWidget {
       child: InkWell(
         key: s.key,
         onTap: () => onChanged(s.value),
-        borderRadius: BorderRadius.circular(iconOnly ? Radii.pill : Metrics.of(context).controlRadius),
+        borderRadius: BorderRadius.circular(Radii.pill),
         child: content,
       ),
     );
@@ -198,7 +211,7 @@ class PillSegmented<T> extends StatelessWidget {
   }
 }
 
-/// A keyboard hint like "Ctrl K".
+/// A keyboard shortcut hint pill like "Ctrl K" or "ESC".
 class KeyCap extends StatelessWidget {
   const KeyCap(this.label, {super.key});
   final String label;
@@ -207,18 +220,21 @@ class KeyCap extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.extraSmall)),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: baseWash(colors),
+        borderRadius: BorderRadius.circular(Radii.extraSmall + 1),
+        border: Border.all(color: colors.separator.withValues(alpha: 0.7), width: 0.75),
+      ),
       child: Text(
         label,
-        style: AppText.label.style.copyWith(color: colors.text3, fontSize: 11, height: 14 / 11),
+        style: AppText.label.style.copyWith(color: colors.text3, fontSize: 10.5, height: 1.15),
       ),
     );
   }
 }
 
-/// Bare monochrome leading glyph (no gray/tinted backing box).
-/// [tint] and [size] are kept for API compatibility; danger items keep danger ink.
+/// Bare monochrome leading glyph (no heavy backing box).
 class TintedIconTile extends StatelessWidget {
   const TintedIconTile({super.key, this.icon, this.emoji, required this.tint, this.size});
 
@@ -244,43 +260,58 @@ class TintedIconTile extends StatelessWidget {
   }
 }
 
-/// Small metadata chip (tag, due date, size, domain).
+/// Subtle monochrome metadata chip (tag, due date, file size, domain).
 class MetaChip extends StatelessWidget {
-  const MetaChip({super.key, required this.label, this.icon, this.tint, this.strong = false});
+  const MetaChip({super.key, required this.label, this.icon, this.tint, this.strong = false, this.pill = false});
 
   final String label;
   final IconData? icon;
   final CategoryTint? tint;
   final bool strong;
+  final bool pill;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    // Flat neutral metadata. Only a status color (danger) survives; types,
-    // priorities and tags are plain gray text.
-    final fg = tint != null && tint!.foreground == colors.danger ? colors.danger : colors.text2;
-    return SizedBox(
-      height: 20,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 200),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: (strong ? AppText.label : AppText.caption).style.copyWith(color: fg, fontSize: 12.5, height: 1.2),
-            ),
+    final isDanger = tint != null && tint!.foreground == colors.danger;
+    final isAccent = strong && tint != null && !isDanger;
+    final fg = isDanger
+        ? colors.danger
+        : isAccent
+        ? colors.onAccentContainer
+        : colors.text2;
+    final body = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 3)],
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 200),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: (strong ? AppText.label : AppText.caption).style.copyWith(color: fg, fontSize: 12, height: 1.2),
           ),
-        ],
-      ),
+        ),
+      ],
     );
+    if (pill || strong) {
+      return Container(
+        height: 22,
+        padding: const EdgeInsets.symmetric(horizontal: Space.s),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isAccent ? colors.accentContainer : baseWash(colors),
+          borderRadius: BorderRadius.circular(Radii.pill),
+        ),
+        child: body,
+      );
+    }
+    return SizedBox(height: 20, child: body);
   }
 }
 
-/// Colored dot + label for sync state.
+/// Colored dot for sync or unread status.
 class StatusDot extends StatelessWidget {
   const StatusDot({super.key, required this.color, this.size = 8, this.ring});
   final Color color;
@@ -301,7 +332,7 @@ class StatusDot extends StatelessWidget {
   }
 }
 
-/// Icon + title + helpful copy + primary action, centered.
+/// Icon + title + helpful copy + primary action, centered in a quiet badge.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -329,7 +360,16 @@ class EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 40, color: colors.text3),
+              Container(
+                width: 56,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: baseWash(colors),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(icon, size: 28, color: colors.text3),
+              ),
               const SizedBox(height: Space.l),
               Text(
                 title,
@@ -372,43 +412,42 @@ class SkeletonList extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
       itemCount: rows,
       itemBuilder: (context, i) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: Space.s + 2),
-        child: Row(
-          children: [
-            Container(
-              width: Sizes.iconTile,
-              height: Sizes.iconTile,
-              decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(10)),
-            ),
-            const SizedBox(width: Space.m),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  bar(160.0 + (i % 3) * 60, 12),
-                  const SizedBox(height: Space.s),
-                  bar(100.0 + (i % 2) * 120, 10),
-                ],
+        padding: const EdgeInsets.symmetric(vertical: Space.xs + 2),
+        child: SurfaceCard(
+          padding: const EdgeInsets.all(Space.m),
+          child: Row(
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(7)),
               ),
-            ),
-          ],
+              const SizedBox(width: Space.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    bar(160.0 + (i % 3) * 60, 12),
+                    const SizedBox(height: Space.s),
+                    bar(100.0 + (i % 2) * 120, 10),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Blur of every frosted pane: WinUI Acrylic's blur amount is 30.
+/// Blur radius for frosted panes (ordinary Gaussian blur only).
 const frostSigma = 30.0;
 
-/// Fill of a content-layer card on the base layer (Windows 11 "card pattern":
-/// the content layer is split into cards, no outer container). Light: white
-/// on the grey base; dark: a lighter grey on the dark base. Over a wallpaper
-/// the card stays nearly opaque so text keeps 4.5:1.
-Color cardFill(AppColors colors) => colors.isDark ? colors.elevated : colors.background;
+/// Fill of a content-layer card on the workspace canvas.
+Color cardFill(AppColors colors) => colors.elevated;
 
-/// Fill of a pane: opaque without a wallpaper; over one, translucent by
-/// exactly as much as keeps the weakest text at AA ([frostAlphaFor]).
+/// Fill of a pane: opaque without a wallpaper; translucent over wallpaper while keeping WCAG AA.
 Color paneFill(BuildContext context, AppColors colors, {Color? base, Color? text}) {
   final fill = base ?? cardFill(colors);
   if (!WallpaperScope.of(context)) return fill;
@@ -421,21 +460,96 @@ Color paneFill(BuildContext context, AppColors colors, {Color? base, Color? text
   return fill.withValues(alpha: a);
 }
 
-/// Neutral wash for controls that sit directly on the base layer (segmented
-/// track, chips). Replaces outlines.
+/// Neutral wash for sunken controls on the base layer.
 Color baseWash(AppColors colors) =>
-    colors.isDark ? Colors.white.withValues(alpha: 0.07) : Colors.black.withValues(alpha: 0.05);
+    colors.isDark ? Colors.white.withValues(alpha: 0.075) : Colors.black.withValues(alpha: 0.052);
 
-/// One content-layer card: fill + 1px hairline + faint ambient, never nested.
-/// Corner radius comes from [Metrics.cardRadius] unless [radius] is given.
+/// Floating chrome container (quick-send capsule, floating editor format bar):
+/// ordinary frosted glass where supported (Android/Linux/macOS), crisp high-alpha
+/// matte capsule on Windows and Web (never samples Windows backdrop).
+/// Wrapped in [RepaintBoundary] so 120Hz scrolling underneath stays isolated.
+class FrostedBar extends StatelessWidget {
+  const FrostedBar({
+    super.key,
+    required this.child,
+    this.borderRadius,
+    this.enableBlur = true,
+    this.focused = false,
+    this.padding,
+  });
+
+  final Widget child;
+  final BorderRadius? borderRadius;
+  final bool enableBlur;
+  final bool focused;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final br = borderRadius ?? BorderRadius.circular(Radii.pill);
+    final paused = FrostPauseScope.of(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final windows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+    final canBlur = frostUsesBlur(
+      enableBlur: enableBlur && !paused,
+      reduceMotion: reduce,
+      envDisabled: FrostSurface.envDisabled,
+      web: kIsWeb,
+      windows: windows,
+      sigma: 22,
+    );
+    // Genuine translucent frosted glass when Gaussian blur softens content
+    // underneath; crisp near-opaque matte capsule on Windows/Web so unblurred
+    // list text never ghosts behind input text.
+    final tint = WallpaperScope.of(context)
+        ? paneFill(context, colors)
+        : colors.elevated.withValues(alpha: canBlur ? (colors.isDark ? 0.80 : 0.82) : 0.985);
+    final content = padding == null ? child : Padding(padding: padding!, child: child);
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: br,
+          boxShadow: floatingShadow(colors.isDark),
+        ),
+        child: Stack(
+          children: [
+            FrostSurface(
+              sigma: 22,
+              enableBlur: enableBlur && !paused,
+              tint: tint,
+              borderRadius: br,
+              child: content,
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: br,
+                    border: Border.all(
+                      color: focused ? colors.accent : cardStroke(colors.isDark),
+                      width: focused ? 1.5 : 1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Content-layer card: crisp fill + 1px hairline + soft paper shadow, never nested.
+/// Uses lightweight [DecoratedBox] composition instead of layout-animating
+/// containers so 120Hz scrolling never drops frames.
 class SurfaceCard extends StatelessWidget {
   const SurfaceCard({super.key, required this.child, this.padding, this.radius, this.hovered = false});
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final double? radius;
-
-  /// Pointer is over the card: Fluent shadow4-shaped lift.
   final bool hovered;
 
   @override
@@ -446,29 +560,40 @@ class SurfaceCard extends StatelessWidget {
       type: MaterialType.transparency,
       child: padding == null ? child : Padding(padding: padding!, child: child),
     );
-    // Over a wallpaper the card is one frosted pane: blur + tint, no second
-    // blur behind it. Elsewhere it is a plain fill.
     final frosted = WallpaperScope.of(context);
-    return AnimatedContainer(
-      duration: Motion.of(context, Motion.hover),
-      curve: MotionCurves.standard,
+    final stroke = hovered
+        ? colors.accent.withValues(alpha: colors.isDark ? 0.34 : 0.22)
+        : cardStroke(colors.isDark);
+    return DecoratedBox(
       decoration: BoxDecoration(
         color: frosted ? null : cardFill(colors),
         borderRadius: r,
         boxShadow: hovered ? hoverShadow(colors.isDark) : restShadow(colors.isDark),
       ),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: r,
-        border: Border.all(color: cardStroke(colors.isDark), width: 1),
+      child: Stack(
+        children: [
+          frosted
+              ? FrostSurface(sigma: frostSigma, tint: paneFill(context, colors), borderRadius: r, child: body)
+              : ClipRRect(borderRadius: r, child: body),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: r,
+                  border: Border.all(color: stroke, width: 1),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-      child: frosted
-          ? FrostSurface(sigma: frostSigma, tint: paneFill(context, colors), borderRadius: r, child: body)
-          : ClipRRect(borderRadius: r, child: body),
     );
   }
 }
 
-/// Grouped settings card (Windows 11 Settings / Android Settings).
+/// Unified v0.8.5 / Apple HIG / Notion grouped inset section card on both
+/// desktop and mobile: one clean rounded card per group with indented hairline
+/// dividers, eliminating fragmented per-row card boxes.
 class SectionCard extends StatelessWidget {
   const SectionCard({super.key, this.title, required this.children, this.footer});
 
@@ -479,46 +604,39 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    final visible = children.where((w) => w is! SizedBox || (w.width != 0 || w.height != 0)).toList();
+    if (visible.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(bottom: Space.xxl),
+      padding: const EdgeInsets.only(bottom: Space.xl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: Space.s),
+              padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.s),
               child: Text(title!, style: AppText.label.style.copyWith(color: colors.text2)),
             ),
-          // Desktop: Windows 11 Settings pattern, one card per setting with a
-          // 4px gap. Phones: one grouped card with inset dividers (Android /
-          // iOS settings). Never a card inside a card either way.
-          if (Metrics.of(context) == Metrics.desktop)
-            for (var i = 0; i < children.length; i++)
-              Padding(
-                padding: EdgeInsets.only(top: i == 0 ? 0 : Metrics.desktop.cardGap),
-                child: SurfaceCard(child: children[i]),
-              )
-          else
-            SurfaceCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0)
-                      Divider(
-                        height: 1,
-                        indent: Metrics.mobile.rowPadH + Metrics.mobile.leadTile + Metrics.mobile.leadGap,
-                        endIndent: Metrics.mobile.rowPadH,
-                        color: colors.separator,
-                      ),
-                    children[i],
-                  ],
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < visible.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      indent: m.rowPadH + m.leadTile + m.leadGap,
+                      endIndent: m.rowPadH,
+                      color: colors.separator,
+                    ),
+                  visible[i],
                 ],
-              ),
+              ],
             ),
+          ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.only(top: Space.s),
+              padding: const EdgeInsets.fromLTRB(Space.xs, Space.s, Space.xs, 0),
               child: Text(footer!, style: AppText.caption.style.copyWith(color: colors.text3)),
             ),
         ],
@@ -527,8 +645,7 @@ class SectionCard extends StatelessWidget {
   }
 }
 
-/// Shows [child] only while the pointer is over [area] (or it has focus).
-/// On touch platforms the child is always visible, so nothing is hidden.
+/// Shows hover state on pointer devices; stays true on touch so affordances remain reachable.
 class HoverReveal extends StatefulWidget {
   const HoverReveal({super.key, required this.builder});
 
@@ -573,7 +690,6 @@ String relativeTime(DateTime t, {DateTime? now}) {
   return '${t.year}年${t.month}月${t.day}日';
 }
 
-/// Date buckets for grouped lists (Outlook / Apple Mail).
 enum DateBucket { today, yesterday, thisWeek, thisMonth, earlier }
 
 DateBucket dateBucket(DateTime t, {DateTime? now}) {
@@ -596,8 +712,7 @@ String dateBucketLabel(DateBucket b) => switch (b) {
   DateBucket.earlier => '更早',
 };
 
-/// Round icon button on the base layer: neutral fill, no outline. Size is the
-/// platform control height (32 / 40); touch keeps a 48dp target.
+/// Circular icon button on the base layer: subtle neutral wash, crisp active pill.
 class RoundIconButton extends StatelessWidget {
   const RoundIconButton({
     super.key,
@@ -651,8 +766,7 @@ class RoundIconButton extends StatelessWidget {
   }
 }
 
-/// The one primary action of a page ("新建"): compact accent fill, platform
-/// control height, control corner. Label hidden on narrow windows.
+/// Primary action button ("新建"): v0.8.5 crisp accent capsule/rounded button.
 class PrimaryActionChip extends StatelessWidget {
   const PrimaryActionChip({super.key, required this.label, this.compact = false, this.menu = false});
 
@@ -667,13 +781,14 @@ class PrimaryActionChip extends StatelessWidget {
     return Container(
       height: m.control,
       width: compact ? m.control : null,
-      padding: compact ? null : const EdgeInsets.symmetric(horizontal: Space.m),
-      // Only the square variant centers its glyph; a labelled chip must
-      // shrink-wrap (an aligned Container would fill the header width).
+      padding: compact ? null : const EdgeInsets.symmetric(horizontal: Space.m + 2),
       alignment: compact ? Alignment.center : null,
       decoration: BoxDecoration(
         color: colors.accentFill,
-        borderRadius: BorderRadius.circular(compact ? m.control / 2 : m.controlRadius),
+        borderRadius: BorderRadius.circular(compact ? m.control / 2 : Radii.pill),
+        boxShadow: colors.isDark
+            ? null
+            : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.24), blurRadius: 8, offset: const Offset(0, 2))],
       ),
       child: compact
           ? Tooltip(
@@ -684,11 +799,11 @@ class PrimaryActionChip extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(AppIcons.add, size: 16, color: colors.onAccent),
-                const SizedBox(width: Space.xs + 2),
-                Text(label, style: AppText.bodyStrong.style.copyWith(color: colors.onAccent)),
+                const SizedBox(width: Space.xs + 1),
+                Text(label, style: AppText.bodyStrong.style.copyWith(color: colors.onAccent, fontSize: 13.5)),
                 if (menu) ...[
-                  const SizedBox(width: Space.xs),
-                  Icon(AppIcons.chevronDown, size: 16, color: colors.onAccent.withValues(alpha: 0.85)),
+                  const SizedBox(width: 3),
+                  Icon(AppIcons.chevronDown, size: 15, color: colors.onAccent.withValues(alpha: 0.88)),
                 ],
               ],
             ),
@@ -696,10 +811,12 @@ class PrimaryActionChip extends StatelessWidget {
   }
 }
 
-/// Page header used by inbox, tasks and calendar: title + status centered on
-/// the content column, the primary action compact at the top right, one
-/// centered control group below. Desktop shows the title; on phones the app
-/// bar already shows it, so only the status line remains.
+/// Unified v0.8.5 / Linear / Apple HIG workspace header:
+/// - Desktop (>= 720px): sleek left-aligned title + compact status subtitle,
+///   inline capsule controls and primary action on the right (wrapping cleanly
+///   into a second compact toolbar row on narrower split panes).
+/// - Phone (< 720px): publishes status as the center-aligned M3 app bar
+///   subtitle and keeps one compact control bar below.
 class CenteredHeader extends StatelessWidget {
   const CenteredHeader({
     super.key,
@@ -727,9 +844,6 @@ class CenteredHeader extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
     final wide = m == Metrics.desktop;
-    // Phone inside the shell: the status becomes the app bar subtitle (M3
-    // title/subtitle pair, 2dp apart) and the primary action joins the end of
-    // the control row, so nothing pushes the status off-centre.
     final scope = wide || showTitle ? null : ShellStatusScope.maybeOf(context);
     if (scope != null) {
       final row = [...controls, ?action];
@@ -755,7 +869,9 @@ class CenteredHeader extends StatelessWidget {
         ],
       );
     }
+
     final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showTitle)
@@ -763,7 +879,8 @@ class CenteredHeader extends StatelessWidget {
             title,
             key: titleKey,
             maxLines: 1,
-            style: (wide ? AppText.display : AppText.headline).style.copyWith(color: colors.text),
+            overflow: TextOverflow.ellipsis,
+            style: const TypeStyle(21, 28, FontWeight.w600, -0.2).style.copyWith(color: colors.text),
           ),
         if (showTitle) const SizedBox(height: 2),
         DefaultTextStyle.merge(
@@ -772,42 +889,67 @@ class CenteredHeader extends StatelessWidget {
         ),
       ],
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Stack(
-          alignment: Alignment.center,
+
+    final controlRow = controls.isEmpty
+        ? null
+        : Row(
+            key: const Key('headerControls'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < controls.length; i++) ...[if (i > 0) const SizedBox(width: Space.s), controls[i]],
+            ],
+          );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Wide single-row workspace toolbar when there is comfortable room;
+        // clean 2-row responsive toolbar on narrower split panes (e.g. Tasks at 800px).
+        final inlineToolbar = controlRow != null && constraints.maxWidth >= 680;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: wide ? 120 : 48),
-              child: titleBlock,
-            ),
-            if (leading != null) Align(alignment: Alignment.centerLeft, child: leading),
-            if (action != null) Align(alignment: Alignment.centerRight, child: action),
-          ],
-        ),
-        if (controls.isNotEmpty) ...[
-          const SizedBox(height: Space.m),
-          Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                key: const Key('headerControls'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < controls.length; i++) ...[if (i > 0) const SizedBox(width: Space.s), controls[i]],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (leading != null) ...[leading!, const SizedBox(width: Space.s)],
+                Expanded(child: titleBlock),
+                if (inlineToolbar) ...[
+                  const SizedBox(width: Space.m),
+                  Flexible(
+                    flex: 0,
+                    child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: controlRow),
+                  ),
                 ],
-              ),
+                if (action != null) ...[const SizedBox(width: Space.s + 2), action!],
+              ],
             ),
-          ),
-        ],
-        ...below,
-      ],
+            if (controlRow != null && !inlineToolbar) ...[
+              const SizedBox(height: Space.m - 2),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: controlRow),
+              ),
+            ],
+            ...below,
+          ],
+        );
+      },
     );
   }
 }
 
+/// Pauses background [FrostedBar] blur when a full-height overlay (such as the
+/// phone navigation drawer) covers the page, saving 120Hz GPU fill-rate.
+class FrostPauseScope extends InheritedWidget {
+  const FrostPauseScope({super.key, required this.paused, required super.child});
+  final bool paused;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<FrostPauseScope>()?.paused ?? false;
+
+  @override
+  bool updateShouldNotify(FrostPauseScope oldWidget) => oldWidget.paused != paused;
+}
 
 /// Provided by the narrow app shell: the page header publishes its status line
 /// here and the shell shows it as the app bar subtitle.

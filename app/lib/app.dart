@@ -14,6 +14,7 @@ import 'sync/app_lock.dart';
 import 'sync/controller.dart';
 import 'sync/settings_prefs.dart';
 import 'theme/colors.dart';
+import 'theme/motion.dart';
 import 'theme/theme.dart';
 import 'widgets/app_lock_gate.dart';
 import 'widgets/app_shell.dart';
@@ -155,6 +156,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     return MaterialApp(
       title: 'SyncNotes',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const AppScrollBehavior(),
       theme: buildAppTheme(Brightness.light),
       darkTheme: buildAppTheme(Brightness.dark),
       themeMode: _mode,

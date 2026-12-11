@@ -6,7 +6,7 @@ import 'colors.dart';
 import 'tokens.dart';
 import 'typography.dart';
 
-/// Native desktop shells use a denser layout; phone, tablet and web stay at standard density.
+/// Native desktop shells use compact density; phone, tablet and web stay at standard density.
 bool get useCompactDensity =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.windows ||
@@ -17,14 +17,14 @@ bool get useCompactDensity =>
 bool get usePaddedTapTargets =>
     kIsWeb || defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
 
-/// Status / navigation bar icons follow the current theme (edge-to-edge, no washed-out dark icons).
+/// Status / navigation bar icons follow the current theme.
 SystemUiOverlayStyle systemOverlayFor(Brightness brightness, AppColors colors) {
   final icons = brightness == Brightness.dark ? Brightness.light : Brightness.dark;
   return SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarBrightness: brightness == Brightness.dark ? Brightness.dark : Brightness.light,
     statusBarIconBrightness: icons,
-    systemNavigationBarColor: colors.background,
+    systemNavigationBarColor: colors.canvas,
     systemNavigationBarIconBrightness: icons,
     systemNavigationBarDividerColor: Colors.transparent,
   );
@@ -36,21 +36,21 @@ ThemeData buildAppTheme(Brightness brightness) {
   RoundedRectangleBorder rounded(double r, [BorderSide side = BorderSide.none]) =>
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(r), side: side);
   final focused = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(Radii.small),
+    borderRadius: BorderRadius.circular(Radii.medium),
     borderSide: BorderSide(color: colors.accent, width: 2),
   );
-  // Fields are filled, not outlined (Refactoring UI "use fewer borders";
-  // Fluent 2 text fields on layers). Focus still draws the 2px accent ring.
-  final resting = OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small), borderSide: BorderSide.none);
-  // One state-layer recipe for every interactive surface.
+  final resting = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(Radii.medium),
+    borderSide: BorderSide.none,
+  );
   WidgetStateProperty<Color?> overlay([Color? base]) => WidgetStateProperty.resolveWith((states) {
     if (states.contains(WidgetState.pressed)) return base?.withValues(alpha: 0.16) ?? colors.pressed;
     if (states.contains(WidgetState.hovered)) return base?.withValues(alpha: 0.08) ?? colors.hover;
     if (states.contains(WidgetState.focused)) return colors.accent.withValues(alpha: 0.14);
     return null;
   });
-  final menuShape = rounded(Radii.card, BorderSide(color: colors.stroke));
-  final wash = colors.isDark ? const Color(0x12FFFFFF) : const Color(0x0D000000);
+  final menuShape = rounded(Radii.card, BorderSide(color: cardStroke(colors.isDark)));
+  final wash = colors.isDark ? const Color(0x14FFFFFF) : const Color(0x0D000000);
   final buttonHeight = useCompactDensity ? Metrics.desktop.control : Metrics.mobile.control;
   return ThemeData(
     useMaterial3: true,
@@ -82,7 +82,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       outline: colors.stroke,
       outlineVariant: colors.separator,
       surfaceContainerLowest: colors.background,
-      surfaceContainerLow: colors.sidebar,
+      surfaceContainerLow: colors.canvas,
       surfaceContainer: colors.elevated,
       surfaceContainerHigh: colors.elevated,
       surfaceContainerHighest: colors.fill,
@@ -90,14 +90,14 @@ ThemeData buildAppTheme(Brightness brightness) {
       shadow: Colors.black,
       scrim: colors.scrim,
     ),
-    scaffoldBackgroundColor: colors.background,
+    scaffoldBackgroundColor: colors.canvas,
     canvasColor: colors.background,
     textTheme: text,
     iconTheme: IconThemeData(color: colors.text2, size: 20),
     dividerColor: colors.separator,
     dividerTheme: DividerThemeData(color: colors.separator, space: 1, thickness: 1),
     appBarTheme: AppBarTheme(
-      backgroundColor: colors.background,
+      backgroundColor: colors.canvas,
       foregroundColor: colors.text,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -107,9 +107,9 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: colors.isDark ? const Color(0xFFF3F3F5) : const Color(0xFF2B2C30),
+      backgroundColor: colors.isDark ? const Color(0xFFF5F5F7) : const Color(0xFF1D1D1F),
       contentTextStyle: AppText.body.style.copyWith(
-        color: colors.isDark ? const Color(0xFF1B1C1F) : const Color(0xFFF3F3F5),
+        color: colors.isDark ? const Color(0xFF1D1D1F) : const Color(0xFFF5F5F7),
       ),
       actionTextColor: colors.isDark ? AppColors.light.accent : AppColors.dark.accent,
       elevation: Elevation.level3,
@@ -119,7 +119,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       backgroundColor: colors.elevated,
       surfaceTintColor: Colors.transparent,
       elevation: Elevation.level3,
-      shape: rounded(Radii.dialog, BorderSide(color: colors.stroke)),
+      shape: rounded(Radii.dialog, BorderSide(color: cardStroke(colors.isDark))),
       titleTextStyle: AppText.headline.style.copyWith(color: colors.text),
       contentTextStyle: AppText.body.style.copyWith(color: colors.text2),
     ),
@@ -127,25 +127,25 @@ ThemeData buildAppTheme(Brightness brightness) {
       backgroundColor: colors.elevated,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
-      dragHandleColor: colors.text3.withValues(alpha: 0.5),
+      dragHandleColor: colors.text3.withValues(alpha: 0.45),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.large))),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: colors.elevated,
       surfaceTintColor: Colors.transparent,
       elevation: Elevation.level3,
-      shadowColor: Colors.black.withValues(alpha: 0.4),
+      shadowColor: Colors.black.withValues(alpha: colors.isDark ? 0.5 : 0.22),
       shape: menuShape,
       textStyle: AppText.body.style.copyWith(color: colors.text),
       labelTextStyle: WidgetStatePropertyAll(AppText.body.style.copyWith(color: colors.text)),
-      menuPadding: const EdgeInsets.all(Space.xs),
+      menuPadding: const EdgeInsets.all(Space.xs + 2),
     ),
     menuTheme: MenuThemeData(
       style: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(colors.elevated),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         shape: WidgetStatePropertyAll(menuShape),
-        padding: const WidgetStatePropertyAll(EdgeInsets.all(Space.xs)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(Space.xs + 2)),
       ),
     ),
     cardTheme: CardThemeData(
@@ -153,7 +153,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: rounded(Radii.card, BorderSide(color: colors.stroke)),
+      shape: rounded(Radii.card, BorderSide(color: cardStroke(colors.isDark))),
     ),
     listTileTheme: ListTileThemeData(
       shape: rounded(Radii.small),
@@ -164,7 +164,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       selectedTileColor: colors.accentContainer,
     ),
     checkboxTheme: CheckboxThemeData(
-      shape: rounded(Radii.extraSmall + 1),
+      shape: rounded(Radii.extraSmall + 2),
       side: BorderSide(color: colors.text3, width: 1.5),
       fillColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected) ? colors.accentFill : Colors.transparent,
@@ -182,10 +182,10 @@ ThemeData buildAppTheme(Brightness brightness) {
         (s) => s.contains(WidgetState.selected) ? colors.accentFill : colors.fill,
       ),
       trackOutlineColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? colors.accentFill : colors.text3,
+        (s) => s.contains(WidgetState.selected) ? colors.accentFill : colors.separator,
       ),
       thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? colors.onAccent : colors.text2,
+        (s) => s.contains(WidgetState.selected) ? colors.onAccent : (colors.isDark ? colors.text2 : Colors.white),
       ),
     ),
     chipTheme: ChipThemeData(
@@ -212,7 +212,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: colors.accent,
+      color: colors.accentFill,
       linearTrackColor: colors.fill,
       circularTrackColor: colors.fill,
       linearMinHeight: 4,
@@ -221,7 +221,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     scrollbarTheme: ScrollbarThemeData(
       radius: const Radius.circular(Radii.pill),
       thickness: const WidgetStatePropertyAll(6),
-      thumbColor: WidgetStatePropertyAll(colors.text3.withValues(alpha: 0.4)),
+      thumbColor: WidgetStatePropertyAll(colors.text3.withValues(alpha: 0.35)),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
@@ -238,27 +238,26 @@ ThemeData buildAppTheme(Brightness brightness) {
         disabledForegroundColor: colors.text3,
         minimumSize: Size(64, buttonHeight),
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
-        shape: rounded(Radii.small),
+        shape: rounded(Radii.medium),
         textStyle: AppText.bodyStrong.style,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: colors.text,
-        // Secondary buttons are a quiet neutral fill (baseWash), never an outlined box.
         side: BorderSide.none,
         backgroundColor: wash,
         minimumSize: Size(64, buttonHeight),
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
-        shape: rounded(Radii.small),
+        shape: rounded(Radii.medium),
         textStyle: AppText.bodyStrong.style,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: colors.accent,
-        minimumSize: Size(64, buttonHeight),
-        shape: rounded(Radii.small),
+        minimumSize: Size(56, buttonHeight),
+        shape: rounded(Radii.medium),
         textStyle: AppText.bodyStrong.style,
       ),
     ),
@@ -277,56 +276,52 @@ ThemeData buildAppTheme(Brightness brightness) {
       focusedBorder: focused,
     ),
     tooltipTheme: TooltipThemeData(
-      waitDuration: const Duration(milliseconds: 400),
+      waitDuration: const Duration(milliseconds: 380),
       textStyle: AppText.caption.style.copyWith(
-        color: colors.isDark ? const Color(0xFF1B1C1F) : const Color(0xFFF3F3F5),
+        color: colors.isDark ? const Color(0xFF1D1D1F) : const Color(0xFFF5F5F7),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
+      padding: const EdgeInsets.symmetric(horizontal: Space.s + 2, vertical: Space.xs + 1),
       decoration: BoxDecoration(
-        color: colors.isDark ? const Color(0xFFE9E9EC) : const Color(0xFF2B2C30),
-        borderRadius: BorderRadius.circular(Radii.extraSmall + 2),
+        color: colors.isDark ? const Color(0xFFEAEAEF) : const Color(0xFF232429),
+        borderRadius: BorderRadius.circular(Radii.small),
       ),
     ),
   );
 }
 
 List<BoxShadow> elevationShadow(bool dark) => [
-  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.24 : 0.12), blurRadius: 2),
-  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.14), offset: const Offset(0, 8), blurRadius: 16),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.08), blurRadius: 3),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.40 : 0.14), offset: const Offset(0, 10), blurRadius: 28),
 ];
 
-/// Content-layer card at rest. Windows 11 draws the card edge with a 1px
-/// stroke instead of a key shadow (Fluent 2 elevation, "Platform
-/// distinction"), so the shadow here is only a faint ambient (Fluent shadow2
-/// ambient 0 0 2px, at a third of its 12% so frosted cards stay airy). The
-/// edge comes from [cardStroke]. Dark theme: no shadow, stroke only.
+/// Content-layer card at rest: crisp 1px hairline + soft ambient paper lift in
+/// light theme; tonal step + 1px hairline in dark theme (Linear dark ladder).
 List<BoxShadow> restShadow(bool dark) => dark
     ? const []
     : const [
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), blurRadius: 2),
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.04), offset: Offset(0, 1), blurRadius: 3),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.03), blurRadius: 2),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.045), offset: Offset(0, 2), blurRadius: 6),
       ];
 
-/// Hover lift for a card (Fluent shadow4 shape: 0 0 2px + 0 2px 4px), soft.
+/// Hover lift for interactive cards.
 List<BoxShadow> hoverShadow(bool dark) => dark
-    ? const []
+    ? const [BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.24), offset: Offset(0, 3), blurRadius: 10)]
     : const [
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.06), blurRadius: 2),
-        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.08), offset: Offset(0, 2), blurRadius: 4),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.05), blurRadius: 2),
+        BoxShadow(color: Color.fromRGBO(0, 0, 0, 0.085), offset: Offset(0, 4), blurRadius: 12),
       ];
 
-/// 1px card hairline: WinUI CardStrokeColorDefault (#0F000000, 5.9% black)
-/// in light, ControlStrokeColorDefault (#12FFFFFF, 7% white) in dark.
+/// 1px card hairline.
 Color cardStroke(bool dark) => dark ? const Color(0x12FFFFFF) : const Color(0x0F000000);
 
-/// Resting card: barely-there ambient plus key shadow (Fluent "shadow4").
+/// Resting sticky-note / board card shadow.
 List<BoxShadow> cardShadow(bool dark) => [
-  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.05), blurRadius: 2),
-  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.24 : 0.06), offset: const Offset(0, 2), blurRadius: 6),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.28 : 0.045), blurRadius: 2),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.26 : 0.07), offset: const Offset(0, 3), blurRadius: 10),
 ];
 
-/// Floating surfaces (composer, popovers): Fluent "shadow16".
+/// Floating chrome surfaces (quick-send capsule, popovers, dragged cards).
 List<BoxShadow> floatingShadow(bool dark) => [
-  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.30 : 0.06), blurRadius: 2),
-  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.36 : 0.12), offset: const Offset(0, 10), blurRadius: 28),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.32 : 0.06), blurRadius: 3),
+  BoxShadow(color: Color.fromRGBO(0, 0, 0, dark ? 0.42 : 0.12), offset: const Offset(0, 10), blurRadius: 28),
 ];

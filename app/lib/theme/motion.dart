@@ -1,15 +1,16 @@
-import 'package:flutter/widgets.dart';
+import 'dart:ui' show PointerDeviceKind;
 
-/// Motion tokens (docs/v0.9-design-system.md §12). Call sites must not invent
-/// raw durations or curves.
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+/// Motion tokens, curves, and 120Hz-ready spring physics.
 ///
-/// Durations are Material 3 duration tokens (short1 50 … long4 600), which
-/// line up with Fluent 2's ramp (ultraFast 50, faster 100, fast 150, normal
-/// 200, gentle 250, slow 300, slower 400). Exit is the exact reverse of enter:
-/// routes and overlays reuse the enter duration and play the same curve
-/// backwards, so the element returns along the path it came in on.
+/// Durations follow Material 3 / Fluent 2 tokens. Exit animations reverse the
+/// enter curve so elements travel back along the exact path they arrived on.
+/// Interactive gestures (card swipe snapback, drawer fling, scroll bounce)
+/// use velocity-preserving [SpringDescription] physics so 90Hz/120Hz/144Hz
+/// displays render smooth sub-frame trajectories without velocity jumps.
 abstract final class Motion {
-  // Material 3 duration tokens.
   static const short1 = Duration(milliseconds: 50);
   static const short2 = Duration(milliseconds: 100);
   static const short3 = Duration(milliseconds: 150);
@@ -19,23 +20,22 @@ abstract final class Motion {
   static const medium3 = Duration(milliseconds: 350);
   static const medium4 = Duration(milliseconds: 400);
 
-  /// Full-screen page push/pop (M3 shared axis / Fluent page entrance).
+  /// Full-screen page push/pop.
   static const pageEnter = medium2;
   static const pageExit = medium2;
 
-  /// Dialog / sheet grows from its trigger (M3 container transform, medium2)
-  /// and shrinks back into it on close: same duration, reversed.
+  /// Dialog / sheet grows from its trigger and shrinks back on close.
   static const dialogEnter = medium2;
   static const dialogExit = medium2;
 
-  /// Menus and context menus (M3 menu enter short4 / Fluent normal 200).
+  /// Menus and context menus.
   static const menuEnter = short4;
   static const menuExit = short4;
 
-  /// Sidebar collapse / expand width (M3 medium2, emphasized).
+  /// Sidebar collapse / expand width.
   static const sidebar = medium2;
 
-  /// Hover fill / lift (Fluent faster 100) and press (Fluent ultraFast 50).
+  /// Hover fill / lift and tactile press.
   static const hover = short2;
   static const press = short1;
 
@@ -43,17 +43,17 @@ abstract final class Motion {
   static const microShort = short2;
   static const micro = short3;
 
-  /// List insert (enter) and remove (exit) — M3 medium1 / short4.
+  /// List insert and remove.
   static const listInsert = medium1;
   static const listRemove = short4;
 
-  /// Swipe released: the card settles back to rest (M3 short4, standard).
+  /// Fallback duration when reduced-motion is off and a fixed settle is needed.
   static const swipeSettle = short4;
 
-  /// Calendar month change: shared axis X (M3 medium2).
+  /// Calendar month change: shared axis X.
   static const monthChange = medium2;
 
-  /// Shared axis slide distance (M3 spec uses ~30dp; we keep it quieter).
+  /// Shared axis slide distance in logical pixels.
   static const sharedAxisSlide = 24.0;
 
   /// [d], or zero when the platform asks to reduce motion.
@@ -63,20 +63,59 @@ abstract final class Motion {
   static bool reduced(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 }
 
-/// Material 3 easing tokens (same values as Flutter's `Easing`).
+/// Critically-damped springs tuned for 120Hz high-refresh displays.
+abstract final class Springs {
+  /// Snappy gesture return (swipe snapback, button/card release) — zero overshoot.
+  static const snappy = SpringDescription(mass: 1.0, stiffness: 460.0, damping: 38.0);
+
+  /// Smooth drawer / sheet settle inheriting finger velocity.
+  static const drawer = SpringDescription(mass: 1.0, stiffness: 340.0, damping: 32.0);
+
+  /// Tactile scroll overscroll bounce on 120Hz touch displays.
+  static const scroll = SpringDescription(mass: 0.5, stiffness: 220.0, damping: 23.0);
+}
+
+/// Material 3 / Apple HIG easing curves.
 abstract final class MotionCurves {
-  /// Enter: emphasized decelerate cubic-bezier(0.05, 0.7, 0.1, 1).
   static const emphasizedDecelerate = Cubic(0.05, 0.7, 0.1, 1.0);
-
-  /// Exit off-screen (not reversible): emphasized accelerate (0.3, 0, 0.8, 0.15).
   static const emphasizedAccelerate = Cubic(0.3, 0.0, 0.8, 0.15);
-
-  /// Emphasized (three-point) for transitions that begin and end on screen.
   static const emphasized = Curves.easeInOutCubicEmphasized;
-
-  /// Small utility motion: standard (0.2, 0, 0, 1).
   static const standard = Cubic(0.2, 0.0, 0, 1.0);
-
-  /// Fluent 2 hover / press: curveEasyEase (0.33, 0, 0.67, 1).
   static const easyEase = Cubic(0.33, 0.0, 0.67, 1.0);
+}
+
+/// 120Hz-friendly touch scroll physics with responsive spring return.
+class HighRefreshBouncingPhysics extends BouncingScrollPhysics {
+  const HighRefreshBouncingPhysics({super.parent});
+
+  @override
+  SpringDescription get spring => Springs.scroll;
+
+  @override
+  HighRefreshBouncingPhysics applyTo(ScrollPhysics? ancestor) =>
+      HighRefreshBouncingPhysics(parent: buildParent(ancestor));
+}
+
+/// Unified scroll behavior across Android (120Hz elastic bounce), desktop and
+/// web (smooth trackpad/wheel clamping without glow artifacts).
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.mouse,
+  };
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    final platform = getPlatform(context);
+    if (!kIsWeb && (platform == TargetPlatform.android || platform == TargetPlatform.iOS)) {
+      return const HighRefreshBouncingPhysics(parent: AlwaysScrollableScrollPhysics());
+    }
+    return const ClampingScrollPhysics();
+  }
 }

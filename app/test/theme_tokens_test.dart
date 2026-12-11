@@ -41,15 +41,23 @@ void main() {
     expect(MotionCurves.emphasizedAccelerate, const Cubic(0.3, 0.0, 0.8, 0.15));
   });
 
-  test('component metrics follow Fluent 2 on desktop and Material 3 on phones', () {
+  test('component metrics follow v0.8.5 desktop tactile geometry and Material 3 on phones', () {
     const d = Metrics.desktop;
     const m = Metrics.mobile;
-    // Fluent: 32 controls, WinUI ListViewItemMinHeight 40, 8px cards, 4px gaps.
-    expect([d.control, d.rowOneLine, d.rowTwoLine, d.cardRadius, d.cardGap, d.rowPadH], [32, 40, 56, 8, 4, 12]);
-    expect([d.navItem, d.leadTile, d.controlRadius], [36, 20, 4]);
-    // M3: 48dp touch target, 56/72 list items, 12dp card corner, 8dp gap.
+    // Desktop: 32px controls, 42/58 rows, 12px tactile cards, 6px gaps, 14px row pad, 8px control corners.
+    expect([d.control, d.rowOneLine, d.rowTwoLine, d.cardRadius, d.cardGap, d.rowPadH], [32, 42, 58, 12, 6, 14]);
+    expect([d.navItem, d.leadTile, d.controlRadius], [36, 20, 8]);
+    // M3 phone: 48dp touch target, 56/72 list items, 12dp card corner, 8dp gap.
     expect([m.hitTarget, m.rowOneLine, m.rowTwoLine, m.cardRadius, m.cardGap, m.rowPadH], [48, 56, 72, 12, 8, 16]);
     expect([m.navItem, m.leadTile, m.appBar, m.icon], [56, 24, 64, 24]);
+    // Three-step tonal surface ladder (sidebar -> canvas -> elevated).
+    expect(AppColors.light.sidebar != AppColors.light.canvas, isTrue);
+    expect(AppColors.light.canvas != AppColors.light.elevated, isTrue);
+    expect(AppColors.dark.sidebar != AppColors.dark.canvas, isTrue);
+    expect(AppColors.dark.canvas != AppColors.dark.elevated, isTrue);
+    // 120Hz spring definitions are critically damped / positive stiffness.
+    expect(Springs.snappy.stiffness, greaterThan(300));
+    expect(Springs.scroll.damping, greaterThan(15));
     // The completed bar fits inside the row's leading padding.
     expect(d.doneBar < d.rowPadH, isTrue);
     expect(m.doneBar < m.rowPadH, isTrue);
@@ -89,6 +97,8 @@ void main() {
     expect(contrast(AppColors.dark.text, AppColors.dark.background), greaterThanOrEqualTo(4.5));
     expect(contrast(AppColors.light.text, AppColors.light.elevated), greaterThanOrEqualTo(4.5));
     expect(contrast(AppColors.dark.text, AppColors.dark.elevated), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.light.text2, AppColors.light.canvas), greaterThanOrEqualTo(4.5));
+    expect(contrast(AppColors.dark.text2, AppColors.dark.canvas), greaterThanOrEqualTo(4.5));
     expect(contrast(AppColors.light.text2, AppColors.light.background), greaterThanOrEqualTo(4.5));
     expect(contrast(AppColors.light.text3, AppColors.light.background), greaterThanOrEqualTo(4.5));
     expect(contrast(AppColors.light.text3, AppColors.light.fill), greaterThanOrEqualTo(4.5));

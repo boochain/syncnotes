@@ -45,21 +45,24 @@ class OverlayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    return Material(
-      color: colors.elevated.withValues(alpha: 0.98),
-      elevation: 0,
-      shadowColor: Colors.transparent,
-      borderRadius: BorderRadius.circular(Radii.dialog),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(Radii.dialog),
-          boxShadow: elevationShadow(colors.isDark),
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth, minWidth: width ?? 0),
-          child: Padding(
-            padding: padding ?? const EdgeInsets.all(Space.l),
-            child: child,
+    final br = BorderRadius.circular(Radii.dialog);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.elevated,
+        borderRadius: br,
+        border: Border.all(color: cardStroke(colors.isDark), width: 1),
+        boxShadow: elevationShadow(colors.isDark),
+      ),
+      child: ClipRRect(
+        borderRadius: br,
+        child: Material(
+          type: MaterialType.transparency,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth, minWidth: width ?? 0),
+            child: Padding(
+              padding: padding ?? const EdgeInsets.all(Space.l),
+              child: child,
+            ),
           ),
         ),
       ),

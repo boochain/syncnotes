@@ -1,6 +1,5 @@
-/// Layout and shape tokens for the v0.9 client.
-/// Values are taken from public Material 3, Apple HIG and Fluent 2 scales.
-/// See docs/v0.9-design-system.md.
+/// Layout, proportion and shape tokens for the v0.9 client (v0.8.5 HIG /
+/// Linear visual craft + Material 3 touch ergonomics).
 library;
 
 import 'package:flutter/widgets.dart';
@@ -8,7 +7,16 @@ import 'package:flutter/widgets.dart';
 /// Width at which the sidebar stays visible. Below this, the shell uses a drawer.
 const double kWideBreakpoint = 720;
 
-/// Height scale. Items in the same row must share one of these and be centered.
+/// Maximum content column widths so wide monitors keep comfortable line length
+/// and Fitts's-law scanning distance (Things 3 / Linear / Notion proportions).
+abstract final class LayoutMax {
+  static const inboxList = 880.0;
+  static const tasksList = 880.0;
+  static const systemPage = 760.0;
+  static const composer = 680.0;
+}
+
+/// Height scale. Items in the same row share one of these and sit centered.
 abstract final class Sizes {
   static const compact = 28.0;
   static const control = 32.0;
@@ -22,7 +30,7 @@ abstract final class Sizes {
   static const sidebarCollapsedWidth = 56.0;
 }
 
-/// 4dp spacing grid (Material 3 / Fluent ramp).
+/// 4dp spacing grid.
 abstract final class Space {
   static const xxs = 2.0;
   static const xs = 4.0;
@@ -35,13 +43,12 @@ abstract final class Space {
   static const huge = 48.0;
 }
 
-/// Per-platform component metrics (docs/v0.9-design-system.md §11).
+/// Per-platform component metrics.
 ///
-/// Wide windows (desktop and wide web) follow Fluent 2 / WinUI: 32px controls,
-/// 40px one-line rows, 8px card corners, 4px card gaps, 16px command icons.
-/// Narrow windows (Android, phone-sized web) follow Material 3: 40dp
-/// controls inside 48dp touch targets, 56/72dp list items, 12dp card corners,
-/// 8dp card gaps, 24dp icons. Use [Metrics.of]; never hard-code these.
+/// Desktop / wide web combines v0.8.5's tactile 12px card geometry and 8px
+/// rounded controls with compact 32px desktop pointer controls.
+/// Phones follow Material 3: 40dp controls inside 48dp touch targets, 56/72dp
+/// list rows, 12dp card corners, 8dp card gaps, 24dp icons.
 class Metrics {
   const Metrics._({
     required this.control,
@@ -67,79 +74,40 @@ class Metrics {
     required this.controlRadius,
   });
 
-  /// Buttons, text fields, segmented controls (Fluent 32 / M3 40).
   final double control;
-
-  /// Minimum pointer / touch target (Fluent pointer 32 / M3 48).
   final double hitTarget;
-
-  /// One-line list item (WinUI ListViewItemMinHeight 40 / M3 56).
   final double rowOneLine;
-
-  /// Two-line list item (Fluent multi-line list with 32 icon / M3 72).
   final double rowTwoLine;
-
-  /// Horizontal and vertical padding inside an item card (Fluent Card
-  /// medium 12 / M3 list 16 horizontal, 8-12 vertical).
   final double rowPadH;
   final double rowPadV;
-
-  /// Leading icon tile (Fluent multi-line list icon 32 / M3 leading 40).
   final double leadTile;
-
-  /// Glyph inside the leading tile (Fluent 20 / M3 24).
   final double leadGlyph;
-
-  /// Leading tile to text (Fluent 12 / M3 16).
   final double leadGap;
-
-  /// Card corner (Windows 11 cards and containers 8 / M3 medium shape 12).
   final double cardRadius;
-
-  /// Gap between sibling item cards (Fluent size40 = 4 / M3 card spacing 8).
   final double cardGap;
-
-  /// Padding inside non-list panels (Fluent Card large 16 / M3 16).
   final double panelPadding;
-
-  /// Space between groups: section header top (Fluent 24 / M3 24).
   final double sectionGap;
-
-  /// Command and inline icons (Fluent 16 nav / 20 command, M3 24).
   final double icon;
-
-  /// Sidebar / drawer item (WinUI NavigationViewItem 36 + 2+2 margin /
-  /// M3 navigation drawer 56).
   final double navItem;
   final double navGap;
   final double navIcon;
-
-  /// Top bar height on narrow windows (M3 small/center-aligned app bar 64).
   final double appBar;
-
-  /// Trailing slot ("…" / chevron) width = desktop control size.
   final double trailing;
-
-  /// Width of the completed-item bar inside the card's left edge. It fits in
-  /// [rowPadH], so the text column never moves.
   final double doneBar;
-
-  /// Control corner (WinUI ControlCornerRadius 4 / M3 buttons and segmented
-  /// buttons are fully rounded). A track around a control adds its 2px inset.
   final double controlRadius;
 
   static const desktop = Metrics._(
     control: 32,
     hitTarget: 32,
-    rowOneLine: 40,
-    rowTwoLine: 56,
-    rowPadH: 12,
-    rowPadV: 8,
+    rowOneLine: 42,
+    rowTwoLine: 58,
+    rowPadH: 14,
+    rowPadV: 9,
     leadTile: 20,
     leadGlyph: 20,
     leadGap: 12,
-    cardRadius: 8,
-    cardGap: 4,
+    cardRadius: 12,
+    cardGap: 6,
     panelPadding: 16,
     sectionGap: 20,
     icon: 16,
@@ -149,7 +117,7 @@ class Metrics {
     appBar: 48,
     trailing: 32,
     doneBar: 3,
-    controlRadius: 4,
+    controlRadius: 8,
   );
 
   static const mobile = Metrics._(
@@ -181,7 +149,7 @@ class Metrics {
   static Metrics of(BuildContext context) => forWidth(MediaQuery.sizeOf(context).width);
 }
 
-/// Corner radii. Cards and menus use [card]; dialogs use [dialog].
+/// Corner radii.
 abstract final class Radii {
   static const extraSmall = 4.0;
   static const small = 8.0;
@@ -192,7 +160,7 @@ abstract final class Radii {
   static const pill = 999.0;
 }
 
-/// Material 3 elevation steps, in dp.
+/// Elevation steps, in dp.
 abstract final class Elevation {
   static const level0 = 0.0;
   static const level1 = 1.0;
@@ -203,8 +171,6 @@ abstract final class Elevation {
 }
 
 /// Outer margin around cards and the main content pane.
-/// Mobile (narrow, including a narrow Flutter web window): 16dp.
-/// Desktop / wide web: 24px. Both add the system safe area.
 abstract final class PageInsets {
   static const mobile = 16.0;
   static const desktop = 24.0;
@@ -213,8 +179,6 @@ abstract final class PageInsets {
 
   static double marginFor(Size size) => isWide(size) ? desktop : mobile;
 
-  /// Left/right/bottom include [marginFor] plus [MediaQuery] padding.
-  /// [includeTop] is false when a custom app bar already consumed the top inset.
   static EdgeInsets of(BuildContext context, {bool includeTop = true}) {
     final mq = MediaQuery.of(context);
     final margin = marginFor(mq.size);

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncnotes/theme/motion.dart';
 import 'package:syncnotes/widgets/frost.dart';
 import 'package:syncnotes/widgets/page_motion.dart';
+import 'package:syncnotes/widgets/ui.dart';
 
 void main() {
   test(
@@ -142,6 +143,32 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: FrostSurface(child: Text('bar')),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('FrostedBar floating capsule avoids BackdropFilter on Windows and blurs on Android', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: FrostedBar(child: Text('quick send'))),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: FrostedBar(child: Text('quick send'))),
         ),
       );
       expect(find.byType(BackdropFilter), findsOneWidget);

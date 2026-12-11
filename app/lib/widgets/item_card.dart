@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
@@ -9,9 +10,8 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import 'ui.dart';
 
-/// One action in an item's menu. The same list feeds the right-click
-/// context menu, the long-press sheet and the "…" overflow menu, so every
-/// action is reachable by mouse, touch, keyboard and screen reader.
+/// One action in an item's menu. Feeds right-click context menus, long-press
+/// sheets, and overflow menus across mouse, touch, keyboard and screen readers.
 class ItemMenuEntry {
   const ItemMenuEntry({
     required this.key,
@@ -27,17 +27,13 @@ class ItemMenuEntry {
   final String label;
   final IconData? icon;
   final bool danger;
-
-  /// Adjacent entries with different [group] values are separated by a divider.
   final int group;
-
-  /// Secondary low-frequency actions tucked under a "更多…" submenu.
   final bool overflow;
   final VoidCallback onSelected;
 }
 
-/// Desktop / web: a Fluent-style context menu at [position] (pointer or the
-/// trigger). Touch: an M3 modal bottom sheet. Menus are light-dismiss.
+/// Desktop / web: compact floating context menu at [position].
+/// Touch: M3 modal bottom sheet.
 Future<void> showItemMenu(
   BuildContext context, {
   required List<ItemMenuEntry> entries,
@@ -201,8 +197,7 @@ Future<void> showItemMenu(
   chosen.onSelected();
 }
 
-/// The card a page was last opened from (global rect), consumed by the page
-/// host for its container transform.
+/// Global rect of the card a page was last opened from, consumed by [OpenFromOrigin].
 abstract final class OpenOrigin {
   static Rect? last;
 
@@ -252,14 +247,8 @@ class _MenuRow extends StatelessWidget {
   }
 }
 
-/// A content-layer item card: one item, one card (no card-in-card).
-///
-/// - Completion is not a leading control. It is a swipe (start → end), the
-///   long-press / right-click menu and the overflow menu. Screen readers get
-///   a custom action with the same label.
-/// - Completed items show a thin success bar with a check, inside the card's
-///   left edge (it sits in the row's leading padding, so text never moves).
-/// - Hover lifts the card with a soft shadow (Fluent shadow4 shape).
+/// Content-layer item card with 120Hz velocity-preserving spring swipe snapback,
+/// GPU-only press/hover feedback, and isolated repaint boundary.
 class ItemCard extends StatefulWidget {
   const ItemCard({
     super.key,
@@ -270,6 +259,7 @@ class ItemCard extends StatefulWidget {
     this.menuTitle,
     this.done = false,
     this.selected = false,
+    this.pinnedAccent = false,
     this.onToggleDone,
     this.completeLabel = '标为已完成',
     this.reopenLabel = '标为未完成',
@@ -279,15 +269,11 @@ class ItemCard extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
   final List<ItemMenuEntry> Function() menuEntries;
-
-  /// Optional override for long-press (e.g. entering selection mode in Trash).
-  /// Defaults to opening the item menu when null.
   final VoidCallback? onLongPress;
   final String? menuTitle;
   final bool done;
   final bool selected;
-
-  /// Null when the item cannot be completed (folders): no swipe either.
+  final bool pinnedAccent;
   final VoidCallback? onToggleDone;
   final String completeLabel;
   final String reopenLabel;
@@ -298,20 +284,22 @@ class ItemCard extends StatefulWidget {
 }
 
 class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin {
-  /// Fraction of the card width that commits a swipe.
   static const commitFraction = 0.35;
 
-  late final AnimationController _settle = AnimationController(vsync: this, duration: Motion.swipeSettle);
+  late final AnimationController _settle = AnimationController.unbounded(vsync: this);
   double _dx = 0;
-  double _from = 0;
   double _width = 1;
   bool _hover = false;
+  bool _pressed = false;
 
   @override
   void initState() {
     super.initState();
     _settle.addListener(() {
-      setState(() => _dx = _from * (1 - MotionCurves.standard.transform(_settle.value)));
+      final next = _settle.value.clamp(0.0, _width);
+      if ((next - _dx).abs() > 0.05 || next == 0) {
+        setState(() => _dx = next < 0.15 ? 0 : next);
+      }
     });
   }
 
@@ -333,14 +321,17 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
 
   void _dragEnd(DragEndDetails d) {
     if (widget.onToggleDone == null) return;
-    final commit = _dx >= _width * commitFraction || (d.primaryVelocity ?? 0) > 900 && _dx > 24;
+    final velocity = d.primaryVelocity ?? 0.0;
+    final commit = _dx >= _width * commitFraction || (velocity > 900 && _dx > 24);
     if (commit) {
       HapticFeedback.mediumImpact();
       widget.onToggleDone!();
     }
-    _from = _dx;
-    _settle.duration = Motion.of(context, Motion.swipeSettle);
-    _settle.forward(from: 0);
+    if (Motion.reduced(context) || _dx <= 0.5) {
+      setState(() => _dx = 0);
+      return;
+    }
+    _settle.animateWith(SpringSimulation(Springs.snappy, _dx, 0.0, velocity.clamp(-2400.0, 1200.0)));
   }
 
   @override
@@ -349,19 +340,32 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
     final m = Metrics.of(context);
     final r = BorderRadius.circular(m.cardRadius);
     final progress = (_dx / (_width * commitFraction)).clamp(0.0, 1.0);
+    final reduce = Motion.reduced(context);
+
     final card = SurfaceCard(
       hovered: _hover,
       child: Stack(
         children: [
           InkWell(
+            onTapDown: (_) {
+              if (!_pressed) setState(() => _pressed = true);
+            },
+            onTapCancel: () {
+              if (_pressed) setState(() => _pressed = false);
+            },
             onTap: () {
-              // Remember where the open came from so the page can grow out of
-              // this card (container transform) and shrink back into it.
+              if (_pressed) setState(() => _pressed = false);
               OpenOrigin.last = globalRectOfContext(context);
               widget.onTap();
             },
-            onLongPress: widget.onLongPress ?? () => openMenu(),
-            onSecondaryTapUp: (d) => openMenu(d.globalPosition),
+            onLongPress: () {
+              if (_pressed) setState(() => _pressed = false);
+              (widget.onLongPress ?? () => openMenu())();
+            },
+            onSecondaryTapUp: (d) {
+              if (_pressed) setState(() => _pressed = false);
+              openMenu(d.globalPosition);
+            },
             hoverColor: Colors.transparent,
             child: widget.selected ? ColoredBox(color: colors.selected, child: widget.child) : widget.child,
           ),
@@ -377,68 +381,96 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
                   color: colors.success,
                 ),
               ),
+            )
+          else if (widget.pinnedAccent)
+            Positioned(
+              left: 0,
+              top: 10,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Container(
+                  width: 3,
+                  decoration: BoxDecoration(
+                    color: colors.accentFill.withValues(alpha: 0.75),
+                    borderRadius: const BorderRadius.horizontal(right: Radius.circular(3)),
+                  ),
+                ),
+              ),
             ),
         ],
       ),
     );
+
     final actions = <CustomSemanticsAction, VoidCallback>{
       if (widget.onToggleDone != null)
         CustomSemanticsAction(label: widget.done ? widget.reopenLabel : widget.completeLabel): widget.onToggleDone!,
       const CustomSemanticsAction(label: '更多操作'): () => openMenu(),
     };
-    return Semantics(
-      label: widget.semanticLabel,
-      customSemanticsActions: actions,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: LayoutBuilder(
-          builder: (context, c) {
-            _width = c.maxWidth.isFinite && c.maxWidth > 0 ? c.maxWidth : 1;
-            return GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragUpdate: widget.onToggleDone == null ? null : _dragUpdate,
-              onHorizontalDragEnd: widget.onToggleDone == null ? null : _dragEnd,
-              child: Stack(
-                children: [
-                  // Swipe track: revealed behind the card as it slides.
-                  if (_dx > 0)
-                    Positioned.fill(
-                      child: DecoratedBox(
-                        key: const Key('swipeTrack'),
-                        decoration: BoxDecoration(
-                          borderRadius: r,
-                          color: Color.lerp(colors.success.withValues(alpha: 0.25), colors.success, progress),
-                        ),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Padding(
-                            padding: EdgeInsets.only(left: m.rowPadH + 4),
-                            child: Opacity(
-                              opacity: progress,
-                              child: Icon(
-                                widget.done ? AppIcons.undo : AppIcons.check,
-                                color: Colors.white,
-                                size: m.icon + 4,
+
+    return RepaintBoundary(
+      child: Semantics(
+        label: widget.semanticLabel,
+        customSemanticsActions: actions,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() {
+            _hover = false;
+            _pressed = false;
+          }),
+          child: LayoutBuilder(
+            builder: (context, c) {
+              _width = c.maxWidth.isFinite && c.maxWidth > 0 ? c.maxWidth : 1;
+              return GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragUpdate: widget.onToggleDone == null ? null : _dragUpdate,
+                onHorizontalDragEnd: widget.onToggleDone == null ? null : _dragEnd,
+                child: Stack(
+                  children: [
+                    if (_dx > 0)
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          key: const Key('swipeTrack'),
+                          decoration: BoxDecoration(
+                            borderRadius: r,
+                            color: Color.lerp(colors.success.withValues(alpha: 0.22), colors.success, progress),
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: EdgeInsets.only(left: m.rowPadH + 4),
+                              child: Opacity(
+                                opacity: progress,
+                                child: Icon(
+                                  widget.done ? AppIcons.undo : AppIcons.check,
+                                  color: Colors.white,
+                                  size: m.icon + 4,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
+                    Transform.translate(
+                      offset: Offset(_dx, 0),
+                      child: AnimatedScale(
+                        scale: _pressed && !reduce ? 0.993 : 1.0,
+                        duration: reduce ? Duration.zero : Motion.press,
+                        curve: MotionCurves.easyEase,
+                        child: card,
+                      ),
                     ),
-                  Transform.translate(offset: Offset(_dx, 0), child: card),
-                ],
-              ),
-            );
-          },
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
   }
 }
 
-/// Item row content on the shared grid: [padH][tile][gap][text…][trailing].
-/// Text starts at padH + leadTile + leadGap on every row of every page.
+/// Shared row layout grid: [padH][leadTile][leadGap][text…][trailing].
 class ItemRowContent extends StatelessWidget {
   const ItemRowContent({
     super.key,
@@ -491,35 +523,29 @@ class ItemRowContent extends StatelessWidget {
   }
 }
 
-/// Row type styles per platform: Fluent body / caption on desktop, M3 list
-/// headline (bodyLarge) / supporting text (bodyMedium) on Android.
 abstract final class RowText {
   static TextStyle title(BuildContext context) =>
       (Metrics.of(context) == Metrics.desktop
-              ? const TypeStyle(14, 20, FontWeight.w500)
-              : const TypeStyle(16, 24, FontWeight.w500))
+              ? const TypeStyle(14.5, 20, FontWeight.w500)
+              : const TypeStyle(16, 23, FontWeight.w500))
           .style;
 
   static TextStyle secondary(BuildContext context) =>
-      (Metrics.of(context) == Metrics.desktop ? AppText.caption : const TypeStyle(14, 20, FontWeight.w400)).style;
+      (Metrics.of(context) == Metrics.desktop
+              ? const TypeStyle(12.5, 18, FontWeight.w400)
+              : const TypeStyle(14, 20, FontWeight.w400))
+          .style;
 }
 
-
-/// Row lead: a bare monochrome line glyph (M3 list leading icon 24dp, Fluent
-/// list icon 20px), no container tile, like Microsoft To Do and Things.
-/// Completed rows swap the type glyph for a success check in the same slot so
-/// the text column never shifts.
+/// Monochrome leading glyph with unread dot and completed check swap.
 class LeadIcon extends StatelessWidget {
-  const LeadIcon({super.key, required this.icon, this.emoji, this.badge = false, this.done = false});
+  const LeadIcon({super.key, required this.icon, this.emoji, this.badge = false, this.done = false, this.active = false});
 
   final IconData icon;
   final String? emoji;
-
-  /// Unread: a small accent dot on the glyph's top-right corner.
   final bool badge;
-
-  /// Completed: swaps the type glyph for a clean success check mark.
   final bool done;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
@@ -529,13 +555,13 @@ class LeadIcon extends StatelessWidget {
         ? Icon(AppIcons.check, size: m == Metrics.desktop ? 18 : 22, color: colors.success)
         : emoji != null && emoji!.isNotEmpty
         ? Text(emoji!, style: TextStyle(fontSize: m.leadGlyph - 2, height: 1))
-        : Icon(icon, size: m.leadGlyph, color: colors.text2);
+        : Icon(icon, size: m.leadGlyph, color: badge || active ? colors.accentFill : colors.text2);
     return Stack(
       clipBehavior: Clip.none,
       alignment: Alignment.center,
       children: [
         glyph,
-        if (badge)
+        if (badge && !done)
           Positioned(
             top: -3,
             right: -4,
@@ -544,7 +570,7 @@ class LeadIcon extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: cardFill(colors), width: 2),
               ),
-              child: StatusDot(color: colors.accent, size: 8),
+              child: StatusDot(color: colors.accentFill, size: 8),
             ),
           ),
       ],
