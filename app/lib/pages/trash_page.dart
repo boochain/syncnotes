@@ -196,20 +196,24 @@ class TrashPageState extends State<TrashPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: EdgeInsets.fromLTRB(gutter, wide ? Space.xl : Space.s, gutter, Space.m),
-                child: CenteredHeader(
-                  title: '回收站',
-                  showTitle: wide,
-                  status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  controls: _headerControls(context, sync, items, searchOpen),
-                  below: [
-                    if (searchOpen) ...[
-                      const SizedBox(height: Space.s + 2),
-                      Center(
-                        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: _searchField()),
-                      ),
-                    ],
-                  ],
+                padding: EdgeInsets.fromLTRB(gutter, wide ? Space.l + 2 : Space.xs + 2, gutter, Space.m),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
+                    child: CenteredHeader(
+                      title: '回收站',
+                      showTitle: wide,
+                      status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      controls: _headerControls(context, sync, items, searchOpen),
+                      below: [
+                        if (searchOpen) ...[
+                          const SizedBox(height: Space.s + 2),
+                          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: _searchField()),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
               Expanded(
@@ -376,42 +380,60 @@ class TrashPageState extends State<TrashPage> {
                       ? const SizedBox(width: 20, height: 20)
                       : Text(when, style: AppText.caption.style.copyWith(color: colors.text3)),
                 ),
-                Positioned.fill(
-                  child: OverflowBox(
-                    alignment: Alignment.centerRight,
-                    minWidth: 0,
-                    maxWidth: m.trailing - 4,
-                    maxHeight: m.trailing - 4,
-                    child: IgnorePointer(
-                      ignoring: !hovered,
-                      child: AnimatedOpacity(
-                        opacity: hovered ? 1 : 0,
-                        duration: Motion.of(rowCtx, Motion.hover),
-                        child: Builder(
-                          builder: (btnCtx) => IconButton(
-                            key: Key('trashMore-${item.id}'),
-                            tooltip: '更多操作',
-                            icon: Icon(AppIcons.more, size: m.icon + 4),
-                            style: IconButton.styleFrom(
-                              minimumSize: Size.square(m.trailing - 4),
-                              fixedSize: Size.square(m.trailing - 4),
-                              padding: EdgeInsets.zero,
-                            ),
-                            onPressed: () {
-                              final r = globalRectOfContext(btnCtx);
-                              showItemMenu(
-                                rowCtx,
-                                entries: _itemMenu(rowCtx, sync, item),
-                                position: r?.bottomLeft,
-                                title: item.displayTitle,
-                              );
-                            },
+                  Positioned.fill(
+                    child: OverflowBox(
+                      alignment: Alignment.centerRight,
+                      minWidth: 0,
+                      maxWidth: (m.trailing - 4) * 2 + 4,
+                      maxHeight: m.trailing - 4,
+                      child: IgnorePointer(
+                        ignoring: !hovered,
+                        child: AnimatedOpacity(
+                          opacity: hovered ? 1 : 0,
+                          duration: Motion.of(rowCtx, Motion.hover),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (sync != null)
+                                IconButton(
+                                  tooltip: '恢复',
+                                  icon: Icon(AppIcons.restore, size: m.icon + 2, color: colors.accentFill),
+                                  style: IconButton.styleFrom(
+                                    minimumSize: Size.square(m.trailing - 4),
+                                    fixedSize: Size.square(m.trailing - 4),
+                                    padding: EdgeInsets.zero,
+                                    backgroundColor: cardFill(colors),
+                                  ),
+                                  onPressed: () => _restore(sync, [item.id], anchor: globalRectOf(rowCtx)),
+                                ),
+                              Builder(
+                                builder: (btnCtx) => IconButton(
+                                  key: Key('trashMore-${item.id}'),
+                                  tooltip: '更多操作',
+                                  icon: Icon(AppIcons.more, size: m.icon + 3),
+                                  style: IconButton.styleFrom(
+                                    minimumSize: Size.square(m.trailing - 4),
+                                    fixedSize: Size.square(m.trailing - 4),
+                                    padding: EdgeInsets.zero,
+                                    backgroundColor: cardFill(colors),
+                                  ),
+                                  onPressed: () {
+                                    final r = globalRectOfContext(btnCtx);
+                                    showItemMenu(
+                                      rowCtx,
+                                      entries: _itemMenu(rowCtx, sync, item),
+                                      position: r?.bottomLeft,
+                                      title: item.displayTitle,
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
               ],
             );
 

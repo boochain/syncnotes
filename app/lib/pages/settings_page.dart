@@ -338,7 +338,7 @@ class SettingsPageState extends State<SettingsPage> {
             ),
             toggle(
               key: const Key('settingsStartMinimized'),
-              icon: Icons.minimize_rounded,
+              icon: AppIcons.windowCompact,
               tint: 'task',
               title: '启动时最小化到托盘',
               subtitle: '登录后启动只留托盘图标。开机自启也遵守这个开关。没有托盘时启动仍会显示窗口。',
@@ -400,27 +400,33 @@ class SettingsPageState extends State<SettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.m),
-            child: CenteredHeader(
-              title: '设置',
-              showTitle: wide,
-              status: sync == null
-                  ? const Text('未登录')
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        StatusDot(color: syncStatusColor(sync.status, colors), size: 7),
-                        const SizedBox(width: Space.s - 2),
-                        Flexible(
-                          child: Text(
-                            syncStatusLabel(sync.status),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l + 2 : Space.xs + 2, hPad, Space.m),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
+                child: CenteredHeader(
+                  title: '设置',
+                  showTitle: wide,
+                  status: sync == null
+                      ? const Text('未登录')
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            StatusDot(color: syncStatusColor(sync.status, colors), size: 7),
+                            const SizedBox(width: Space.s - 2),
+                            Flexible(
+                              child: Text(
+                                syncStatusLabel(sync.status),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-              controls: const [],
+                  controls: const [],
+                ),
+              ),
             ),
           ),
           Expanded(
@@ -460,11 +466,17 @@ class SettingsPageState extends State<SettingsPage> {
           child: Row(
             children: [
               Container(
-                width: 56,
-                height: 56,
+                width: 48,
+                height: 48,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: colors.accentFill),
-                child: Text(initial, style: AppText.display.style.copyWith(color: colors.onAccent, height: 1)),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.accentFill,
+                  boxShadow: colors.isDark
+                      ? null
+                      : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.24), blurRadius: 8, offset: const Offset(0, 2))],
+                ),
+                child: Text(initial, style: AppText.headline.style.copyWith(color: colors.onAccent, height: 1)),
               ),
               const SizedBox(width: Space.l),
               Expanded(

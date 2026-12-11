@@ -612,8 +612,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final m = Metrics.of(context);
     final nav = Container(
       height: m.control,
-      // Grouped control on the base layer: neutral wash, no outline.
-      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(m.controlRadius + 2)),
+      // Capsule date navigator matching PillSegmented (v0.8.5 / Apple Calendar).
+      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.pill)),
       clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -625,7 +625,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.m),
               child: Center(
-                child: Text('今天', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+                child: Text('今天', style: AppText.bodyStrong.style.copyWith(color: colors.text, fontSize: 13.5)),
               ),
             ),
           ),
@@ -658,9 +658,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     return Padding(
       padding: EdgeInsets.fromLTRB(
         m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
-        wide ? Space.xl : Space.xs,
+        wide ? Space.l + 2 : Space.xs + 2,
         m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
-        Space.m,
+        Space.m - 2,
       ),
       child: CenteredHeader(
         title: _title,
@@ -951,7 +951,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isToday ? colors.accentFill : colors.fill,
-            borderRadius: BorderRadius.circular(Radii.medium),
+            borderRadius: BorderRadius.circular(13),
+            boxShadow: isToday && !colors.isDark
+                ? [BoxShadow(color: colors.accentFill.withValues(alpha: 0.24), blurRadius: 8, offset: const Offset(0, 2))]
+                : null,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1053,6 +1056,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     return Container(
       height: 32,
       decoration: BoxDecoration(
+        color: colors.fill.withValues(alpha: colors.isDark ? 0.30 : 0.45),
         border: Border(bottom: BorderSide(color: colors.separator)),
       ),
       child: Row(
@@ -1400,9 +1404,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final days = List.generate(7, (i) => addDays(start, i));
     final occ = occurrencesInRange(items: items, start: days.first, end: days.last, today: DateTime.now());
     final itemsById = {for (final item in items) item.id: item};
-    return Column(
-      key: const Key('calendarWeekView'),
-      children: [
+    return SurfaceCard(
+      child: Column(
+        key: const Key('calendarWeekView'),
+        children: [
         _weekHeader(colors),
         Expanded(
           child: Row(
@@ -1467,10 +1472,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

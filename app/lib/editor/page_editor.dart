@@ -9,6 +9,7 @@ import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../theme/tokens.dart';
@@ -16,6 +17,7 @@ import '../theme/typography.dart';
 import '../pages/inbox_actions.dart';
 import '../tasks/actions.dart';
 import '../widgets/overlay_card.dart';
+import '../widgets/ui.dart';
 import 'block.dart';
 import 'find.dart';
 import 'markdown.dart';
@@ -609,8 +611,8 @@ class PageEditorState extends State<PageEditor> {
         // text never sits on the image.
         child: Material(
           key: const Key('editorPaper'),
-          type: WallpaperScope.of(context) ? MaterialType.canvas : MaterialType.transparency,
-          color: WallpaperScope.of(context) ? colors.elevated : null,
+          type: MaterialType.canvas,
+          color: WallpaperScope.of(context) ? colors.elevated : colors.background,
           child: Column(
             key: const Key('pageNoteEditor'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -922,13 +924,17 @@ class PageEditorState extends State<PageEditor> {
     );
     // Notion-like page chrome: one quiet bar (48 desktop / 64 phone), back +
     // breadcrumb on the left, save state as quiet text, a few 16px commands.
-    return SizedBox(
-      height: m == Metrics.desktop ? 48 : m.appBar,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: m == Metrics.desktop ? Space.s : Space.xs),
-        child: Row(
-          children: [
-            cmd('返回', Icons.arrow_back_rounded, () => unawaited(close()), key: const Key('noteBack')),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.separator)),
+      ),
+      child: SizedBox(
+        height: m == Metrics.desktop ? 48 : m.appBar,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: m == Metrics.desktop ? Space.m : Space.xs),
+          child: Row(
+            children: [
+              cmd('返回', AppIcons.back, () => unawaited(close()), key: const Key('noteBack')),
             const SizedBox(width: Space.xs),
             Expanded(
               child: SingleChildScrollView(
@@ -982,10 +988,10 @@ class PageEditorState extends State<PageEditor> {
                 ),
               ),
             ),
-            cmd('快速切换（Ctrl K）', Icons.search_rounded, widget.onQuickSwitch, key: const Key('noteQuickSwitch')),
+            cmd('快速切换（Ctrl K）', AppIcons.search, widget.onQuickSwitch, key: const Key('noteQuickSwitch')),
             cmd(
               '撤销（Ctrl Z）',
-              Icons.undo_rounded,
+              AppIcons.undo,
               _session.doc.canUndo
                   ? () {
                       _session.doc.undo();
@@ -996,7 +1002,7 @@ class PageEditorState extends State<PageEditor> {
             ),
             cmd(
               '重做（Ctrl Shift Z）',
-              Icons.redo_rounded,
+              AppIcons.redo,
               _session.doc.canRedo
                   ? () {
                       _session.doc.redo();
@@ -1008,7 +1014,7 @@ class PageEditorState extends State<PageEditor> {
             PopupMenuButton<String>(
               key: const Key('noteMore'),
               tooltip: '更多',
-              icon: Icon(Icons.more_horiz_rounded, size: m.icon + 2, color: colors.text2),
+              icon: Icon(AppIcons.more, size: m.icon + 2, color: colors.text2),
               onSelected: (value) {
                 if (value == 'markdown') unawaited(_exportMarkdown());
                 if (value == 'copy') unawaited(_copyMarkdown());
@@ -1027,6 +1033,7 @@ class PageEditorState extends State<PageEditor> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -1109,12 +1116,13 @@ class PageEditorState extends State<PageEditor> {
         key: key,
         tooltip: tip,
         onPressed: onTap,
-        icon: Icon(icon, size: 16),
+        icon: Icon(icon, size: 15),
         style: IconButton.styleFrom(
-          foregroundColor: colors.text3,
+          foregroundColor: colors.text2,
           minimumSize: const Size.square(28),
           fixedSize: const Size.square(28),
           padding: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
       );
     }
@@ -1124,24 +1132,36 @@ class PageEditorState extends State<PageEditor> {
       if (e.value.hasFocus) focused = e.key;
     }
     focused ??= _focusId;
-    return Row(
-      children: [
-        btn('粗体 (Ctrl+B)', Icons.format_bold, () {
-          if (focused != null) _toggleMark(focused, 'bold');
-        }, key: const Key('fmtBold')),
-        btn('斜体 (Ctrl+I)', Icons.format_italic, () {
-          if (focused != null) _toggleMark(focused, 'italic');
-        }, key: const Key('fmtItalic')),
-        btn('行内代码 (Ctrl+E)', Icons.code, () {
-          if (focused != null) _toggleMark(focused, 'code');
-        }, key: const Key('fmtCode')),
-        btn('删除线 (Ctrl+Shift+S)', Icons.strikethrough_s, () {
-          if (focused != null) _toggleMark(focused, 'strikethrough');
-        }, key: const Key('fmtStrike')),
-        btn('链接 (Ctrl+Shift+K)', Icons.link, () {
-          if (focused != null) unawaited(_askLink(focused));
-        }, key: const Key('fmtLink')),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.xs),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        decoration: BoxDecoration(
+          color: baseWash(colors),
+          borderRadius: BorderRadius.circular(Radii.small),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            btn('粗体 (Ctrl+B)', Icons.format_bold_rounded, () {
+              if (focused != null) _toggleMark(focused, 'bold');
+            }, key: const Key('fmtBold')),
+            btn('斜体 (Ctrl+I)', Icons.format_italic_rounded, () {
+              if (focused != null) _toggleMark(focused, 'italic');
+            }, key: const Key('fmtItalic')),
+            btn('行内代码 (Ctrl+E)', Icons.code_rounded, () {
+              if (focused != null) _toggleMark(focused, 'code');
+            }, key: const Key('fmtCode')),
+            btn('删除线 (Ctrl+Shift+S)', Icons.strikethrough_s_rounded, () {
+              if (focused != null) _toggleMark(focused, 'strikethrough');
+            }, key: const Key('fmtStrike')),
+            Container(width: 1, height: 14, margin: const EdgeInsets.symmetric(horizontal: 2), color: colors.separator),
+            btn('链接 (Ctrl+Shift+K)', Icons.link_rounded, () {
+              if (focused != null) unawaited(_askLink(focused));
+            }, key: const Key('fmtLink')),
+          ],
+        ),
+      ),
     );
   }
 

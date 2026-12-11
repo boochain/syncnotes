@@ -38,12 +38,18 @@ class TransfersPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.xl : Space.s, hPad, Space.m),
-            child: CenteredHeader(
-              title: '传输',
-              showTitle: wide,
-              status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
-              controls: const [],
+            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l + 2 : Space.xs + 2, hPad, Space.m),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
+                child: CenteredHeader(
+                  title: '传输',
+                  showTitle: wide,
+                  status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  controls: const [],
+                ),
+              ),
             ),
           ),
           Expanded(

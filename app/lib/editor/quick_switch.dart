@@ -3,14 +3,16 @@ import 'package:flutter/services.dart';
 
 import '../sync/inbox.dart';
 import '../sync/models.dart';
+import '../tasks/model.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
-import '../tasks/model.dart';
+import '../widgets/ui.dart';
 import 'page_tree.dart';
 
-/// Ctrl+K quick switcher for pages, notes, tasks and calendar items.
+/// Ctrl+K Spotlight / Linear-style command switcher for pages, tasks and calendar items.
 Future<Item?> showQuickSwitchDialog({
   required BuildContext context,
   required Map<String, Item> items,
@@ -31,8 +33,8 @@ Future<Item?> showQuickSwitchDialog({
   return showOverlayCard<Item>(
     context: context,
     builder: (context) => OverlayCard(
-      width: 480,
-      maxWidth: 520,
+      width: 520,
+      maxWidth: 560,
       padding: EdgeInsets.zero,
       child: _QuickSwitchBody(pages: entries, currentId: currentId, all: items),
     ),
@@ -42,8 +44,6 @@ Future<Item?> showQuickSwitchDialog({
 class _QuickSwitchBody extends StatefulWidget {
   const _QuickSwitchBody({required this.pages, this.currentId, this.all = const {}});
   final List<Item> pages;
-
-  /// Every item, so page bodies stored as blocks can be searched.
   final Map<String, Item> all;
   final String? currentId;
 
@@ -77,6 +77,18 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
     Navigator.pop(context, hits[i]);
   }
 
+  IconData _iconFor(Item item) {
+    if (TaskRecord.isTaskItem(item)) return AppIcons.task;
+    if (isCalendarType(item.type)) return AppIcons.calendar();
+    return AppIcons.page;
+  }
+
+  String _kindLabel(Item item) {
+    if (TaskRecord.isTaskItem(item)) return '任务';
+    if (isCalendarType(item.type)) return '日历';
+    return '页面';
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
@@ -85,11 +97,11 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowDown): () => setState(() {
-              if (hits.isNotEmpty) _index = (_index + 1) % hits.length;
-            }),
+          if (hits.isNotEmpty) _index = (_index + 1) % hits.length;
+        }),
         const SingleActivator(LogicalKeyboardKey.arrowUp): () => setState(() {
-              if (hits.isNotEmpty) _index = (_index - 1 + hits.length) % hits.length;
-            }),
+          if (hits.isNotEmpty) _index = (_index - 1 + hits.length) % hits.length;
+        }),
         const SingleActivator(LogicalKeyboardKey.enter): _confirm,
       },
       child: Focus(
@@ -99,67 +111,114 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
-              child: TextField(
-                key: const Key('quickSwitchQuery'),
-                controller: _query,
-                autofocus: true,
-                style: AppText.body.style.copyWith(color: colors.text),
-                decoration: InputDecoration(
-                  hintText: '跳转到页面或任务…',
-                  hintStyle: AppText.body.style.copyWith(color: colors.text3),
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-                onChanged: (_) => setState(() => _index = 0),
-                onSubmitted: (_) => _confirm(),
+              padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
+              child: Row(
+                children: [
+                  Icon(AppIcons.search, size: 18, color: colors.text3),
+                  const SizedBox(width: Space.s + 2),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('quickSwitchQuery'),
+                      controller: _query,
+                      autofocus: true,
+                      style: AppText.body.style.copyWith(color: colors.text, fontSize: 15),
+                      decoration: InputDecoration(
+                        hintText: '跳转到页面、任务或日程…',
+                        hintStyle: AppText.body.style.copyWith(color: colors.text3, fontSize: 15),
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      onChanged: (_) => setState(() => _index = 0),
+                      onSubmitted: (_) => _confirm(),
+                    ),
+                  ),
+                  const SizedBox(width: Space.s),
+                  const KeyCap('ESC'),
+                ],
               ),
             ),
             Divider(height: 1, color: colors.separator),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 320),
+              constraints: const BoxConstraints(maxHeight: 336),
               child: hits.isEmpty
                   ? Padding(
-                      padding: const EdgeInsets.all(Space.l),
+                      padding: const EdgeInsets.all(Space.xl),
                       child: Text('没有匹配的页面', style: AppText.body.style.copyWith(color: colors.text3)),
                     )
                   : ListView.builder(
+                      padding: const EdgeInsets.all(Space.xs + 2),
                       shrinkWrap: true,
                       itemCount: hits.length,
                       itemBuilder: (context, i) {
                         final item = hits[i];
                         final on = i == _index;
-                        return InkWell(
-                          key: Key('quickSwitchItem-${item.id}'),
-                          onTap: () => Navigator.pop(context, item),
-                          child: ColoredBox(
-                            color: on ? colors.selected : Colors.transparent,
-                            child: SizedBox(
-                              height: Sizes.control + 8,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: Space.l),
-                                child: Row(
-                                  children: [
-                                    if (item.payload['icon'] case final String icon)
-                                      Text(icon, style: AppText.body.style)
-                                    else
-                                      Icon(
-                                        item.type == 'task' ? Icons.assignment_outlined : Icons.description_outlined,
-                                        size: 16,
-                                        color: colors.text2,
+                        final current = item.id == widget.currentId;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 1),
+                          child: InkWell(
+                            key: Key('quickSwitchItem-${item.id}'),
+                            borderRadius: BorderRadius.circular(Radii.small),
+                            onHover: (h) {
+                              if (h && _index != i) setState(() => _index = i);
+                            },
+                            onTap: () => Navigator.pop(context, item),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: on ? colors.selected : Colors.transparent,
+                                borderRadius: BorderRadius.circular(Radii.small),
+                              ),
+                              child: SizedBox(
+                                height: Sizes.control + 8,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                                  child: Row(
+                                    children: [
+                                      if (item.payload['icon'] case final String icon when icon.isNotEmpty)
+                                        Text(icon, style: AppText.body.style)
+                                      else
+                                        Icon(
+                                          _iconFor(item),
+                                          size: 17,
+                                          color: on ? colors.accentFill : colors.text2,
+                                        ),
+                                      const SizedBox(width: Space.s + 2),
+                                      Expanded(
+                                        child: Text(
+                                          item.displayTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(
+                                            color: colors.text,
+                                          ),
+                                        ),
                                       ),
-                                    const SizedBox(width: Space.s),
-                                    Expanded(
-                                      child: Text(
-                                        item.displayTitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppText.body.style.copyWith(color: colors.text),
-                                      ),
-                                    ),
-                                    if (item.id == widget.currentId)
-                                      Text('当前', style: AppText.caption.style.copyWith(color: colors.text3)),
-                                  ],
+                                      const SizedBox(width: Space.s),
+                                      if (current)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: colors.accentContainer,
+                                            borderRadius: BorderRadius.circular(Radii.pill),
+                                          ),
+                                          child: Text(
+                                            '当前',
+                                            style: AppText.caption.style.copyWith(
+                                              color: colors.onAccentContainer,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        Text(
+                                          _kindLabel(item),
+                                          style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -168,7 +227,24 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                       },
                     ),
             ),
-            const SizedBox(height: Space.s),
+            if (hoverCapable && hits.isNotEmpty) ...[
+              Divider(height: 1, color: colors.separator),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
+                child: Row(
+                  children: [
+                    const KeyCap('↑↓'),
+                    const SizedBox(width: 5),
+                    Text('选择', style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5)),
+                    const SizedBox(width: Space.m),
+                    const KeyCap('Enter'),
+                    const SizedBox(width: 5),
+                    Text('打开', style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+            ] else
+              const SizedBox(height: Space.xs),
           ],
         ),
       ),
