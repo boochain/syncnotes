@@ -11,7 +11,9 @@ fun envOr(name: String, fallback: String): String {
 
 android {
     namespace = "com.frec86.syncnotes"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications and androidx.core 1.19 need API 37.
+    // Keep Flutter's value when it moves past that. targetSdk stays on Flutter's.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -80,6 +82,8 @@ android {
 
     buildTypes {
         release {
+            // Avoid embedding Git/VCS metadata inside APK META-INF for cleaner, reproducible APKs.
+            vcsInfo.include = false
             // Official key when present. Debug fallback is for local flutter
             // run only; tag/release builds already failed above if the official
             // keystore is missing.

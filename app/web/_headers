@@ -1,0 +1,7 @@
+# Netlify / Cloudflare Pages style header file. Copy the same values
+# onto Nginx or Caddy if you are not using those hosts.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Resource-Policy: same-origin
+  X-Content-Type-Options: nosniff

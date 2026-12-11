@@ -2,7 +2,9 @@
 
 一个可自部署的多设备实时同步笔记、便签、消息与文件工具：在任意一台设备上发消息、写笔记、整理便签或传文件，其他设备**立即**同步。
 
-> **当前版本**：[v0.8.5](https://github.com/boochain/syncnotes/releases/latest) · [更新日志](docs/release-notes/v0.8.5.md) · [动效规范](docs/motion.md) · [设计系统](docs/design-system.md) · [服务端管理脚本](docs/server-script.md) · [密码找回与数据救援](docs/password-recovery.md) · [任务仪表盘](docs/task-dashboard.md) · [日历](docs/calendar.md) · [同步、备份与恢复](docs/backup-restore.md) · [网页版部署](docs/web-client.md)
+> **v0.9 正在从零重写**（分支 `rewrite/v0.9-foundation`，尚未合并到 `main`）：客户端与服务端都会重做，不兼容 v0.8 的协议与数据。方案见 [`docs/v0.9-rebuild.md`](docs/v0.9-rebuild.md)、[`docs/v0.9-design-system.md`](docs/v0.9-design-system.md)、[`docs/v0.9-protocol.md`](docs/v0.9-protocol.md)。**其他助手接手请先读 [`docs/v0.9-agent-handoff.md`](docs/v0.9-agent-handoff.md)**（已落地功能、未做完的原计划、发行约束都在里面）。本分支产品版本字符串已对齐为 **0.9.0+33**，但**尚未**打 `v0.9.0` 标签，也尚未发布 GitHub Release。上一份已发布版本仍是 v0.8.5（标签 `v0.8.5`，`origin/main` 在 `b338a53`）。
+
+> **已发布版本**：[v0.8.5](https://github.com/boochain/syncnotes/releases/latest) · [更新日志](docs/release-notes/v0.8.5.md) · 本分支网页版部署见 [`docs/v0.9-flutter-web.md`](docs/v0.9-flutter-web.md) · 四端审计见 [`docs/qa/v0.9-four-client-audit.md`](docs/qa/v0.9-four-client-audit.md) · [服务端管理脚本](docs/server-script.md) · [密码找回与数据救援](docs/password-recovery.md)
 
 ---
 
@@ -15,7 +17,7 @@
   - **任务仪表盘**：侧边栏「任务」；重要程度、起止 / 完成时间、自定义加权进度组成项、子任务起止时间与进度滚入、智能列表与风险提示。见 [`docs/task-dashboard.md`](docs/task-dashboard.md)。
   - **日历**：会员订阅（自动续费 / 单月 / 单季度 / 单年等）、重要日期、倒数日，任务日期只读叠加。见 [`docs/calendar.md`](docs/calendar.md)。
   - **一键立即同步、备份与恢复**：增量上传未同步内容；备份打包服务器内容 + 本机未同步修改；恢复到当前账号，便于迁移账号或服务器。见 [`docs/backup-restore.md`](docs/backup-restore.md)。
-  - **独立网页版**：`web/` 静态站点，连接已部署的服务器；可看任务、勾选完成，日历只读。见 [`docs/web-client.md`](docs/web-client.md)。
+  - **独立网页版**：v0.8.5 是 `web/` 里的 React 静态站点（见标签 `v0.8.5` 与 [`docs/web-client.md`](docs/web-client.md)）。本重写分支已退役该工程，改用与 Android / Windows / Linux 同一套 Flutter 客户端，构建命令为 `flutter build web --wasm --release`，见 [`docs/v0.9-flutter-web.md`](docs/v0.9-flutter-web.md)。
   - **动效与流畅度**：统一的覆盖推入转场（不再闪烁、不叠字）、手机顶栏重排、玻璃与流体背景全页面可见、Android 120Hz。见 [`docs/motion.md`](docs/motion.md)。
 - **全新液态玻璃与流体动态背景**
   - 重做的 Liquid Glass 光学材质：支持折射、Fresnel 高光描边、色散棱镜内边与顶部聚焦光斑；设置页拖动透明度、折射率、画质档位实时生效。
@@ -182,20 +184,21 @@ Android 上若搜索不到，请直接手动填写 IP（部分路由器/系统�
 | Windows | `SyncNotes-windows-x64.zip` | 解压后运行 `SyncNotes\syncnotes.exe`（已附带 VC++ 运行库） |
 | Linux | `SyncNotes-linux-x64.tar.gz` | 解压后运行 `SyncNotes/syncnotes`（需要 GTK3；托盘需 `libayatana-appindicator3-1`） |
 | Android | `SyncNotes-android.apk` | 允许“安装未知来源应用”后安装 |
-| 网页版 | `SyncNotes-web-v0.8.5.zip` | 解压后把 `syncnotes-web/` 放到任意静态主机，打开后填服务器地址；见 [`docs/web-client.md`](docs/web-client.md) |
+| 网页版 | 已发布包是 `SyncNotes-web-v0.8.5.zip`（React）。本分支预打包名为 `SyncNotes-web-v0.9.0.zip`（Flutter Wasm），解压后把 `syncnotes-web/` 放到任意静态主机，打开后填服务器地址；见 [`docs/v0.9-flutter-web.md`](docs/v0.9-flutter-web.md) |
 
 ### 网页版（独立站点）
 
-网页版是可以单独部署的静态站点，用浏览器打开，填写已部署的 SyncNotes 服务器地址即可使用。它和服务器是两样东西，不内嵌在 Rust 进程里，也不需要在服务器上放 Flutter 工程。
+网页版是可以单独部署的静态站点，用浏览器打开，填写已部署的 SyncNotes 服务器地址即可使用。它和服务器是两样东西，不内嵌在 Rust 进程里。v0.9 与原生客户端共用 `app/`，不需要在服务器上放 Flutter 工程，只放构建产物。
 
 ```bash
-cd web
-npm ci
-npm test
-npm run build    # 把 dist/ 拷到 Nginx、Caddy 或任意静态主机
+cd app
+flutter pub get
+flutter build web --wasm --release    # 产物在 app/build/web/
+# 或：bash scripts/package-web.sh --build
+# 把 app/build/web/（或 zip 里的 syncnotes-web/）拷到 Nginx、Caddy 或任意静态主机
 ```
 
-同源反代（同一域名既提供网页又转发 `/health`、`/api/`、`/ws`）的示例在 `web/deploy/`。详细说明见 [docs/web-client.md](docs/web-client.md)。
+同源反代（同一域名既提供网页又转发 `/health`、`/v1/*`，含 `/v1/sync` WebSocket）的示例在 `deploy/Caddyfile.web.example` 与 `deploy/nginx-web.conf.example`，须带 COOP/COEP 响应头。详细说明见 [docs/v0.9-flutter-web.md](docs/v0.9-flutter-web.md)。旧 React 站点说明改为历史索引：[docs/web-client.md](docs/web-client.md)。
 
 ### 首次登录
 
@@ -275,9 +278,11 @@ SYNCNOTES_SERVER_BIN="$(pwd)/../server/target/release/syncnotes-server" flutter 
 
 ### 发布新版本
 
-1. 同步更新所有版本号，且必须一致：`app/pubspec.yaml`（`version: X.Y.Z+N`，递增 `+N`）、`app/lib/ui/settings_page.dart`（`appVersion`）、`web/package.json` / `web/package-lock.json`、`web/src/views/SettingsPage.tsx`（`WEB_VERSION`）与 `server/Cargo.toml` / `server/Cargo.lock`。漏改 pubspec 会导致 Android 安装包仍是旧的 `versionName` / `versionCode`，无法覆盖上一版。
+1. 同步更新所有版本号，且必须一致：`app/pubspec.yaml`（`version: X.Y.Z+N`，递增 `+N`）、`app/lib/version.dart`（`appVersion`）、`app/web/manifest.json`（`version`）与 `server/Cargo.toml` / `server/Cargo.lock`。用 `bash scripts/check-version-consistency.sh` 核对。漏改 pubspec 会导致 Android 安装包仍是旧的 `versionName` / `versionCode`，无法覆盖上一版。本重写分支已写成 `0.9.0+33`，**在正式发行前不要打 `v0.9.0` 标签，也不要推送到 `main`。**
 2. 在 `docs/release-notes/vX.Y.Z.md` 编写更新说明（存在时会自动作为 GitHub Release 正文）。
-3. 提交并推送 `v*` 标签，GitHub Actions 将自动测试、构建 6 平台产物并发布到 Releases。CI 会核对上述版本号是否一致、APK 的版本是否高于上一份 Release，以及签名是否为正式证书；对不上或缺失正式密钥时不会发布。
+3. 正式发行时再提交并推送 `v*` 标签，GitHub Actions 将自动测试、构建各平台产物（含 Flutter Web Wasm）并发布到 Releases。CI 会核对上述版本号是否一致、APK 的版本是否高于上一份 Release，以及签名是否为正式证书；对不上或缺失正式密钥时不会发布。
+
+上一份已发布标签的示例（不要在本分支上重做）：
 
 ```bash
 git tag -a v0.8.5 -m "SyncNotes v0.8.5"

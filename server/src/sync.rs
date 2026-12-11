@@ -1,474 +1,353 @@
-//! WebSocket handler + HTTP auth routes.
+//! Real-time sync over `WebSocket /v1/sync`.
 
-use axum::{
-    extract::{
-        ws::{Message, WebSocket},
-        State, WebSocketUpgrade,
-    },
-    http::StatusCode,
-    response::IntoResponse,
-    Json,
-};
+use axum::extract::ws::{Message, WebSocket};
+use axum::extract::{State, WebSocketUpgrade};
+use axum::response::IntoResponse;
 use futures::{SinkExt, StreamExt};
-use tokio::sync::mpsc;
+use serde_json::Value;
 
-use crate::auth::{hash_password, validate_username, verify_password};
-use crate::protocol::*;
-use crate::state::{AppState, Conn};
-use crate::storage::UpsertOutcome;
+use crate::error::ApiError;
+use crate::protocol::{
+    revision_from_cursor, Change, ClientMessage, Item, ServerMessage,
+};
+use crate::state::AppState;
+use crate::storage::{AccessRow, ApplyOutcome};
+use crate::transport::{self, Sealed};
 
-pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "ok".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        protocol: PROTOCOL_VERSION,
-        features: vec![
-            "trash".into(),
-            "seal".into(),
-            "tasks".into(),
-            "calendar".into(),
-            "backup".into(),
-        ],
-        trash_retention_days: state.trash_days,
-        seal_pub: state.seal.public_b64(),
-    })
+fn sealed_frame(msg: &ServerMessage, key: &[u8; 32]) -> Message {
+    let bytes = serde_json::to_vec(msg).unwrap_or_else(|_| b"{}".to_vec());
+    match transport::seal(key, &bytes) {
+        Ok(sealed) => Message::Text(serde_json::to_string(&sealed).unwrap()),
+        Err(_) => Message::Text("{\"error\":\"seal failed\"}".into()),
+    }
 }
 
-pub async fn register(
+pub async fn ws_handler(
+    ws: WebSocketUpgrade,
     State(state): State<AppState>,
-    Json(req): Json<RegisterRequest>,
-) -> Result<Json<AuthResponse>, (StatusCode, String)> {
-    if !state.allow_register {
-        return Err((StatusCode::FORBIDDEN, "注册已关闭".into()));
-    }
-    validate_username(&req.username).map_err(|e| (StatusCode::BAD_REQUEST, e.into()))?;
-    crate::auth::validate_password(&req.password)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e.into()))?;
-    if state
-        .storage
-        .find_user(&req.username)
-        .map_err(internal)?
-        .is_some()
-    {
-        return Err((StatusCode::CONFLICT, "用户名已存在".into()));
-    }
-    let pw = req.password.clone();
-    let hash = crate::auth::blocking(move || hash_password(&pw)).await;
-    let user = match state.storage.create_user(&req.username, &hash) {
-        Ok(u) => u,
-        // Two registrations of the same name at once: the UNIQUE index wins, report 409.
-        Err(rusqlite::Error::SqliteFailure(e, _))
-            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            return Err((StatusCode::CONFLICT, "用户名已存在".into()));
-        }
-        Err(e) => return Err(internal(e)),
-    };
-    // One-time recovery code (shown once by the client; only its argon2 hash is stored).
-    let code = crate::auth::generate_recovery_code();
-    state
-        .storage
-        .set_recovery_hash(&user.id, Some(&crate::auth::hash_recovery_code(&code)))
-        .map_err(internal)?;
-    // Token for register is issued with a placeholder device; client should login properly.
-    let token = state
-        .storage
-        .create_token(&user.id, "register", Some("register"))
-        .map_err(internal)?;
-    Ok(Json(AuthResponse {
-        token,
-        user_id: user.id,
-        username: user.username,
-        recovery_code: Some(code),
-        has_recovery_code: true,
-        must_change_password: false,
-    }))
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_socket(state, socket))
 }
 
-pub async fn login(
-    State(state): State<AppState>,
-    Json(req): Json<LoginRequest>,
-) -> Result<Json<AuthResponse>, (StatusCode, String)> {
-    login_from(state, "unknown", req).await
-}
-
-/// Login with the caller's IP so repeated wrong passwords are throttled
-/// (per user and per IP, 15-minute window).
-pub async fn login_from(
-    state: AppState,
-    ip: &str,
-    req: LoginRequest,
-) -> Result<Json<AuthResponse>, (StatusCode, String)> {
-    let uname = req.username.trim().to_string();
-    let lim = &state.login_limiter;
-    if lim.blocked(&uname, ip) {
-        return Err((
-            StatusCode::TOO_MANY_REQUESTS,
-            "密码错误次数过多，请 15 分钟后再试".into(),
-        ));
-    }
-    let Some(user) = state.storage.find_user(&req.username).map_err(internal)? else {
-        let pw = req.password.clone();
-        crate::auth::blocking(move || crate::auth::dummy_verify(&pw)).await;
-        lim.fail(&uname, ip);
-        return Err((StatusCode::UNAUTHORIZED, "用户名或密码错误".into()));
-    };
-    let (pw, hash) = (req.password.clone(), user.password_hash.clone());
-    if !crate::auth::blocking(move || verify_password(&pw, &hash)).await {
-        lim.fail(&uname, ip);
-        tracing::warn!("登录失败 user={uname} ip={ip}");
-        return Err((StatusCode::UNAUTHORIZED, "用户名或密码错误".into()));
-    }
-    lim.reset_user(&uname);
-    if req.device_id.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "缺少 device_id".into()));
-    }
-    let token = state
-        .storage
-        .create_token(&user.id, &req.device_id, req.device_name.as_deref())
-        .map_err(internal)?;
-    Ok(Json(AuthResponse {
-        token,
-        user_id: user.id,
-        username: user.username,
-        recovery_code: None,
-        has_recovery_code: user.recovery_hash.is_some(),
-        must_change_password: user.must_change_password,
-    }))
-}
-
-/// Revoke the bearer token (client logout).
-pub async fn logout(
-    State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-) -> Result<StatusCode, (StatusCode, String)> {
-    let token = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or((StatusCode::UNAUTHORIZED, "缺少令牌".to_string()))?;
-    state.storage.revoke_token(token).map_err(internal)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub(crate) fn internal(e: impl std::fmt::Display) -> (StatusCode, String) {
-    tracing::error!("storage error: {e}");
-    (StatusCode::INTERNAL_SERVER_ERROR, "服务器内部错误".into())
-}
-
-pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
-}
-
-async fn handle_socket(socket: WebSocket, state: AppState) {
+async fn handle_socket(state: AppState, socket: WebSocket) {
     let (mut sink, mut stream) = socket.split();
-    // Handshake before any application byte. A plaintext frame is dropped;
-    // we never echo it.
-    let hello = tokio::time::timeout(std::time::Duration::from_secs(15), stream.next()).await;
-    let client_frame = match hello {
-        Ok(Some(Ok(Message::Binary(b)))) => b,
-        _ => return,
-    };
-    let (server_hello, mut pair) =
-        match crate::seal::accept_client_hello(&state.seal, &client_frame) {
-            Ok(v) => v,
-            Err(()) => return,
-        };
-    if sink.send(Message::Binary(server_hello)).await.is_err() {
-        return;
-    }
-    let (tx, mut rx) = mpsc::unbounded_channel::<ServerMessage>();
 
-    // Writer task — every outbound frame is sealed with this socket's key.
-    // A protocol ping keeps NAT/proxy from idle-closing the socket. It is not
-    // an application message and does not change the seal framing.
-    let mut send_dir = pair.send;
-    let writer = tokio::spawn(async move {
-        let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(15));
-        keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        keepalive.tick().await;
-        loop {
-            tokio::select! {
-                msg = rx.recv() => {
-                    let Some(msg) = msg else { break };
-                    let Ok(text) = serde_json::to_vec(&msg) else {
-                        continue;
-                    };
-                    let frame = send_dir.seal(&text);
-                    if sink.send(Message::Binary(frame)).await.is_err() {
-                        break;
-                    }
-                }
-                _ = keepalive.tick() => {
-                    if sink.send(Message::Ping(Vec::new())).await.is_err() {
-                        break;
-                    }
-                }
-            }
+    // First frame must name the transport session; it may also carry a sealed hello.
+    let first = match stream.next().await {
+        Some(Ok(Message::Text(t))) => t,
+        Some(Ok(Message::Close(_))) | None => return,
+        Some(Ok(_)) => {
+            let _ = sink
+                .send(Message::Text("{\"error\":\"请先发送会话\"}".into()))
+                .await;
+            return;
         }
-        let _ = sink.send(Message::Close(None)).await;
-    });
+        Some(Err(e)) => {
+            tracing::warn!("ws first frame: {e}");
+            return;
+        }
+    };
 
-    let mut conn_id: Option<u64> = None;
-    let mut authed: Option<(String, String, String)> = None; // user_id, username, device_id
-    let mut auth_token: Option<String> = None;
-    let kill = std::sync::Arc::new(tokio::sync::Notify::new());
-    // Tokens can also be revoked by `syncnotes-server admin reset-password` from another process.
-    let mut recheck = tokio::time::interval(std::time::Duration::from_secs(15));
-    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    #[derive(serde::Deserialize)]
+    struct OpenFrame {
+        session_id: String,
+        #[serde(default)]
+        nonce: Option<String>,
+        #[serde(default)]
+        ciphertext: Option<String>,
+    }
+
+    let open: OpenFrame = match serde_json::from_str(&first) {
+        Ok(v) => v,
+        Err(_) => {
+            let _ = sink
+                .send(Message::Text("{\"error\":\"无效的会话帧\"}".into()))
+                .await;
+            return;
+        }
+    };
+    let key = match state.sessions().get(&open.session_id) {
+        Ok(k) => k,
+        Err(e) => {
+            let _ = sink
+                .send(Message::Text(format!("{{\"error\":\"{e}\"}}")))
+                .await;
+            return;
+        }
+    };
+
+    let mut user: Option<AccessRow> = None;
+    let mut user_rx: Option<tokio::sync::broadcast::Receiver<ServerMessage>> = None;
+
+    // If the opener already contains a sealed payload, treat it as the first message.
+    let mut pending: Option<String> = match (open.nonce, open.ciphertext) {
+        (Some(n), Some(c)) => match transport::open(&key, &n, &c) {
+            Ok(p) => Some(String::from_utf8_lossy(&p).into_owned()),
+            Err(e) => {
+                let _ = sink.send(Message::Text(format!("{{\"error\":\"{e}\"}}"))).await;
+                return;
+            }
+        },
+        _ => None,
+    };
 
     loop {
-        let msg = tokio::select! {
-            m = stream.next() => match m {
-                Some(Ok(m)) => m,
-                _ => break,
-            },
-            _ = kill.notified() => break,
-            _ = recheck.tick() => {
-                if let Some(t) = &auth_token {
-                    match state.storage.validate_token(t) {
-                        Ok(Some(_)) => {}
-                        Ok(None) => {
-                            let _ = tx.send(ServerMessage::AuthError {
-                                message: "登录已失效，请重新登录".into(),
-                            });
+        // `(frame, already_opened)`: only the opener's payload was unsealed above.
+        let incoming: Option<(String, bool)> = if let Some(p) = pending.take() {
+            Some((p, true))
+        } else {
+            tokio::select! {
+                incoming = stream.next() => {
+                    match incoming {
+                        Some(Ok(Message::Text(t))) => Some((t, false)),
+                        Some(Ok(Message::Ping(p))) => {
+                            let _ = sink.send(Message::Pong(p)).await;
+                            continue;
+                        }
+                        Some(Ok(Message::Close(_))) | None => break,
+                        Some(Ok(_)) => continue,
+                        Some(Err(e)) => {
+                            tracing::warn!("ws read: {e}");
                             break;
                         }
-                        // 数据库忙不是登出。以前把任何错误都当成令牌失效，
-                        // 上传或另一条连接占着锁时，这边每隔十几秒就被拆掉。
-                        Err(e) => tracing::warn!("token recheck skipped: {e}"),
                     }
                 }
-                continue;
-            }
-        };
-        // Kicked by password reset/recovery in this process.
-        if let Some(cid) = conn_id {
-            if !state.has_conn(cid) {
-                break;
-            }
-        }
-        let text = match msg {
-            Message::Binary(b) => match pair.recv.open(&b) {
-                Ok(p) => String::from_utf8(p).unwrap_or_default(),
-                Err(()) => {
-                    let _ = tx.send(ServerMessage::Error {
-                        message: "无法解密".into(),
-                    });
+                fanout = recv_fanout(&mut user_rx) => {
+                    if let Some(msg) = fanout {
+                        if sink.send(sealed_frame(&msg, &key)).await.is_err() {
+                            break;
+                        }
+                    }
                     continue;
                 }
-            },
-            Message::Text(_) => {
-                let _ = tx.send(ServerMessage::Error {
-                    message: "拒绝明文帧".into(),
-                });
-                continue;
             }
-            Message::Close(_) => break,
-            Message::Ping(_) | Message::Pong(_) => continue,
         };
-        let client: ClientMessage = match serde_json::from_str(&text) {
+
+        let Some((frame, already_opened)) = incoming else { break };
+        let plain = if already_opened {
+            frame.into_bytes()
+        } else {
+            let sealed: Sealed = match serde_json::from_str(&frame) {
+                Ok(s) => s,
+                Err(_) => {
+                    let _ = sink
+                        .send(Message::Text("{\"error\":\"无效的密封帧\"}".into()))
+                        .await;
+                    break;
+                }
+            };
+            match transport::open(&key, &sealed.nonce, &sealed.ciphertext) {
+                Ok(p) => p,
+                Err(e) => {
+                    let _ = sink
+                        .send(Message::Text(format!("{{\"error\":\"{e}\"}}")))
+                        .await;
+                    break;
+                }
+            }
+        };
+
+        let msg: ClientMessage = match serde_json::from_slice(&plain) {
             Ok(m) => m,
             Err(e) => {
-                let _ = tx.send(ServerMessage::Error {
-                    message: format!("协议错误: {e}"),
-                });
+                let err = ServerMessage::Error {
+                    message: format!("无法解析消息: {e}"),
+                };
+                if sink.send(sealed_frame(&err, &key)).await.is_err() {
+                    break;
+                }
                 continue;
             }
         };
 
-        match client {
-            ClientMessage::Auth { token, device_id } => {
-                let must_change = match state.storage.validate_token(&token) {
-                    Ok(Some((ref uid, _))) => state
-                        .storage
-                        .find_user_by_id(uid)
-                        .ok()
-                        .flatten()
-                        .map(|u| u.must_change_password)
-                        .unwrap_or(false),
-                    _ => false,
-                };
-                if must_change {
-                    let _ = tx.send(ServerMessage::AuthError {
-                        message: "请先修改临时密码".into(),
-                    });
-                    continue;
-                }
-                match state.storage.validate_token(&token) {
-                    Ok(Some((uid, uname))) => {
-                        auth_token = Some(token.clone());
-                        if let Some(cid) = conn_id {
-                            state.remove_conn(cid);
-                        }
-                        let id = state.register_conn(Conn {
-                            user_id: uid.clone(),
-                            device_id: device_id.clone(),
-                            token,
-                            tx: tx.clone(),
-                            kill: kill.clone(),
-                        });
-                        conn_id = Some(id);
-                        authed = Some((uid.clone(), uname.clone(), device_id));
-                        let _ = tx.send(ServerMessage::AuthOk {
-                            user_id: uid,
-                            username: uname,
-                        });
-                    }
-                    Ok(None) => {
-                        let _ = tx.send(ServerMessage::AuthError {
-                            message: "无效令牌".into(),
-                        });
-                    }
-                    Err(e) => {
-                        let _ = tx.send(ServerMessage::Error {
-                            message: format!("认证失败: {e}"),
-                        });
-                    }
-                }
-            }
-            ClientMessage::Ping => {
-                let _ = tx.send(ServerMessage::Pong);
-            }
-            other => {
-                let Some((ref user_id, _, ref device_id)) = authed else {
-                    let _ = tx.send(ServerMessage::AuthError {
-                        message: "请先认证".into(),
-                    });
-                    continue;
-                };
-                handle_authed(&state, user_id, device_id, other, &tx);
+        let replies = match handle_message(&state, &mut user, &mut user_rx, msg).await {
+            Ok(v) => v,
+            Err(err) => vec![ServerMessage::Error {
+                message: err.body()["error"].as_str().unwrap_or("错误").to_string(),
+            }],
+        };
+        for r in replies {
+            if sink.send(sealed_frame(&r, &key)).await.is_err() {
+                return;
             }
         }
     }
-
-    if let Some(cid) = conn_id {
-        state.remove_conn(cid);
-    }
-    drop(tx);
-    let _ = writer.await;
 }
 
-fn handle_authed(
+async fn recv_fanout(
+    rx: &mut Option<tokio::sync::broadcast::Receiver<ServerMessage>>,
+) -> Option<ServerMessage> {
+    match rx.as_mut() {
+        Some(rx) => match rx.recv().await {
+            Ok(m) => Some(m),
+            // Fan-out overflowed (a large batch elsewhere). Some items were
+            // skipped, so ask the client to pull from its own cursor.
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                Some(ServerMessage::Resync { cursor: None })
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                std::future::pending::<()>().await;
+                None
+            }
+        },
+        None => {
+            std::future::pending::<()>().await;
+            None
+        }
+    }
+}
+
+async fn handle_message(
+    state: &AppState,
+    user: &mut Option<AccessRow>,
+    user_rx: &mut Option<tokio::sync::broadcast::Receiver<ServerMessage>>,
+    msg: ClientMessage,
+) -> Result<Vec<ServerMessage>, ApiError> {
+    match msg {
+        ClientMessage::Hello {
+            access_token,
+            device_id: _,
+        } => {
+            let access = state
+                .db()
+                .lookup_access(&access_token)?
+                .ok_or_else(|| ApiError::unauthorized("登录已过期，请重新登录"))?;
+            let hello = ServerMessage::HelloOk {
+                user_id: access.user_id.clone(),
+                username: access.username.clone(),
+                must_change_password: access.must_change_password,
+            };
+            *user_rx = Some(state.hub().subscribe(&access.user_id).await);
+            *user = Some(access);
+            Ok(vec![hello])
+        }
+        ClientMessage::Ping => Ok(vec![ServerMessage::Pong]),
+        ClientMessage::Ack { .. } => Ok(vec![]),
+        other => {
+            let Some(access) = user.as_ref() else {
+                return Ok(vec![ServerMessage::HelloError {
+                    message: "请先完成 hello".into(),
+                }]);
+            };
+            match other {
+                ClientMessage::Pull { cursor } => pull(state, &access.user_id, cursor.as_deref()),
+                ClientMessage::Push { changes } => {
+                    push(state, &access.user_id, changes).await
+                }
+                _ => Ok(vec![]),
+            }
+        }
+    }
+}
+
+fn pull(state: &AppState, user_id: &str, cursor: Option<&str>) -> Result<Vec<ServerMessage>, ApiError> {
+    let after = revision_from_cursor(cursor).map_err(ApiError::bad)?;
+    let items = state.db().items_after(user_id, after)?;
+    let mut out: Vec<ServerMessage> = items
+        .into_iter()
+        .map(|item| ServerMessage::Apply { item })
+        .collect();
+    out.push(ServerMessage::PullComplete {
+        cursor: state.db().cursor_now(user_id)?,
+    });
+    Ok(out)
+}
+
+async fn push(
     state: &AppState,
     user_id: &str,
-    device_id: &str,
-    msg: ClientMessage,
-    tx: &mpsc::UnboundedSender<ServerMessage>,
-) {
-    match msg {
-        ClientMessage::UpsertBlock {
-            id,
-            kind,
-            title,
-            payload,
-            parent_id,
-            viewed_mode,
-            client_updated_at,
-            deleted,
-            deleted_at,
-        } => {
-            if !crate::blocks::valid_kind(&kind) {
-                let _ = tx.send(ServerMessage::Error {
-                    message: format!("非法块类型: {kind}"),
-                });
-                return;
+    changes: Vec<Change>,
+) -> Result<Vec<ServerMessage>, ApiError> {
+    let mut out = Vec::new();
+    for change in changes {
+        match apply_one(state, user_id, &change)? {
+            ApplyResult::Applied(item) => {
+                let msg = ServerMessage::Apply { item };
+                state.hub().publish(user_id, msg.clone()).await;
+                out.push(msg);
             }
-            if id.is_empty() || id.len() > 64 {
-                let _ = tx.send(ServerMessage::Error {
-                    message: "非法块 id".into(),
-                });
-                return;
-            }
-            match state.storage.upsert_block(
-                user_id,
-                device_id,
-                &id,
-                &kind,
-                &title,
-                &payload,
-                parent_id.as_deref(),
-                viewed_mode,
-                client_updated_at,
-                deleted,
-                deleted_at,
-            ) {
-                Ok(UpsertOutcome::Applied(block)) => {
-                    if block.deleted {
-                        // Permanent delete: cascade to descendants, remove file blobs,
-                        // and broadcast each affected block (including root) exactly once.
-                        crate::trash::purge_tree(state, user_id, &block.id);
-                    } else {
-                        state.broadcast_user(user_id, &ServerMessage::BlockUpdate { block });
-                    }
-                }
-                Ok(UpsertOutcome::Stale(block)) => {
-                    // Tell this client the current winner.
-                    let _ = tx.send(ServerMessage::BlockUpdate { block });
-                }
-                Err(e) => {
-                    let _ = tx.send(ServerMessage::Error {
-                        message: format!("保存失败: {e}"),
-                    });
-                }
-            }
+            ApplyResult::Idempotent(item) => out.push(ServerMessage::Apply { item }),
+            ApplyResult::Conflict(server) => out.push(ServerMessage::Conflict {
+                server,
+                rejected: change,
+            }),
         }
-        ClientMessage::SetViewed { block_id, viewed } => {
-            match state
-                .storage
-                .set_viewed(user_id, device_id, &block_id, viewed)
-            {
-                Ok(Some((_block, device_scope, seq))) => {
-                    let msg = ServerMessage::ViewedUpdate {
-                        block_id,
-                        viewed,
-                        device_id: device_scope.clone(),
-                        seq,
-                    };
-                    match device_scope {
-                        Some(dev) => state.broadcast_device(user_id, &dev, &msg),
-                        None => state.broadcast_user(user_id, &msg),
-                    }
-                }
-                Ok(None) => {
-                    let _ = tx.send(ServerMessage::Error {
-                        message: "块不存在".into(),
-                    });
-                }
-                Err(e) => {
-                    let _ = tx.send(ServerMessage::Error {
-                        message: format!("标记已读失败: {e}"),
-                    });
-                }
-            }
-        }
-        ClientMessage::SyncSince { since_seq } => {
-            match state
-                .storage
-                .sync_since_snapshot(user_id, device_id, since_seq)
-            {
-                Ok((blocks, views, latest)) => {
-                    for block in blocks {
-                        // For global-viewed blocks, the BlockUpdate already carries viewed_global.
-                        let _ = tx.send(ServerMessage::BlockUpdate { block });
-                    }
-                    for (block_id, viewed, seq) in views {
-                        let _ = tx.send(ServerMessage::ViewedUpdate {
-                            block_id,
-                            viewed,
-                            device_id: Some(device_id.to_string()),
-                            seq,
-                        });
-                    }
-                    let _ = tx.send(ServerMessage::SyncComplete { latest_seq: latest });
-                }
-                Err(err) => {
-                    let _ = tx.send(ServerMessage::Error {
-                        message: format!("同步失败: {err}"),
-                    });
-                }
-            }
-        }
-        ClientMessage::Auth { .. } | ClientMessage::Ping => unreachable!(),
     }
+    Ok(out)
+}
+
+enum ApplyResult {
+    Applied(Item),
+    Idempotent(Item),
+    Conflict(Item),
+}
+
+fn apply_one(state: &AppState, user_id: &str, change: &Change) -> Result<ApplyResult, ApiError> {
+    match state.db().apply_change(user_id, change)? {
+        ApplyOutcome::Applied(item) => Ok(ApplyResult::Applied(item)),
+        ApplyOutcome::Idempotent(item) => Ok(ApplyResult::Idempotent(item)),
+        ApplyOutcome::Conflict(item) => Ok(ApplyResult::Conflict(item)),
+        ApplyOutcome::Missing => {
+            // The item is gone from the server (a restore or import replaced
+            // the account) while this device still had an edit queued.
+            // Rejecting it failed the whole batch on every retry and wedged
+            // the device's sync; keep the edit by re-creating the item.
+            let mut again = change.clone();
+            again.base_revision = 0;
+            match state.db().apply_change(user_id, &again)? {
+                ApplyOutcome::Applied(item) => Ok(ApplyResult::Applied(item)),
+                ApplyOutcome::Idempotent(item) => Ok(ApplyResult::Idempotent(item)),
+                ApplyOutcome::Conflict(item) => Ok(ApplyResult::Conflict(item)),
+                ApplyOutcome::Missing => Err(ApiError::bad("条目不存在，请用 base_revision 0 创建")),
+            }
+        }
+    }
+}
+
+/// HTTP helpers used by tests and (optionally) later admin tools.
+pub fn apply_changes(state: &AppState, user_id: &str, changes: Vec<Change>) -> Result<Vec<ServerMessage>, ApiError> {
+    let mut out = Vec::new();
+    for change in changes {
+        match apply_one(state, user_id, &change)? {
+            ApplyResult::Applied(item) | ApplyResult::Idempotent(item) => {
+                out.push(ServerMessage::Apply { item });
+            }
+            ApplyResult::Conflict(server) => out.push(ServerMessage::Conflict {
+                server,
+                rejected: change,
+            }),
+        }
+    }
+    Ok(out)
+}
+
+pub fn pull_http(state: &AppState, user_id: &str, cursor: Option<&str>) -> Result<Value, ApiError> {
+    let msgs = pull(state, user_id, cursor)?;
+    Ok(serde_json::to_value(msgs).unwrap())
+}
+
+/// Apply an HTTP push. Returns the reply and the freshly applied items that
+/// still need to be fanned out to the user's other WebSockets.
+pub fn push_http(
+    state: &AppState,
+    user_id: &str,
+    changes: Vec<Change>,
+) -> Result<(Value, Vec<ServerMessage>), ApiError> {
+    let mut out = Vec::new();
+    let mut fanout = Vec::new();
+    for change in changes {
+        match apply_one(state, user_id, &change)? {
+            ApplyResult::Applied(item) => {
+                let msg = ServerMessage::Apply { item };
+                fanout.push(msg.clone());
+                out.push(msg);
+            }
+            ApplyResult::Idempotent(item) => out.push(ServerMessage::Apply { item }),
+            ApplyResult::Conflict(server) => out.push(ServerMessage::Conflict {
+                server,
+                rejected: change,
+            }),
+        }
+    }
+    Ok((serde_json::to_value(out).unwrap(), fanout))
 }

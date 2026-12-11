@@ -1,206 +1,118 @@
-//! Shared app state + broadcast hub.
-
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::{broadcast, Mutex};
 
+use crate::config::ServerConfig;
 use crate::protocol::ServerMessage;
-use crate::seal::SealIdentity;
+use crate::rate_limit::RateLimiter;
 use crate::storage::Storage;
+use crate::transport::{SessionStore, TransportIdentity};
 
-pub type ConnId = u64;
+/// Live connections for a user, used to fan out `apply` / `conflict`.
+#[derive(Clone, Default)]
+pub struct SyncHub {
+    inner: Arc<Mutex<HashMap<String, broadcast::Sender<ServerMessage>>>>,
+}
 
-#[derive(Clone)]
-pub struct Conn {
-    pub user_id: String,
-    pub device_id: String,
-    pub token: String,
-    pub tx: UnboundedSender<ServerMessage>,
-    /// Notified when the session is revoked (password reset) so the socket closes immediately.
-    pub kill: Arc<tokio::sync::Notify>,
+impl SyncHub {
+    pub async fn subscribe(&self, user_id: &str) -> broadcast::Receiver<ServerMessage> {
+        let mut map = self.inner.lock().await;
+        if let Some(tx) = map.get(user_id) {
+            return tx.subscribe();
+        }
+        let (tx, rx) = broadcast::channel(64);
+        map.insert(user_id.to_string(), tx);
+        rx
+    }
+
+    pub async fn publish(&self, user_id: &str, msg: ServerMessage) {
+        let map = self.inner.lock().await;
+        if let Some(tx) = map.get(user_id) {
+            let _ = tx.send(msg);
+        }
+    }
+}
+
+pub struct AppStateInner {
+    pub config: ServerConfig,
+    pub data_dir: PathBuf,
+    pub identity: TransportIdentity,
+    pub sessions: SessionStore,
+    pub db: Storage,
+    pub login_limit: RateLimiter,
+    pub hub: SyncHub,
 }
 
 #[derive(Clone)]
 pub struct AppState {
-    pub storage: Storage,
-    pub conns: Arc<Mutex<HashMap<ConnId, Conn>>>,
-    pub next_id: Arc<Mutex<ConnId>>,
-    pub allow_register: bool,
-    pub files_dir: std::path::PathBuf,
-    /// Recycle-bin retention in days (0 = keep forever).
-    pub trash_days: u32,
-    /// X25519 static key for the application-layer seal. Plaintext never leaves
-    /// this process; the wire only ever sees ciphertext under this key.
-    pub seal: SealIdentity,
-    /// Failed-attempt limiter for password recovery (per user and per IP).
-    pub recovery_limiter: RateLimiter,
-    /// Failed-login limiter (per user and per IP). Stops online password guessing.
-    pub login_limiter: RateLimiter,
-}
-
-/// Fixed-window failure counter. Keys are e.g. `user:bill` / `ip:1.2.3.4`.
-#[derive(Clone)]
-pub struct RateLimiter {
-    inner: Arc<Mutex<HashMap<String, (u32, std::time::Instant)>>>,
-    pub per_user: u32,
-    pub per_ip: u32,
-    pub window: std::time::Duration,
-}
-
-impl Default for RateLimiter {
-    fn default() -> Self {
-        Self {
-            inner: Default::default(),
-            per_user: 5,
-            per_ip: 20,
-            window: std::time::Duration::from_secs(15 * 60),
-        }
-    }
-}
-
-impl RateLimiter {
-    fn count(&self, key: &str) -> u32 {
-        let mut m = self.inner.lock().unwrap();
-        match m.get(key) {
-            Some((n, t)) if t.elapsed() < self.window => *n,
-            Some(_) => {
-                m.remove(key);
-                0
-            }
-            None => 0,
-        }
-    }
-
-    /// True if either the user or the IP has exhausted its attempts in the current window.
-    pub fn blocked(&self, user: &str, ip: &str) -> bool {
-        self.count(&format!("user:{user}")) >= self.per_user
-            || self.count(&format!("ip:{ip}")) >= self.per_ip
-    }
-
-    pub fn fail(&self, user: &str, ip: &str) {
-        let mut m = self.inner.lock().unwrap();
-        for k in [format!("user:{user}"), format!("ip:{ip}")] {
-            let e = m.entry(k).or_insert((0, std::time::Instant::now()));
-            if e.1.elapsed() >= self.window {
-                *e = (0, std::time::Instant::now());
-            }
-            e.0 += 1;
-        }
-        // Bound memory under a spray of random usernames.
-        if m.len() > 10_000 {
-            let w = self.window;
-            m.retain(|_, (_, t)| t.elapsed() < w);
-        }
-    }
-
-    pub fn reset_user(&self, user: &str) {
-        self.inner.lock().unwrap().remove(&format!("user:{user}"));
-    }
+    pub inner: Arc<AppStateInner>,
 }
 
 impl AppState {
-    pub fn new(storage: Storage, allow_register: bool) -> Self {
-        Self {
-            storage,
-            conns: Default::default(),
-            next_id: Arc::new(Mutex::new(1)),
-            allow_register,
-            files_dir: std::env::temp_dir().join("syncnotes-files"),
-            trash_days: 30,
-            seal: SealIdentity::generate(),
-            recovery_limiter: RateLimiter::default(),
-            login_limiter: RateLimiter {
-                per_user: 10,
-                per_ip: 60,
-                ..RateLimiter::default()
-            },
-        }
+    pub fn open(config: ServerConfig) -> Result<Self, String> {
+        let data_dir = config
+            .data_dir
+            .clone()
+            .unwrap_or_else(default_data_dir);
+        std::fs::create_dir_all(&data_dir)
+            .map_err(|e| format!("无法创建数据目录 {}: {e}", data_dir.display()))?;
+        let identity = TransportIdentity::load_or_create(&data_dir.join("transport.key"))
+            .map_err(|e| format!("无法加载传输密钥: {e}"))?;
+        let db = Storage::open(&data_dir.join("syncnotes.db"))
+            .map_err(|e| format!("无法打开数据库: {e}"))?;
+        Ok(Self {
+            inner: Arc::new(AppStateInner {
+                config,
+                data_dir,
+                identity,
+                sessions: SessionStore::new(),
+                db,
+                login_limit: RateLimiter::login(),
+                hub: SyncHub::default(),
+            }),
+        })
     }
 
-    pub fn with_recovery_limits(mut self, per_user: u32, per_ip: u32) -> Self {
-        self.recovery_limiter.per_user = per_user;
-        self.recovery_limiter.per_ip = per_ip;
-        self
+    pub fn config(&self) -> &ServerConfig {
+        &self.inner.config
     }
 
-    pub fn with_login_limits(mut self, per_user: u32, per_ip: u32) -> Self {
-        self.login_limiter.per_user = per_user;
-        self.login_limiter.per_ip = per_ip;
-        self
+    pub fn identity(&self) -> &TransportIdentity {
+        &self.inner.identity
     }
 
-    /// Drop every live WebSocket of a user (after password reset / recovery).
-    pub fn kick_user(&self, user_id: &str) {
-        self.kick_user_except(user_id, None);
+    pub fn sessions(&self) -> &SessionStore {
+        &self.inner.sessions
     }
 
-    /// Drop every live WebSocket of a user except the connection authenticated with `keep_token`.
-    pub fn kick_user_except(&self, user_id: &str, keep_token: Option<&str>) {
-        let mut conns = self.conns.lock().unwrap();
-        conns.retain(|_, c| {
-            if c.user_id == user_id && keep_token != Some(c.token.as_str()) {
-                let _ = c.tx.send(ServerMessage::AuthError {
-                    message: "密码已重置，请重新登录".into(),
-                });
-                c.kill.notify_one();
-                false
-            } else {
-                true
-            }
-        });
+    pub fn db(&self) -> &Storage {
+        &self.inner.db
     }
 
-    pub fn has_conn(&self, id: ConnId) -> bool {
-        self.conns.lock().unwrap().contains_key(&id)
+    pub fn login_limit(&self) -> &RateLimiter {
+        &self.inner.login_limit
     }
 
-    pub fn with_files_dir(mut self, d: std::path::PathBuf) -> Self {
-        self.files_dir = d;
-        self
+    pub fn hub(&self) -> &SyncHub {
+        &self.inner.hub
     }
+}
 
-    pub fn with_trash_days(mut self, d: u32) -> Self {
-        self.trash_days = d;
-        self
+/// A directory that will not accidentally open a v0.8 `syncnotes.db`.
+pub fn default_data_dir() -> PathBuf {
+    if let Some(custom) = std::env::var_os("SYNCNOTES_DATA") {
+        return PathBuf::from(custom);
     }
-
-    pub fn with_seal(mut self, seal: SealIdentity) -> Self {
-        self.seal = seal;
-        self
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        return Path::new(&xdg).join("syncnotes-9");
     }
-
-    pub fn register_conn(&self, c: Conn) -> ConnId {
-        let mut n = self.next_id.lock().unwrap();
-        let id = *n;
-        *n += 1;
-        self.conns.lock().unwrap().insert(id, c);
-        id
+    if let Some(home) = std::env::var_os("HOME") {
+        return Path::new(&home).join(".local/share/syncnotes-9");
     }
-
-    pub fn remove_conn(&self, id: ConnId) {
-        self.conns.lock().unwrap().remove(&id);
+    if let Some(profile) = std::env::var_os("ProgramData") {
+        return Path::new(&profile).join("SyncNotes9");
     }
-
-    /// Send to every connection of a user (including the origin, so it gets the server seq).
-    pub fn broadcast_user(&self, user_id: &str, msg: &ServerMessage) {
-        for c in self.conns.lock().unwrap().values() {
-            if c.user_id == user_id {
-                let _ = c.tx.send(msg.clone());
-            }
-        }
-    }
-
-    /// Send only to connections of a specific (user, device).
-    pub fn broadcast_device(&self, user_id: &str, device_id: &str, msg: &ServerMessage) {
-        for c in self.conns.lock().unwrap().values() {
-            if c.user_id == user_id && c.device_id == device_id {
-                let _ = c.tx.send(msg.clone());
-            }
-        }
-    }
-
-    pub fn online_count(&self) -> usize {
-        self.conns.lock().unwrap().len()
-    }
+    PathBuf::from("syncnotes-9-data")
 }

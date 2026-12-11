@@ -1,0 +1,1128 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../app.dart';
+import '../sync/controller.dart';
+import '../sync/models.dart';
+import '../tasks/actions.dart';
+import '../tasks/lists.dart';
+import '../tasks/model.dart';
+import '../tasks/plan.dart';
+import '../tasks/progress.dart';
+import '../theme/app_icons.dart';
+import '../theme/colors.dart';
+import '../theme/motion.dart';
+import '../theme/theme.dart';
+import '../theme/tokens.dart';
+import '../theme/typography.dart';
+import '../widgets/item_card.dart';
+import '../widgets/list_motion.dart';
+import '../widgets/progress_ring.dart';
+import '../widgets/shell_shortcuts.dart';
+import '../widgets/stage.dart';
+import '../widgets/ui.dart';
+import '../widgets/wallpaper.dart';
+import 'inbox_actions.dart';
+import 'task_editor.dart';
+import 'task_quick_add.dart';
+import 'trash_page.dart';
+
+class TasksPage extends StatefulWidget {
+  const TasksPage({super.key, this.onOpenSourcePage});
+
+  final void Function(Item page)? onOpenSourcePage;
+
+  @override
+  State<TasksPage> createState() => TasksPageState();
+}
+
+class TasksPageState extends State<TasksPage> {
+  SmartList _list = SmartList.overview;
+  String? _tag;
+  String _board = 'list';
+  TaskSort _sort = TaskSort.importance;
+  final _search = TextEditingController();
+  final _searchFocus = FocusNode();
+  String _query = '';
+  bool _searchOpen = false;
+  final _motion = KeyedListMotion<TaskRecord>((t) => t.id);
+  final _stack = <String>[];
+  final _editor = GlobalKey<TaskEditorState>();
+
+  String? get openTaskId => _stack.isEmpty ? null : _stack.last;
+
+  void _openSearch() {
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    setState(() {
+      _searchOpen = false;
+      _query = '';
+    });
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    _search.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void openTask(Item item, {bool push = false}) {
+    if (!TaskRecord.isTaskItem(item)) return;
+    setState(() {
+      if (push) {
+        if (_stack.isEmpty || _stack.last != item.id) _stack.add(item.id);
+      } else {
+        _stack
+          ..clear()
+          ..add(item.id);
+      }
+    });
+  }
+
+  bool handleBack() {
+    if (_stack.isEmpty) return false;
+    if (_stack.length > 1) {
+      unawaited(_editor.currentState?.flush());
+      setState(() => _stack.removeLast());
+      return true;
+    }
+    final ed = _editor.currentState;
+    if (ed != null) {
+      unawaited(ed.close());
+    } else {
+      setState(() => _stack.clear());
+    }
+    return true;
+  }
+
+  Future<void> _create(SyncController sync) async {
+    final quick = await promptQuickTask(context);
+    if (quick == null || quick.title.isEmpty || !mounted) return;
+    final item = await sync.createTask(title: quick.title);
+    if (quick.dueAt != null || quick.importance != TaskImportance.none || quick.recur != null) {
+      final task = TaskRecord.fromItem(item);
+      if (quick.dueAt != null) {
+        task.dueAt = quick.dueAt;
+        task.allDay = quick.allDay;
+      }
+      task.importance = quick.importance;
+      if (quick.recur != null) setTaskRecur(task, quick.recur!);
+      await sync.enqueueUpdate(item.id, payload: task.toPayload());
+    }
+    if (mounted) openTask(item);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final sync = AppScope.maybeOf(context);
+    final openId = openTaskId;
+    final openItem = openId == null ? null : sync?.items[openId];
+    return CallbackShortcuts(
+      bindings: offWebKeyBindings(LogicalKeyboardKey.keyF, _openSearch),
+      child: Focus(
+        child: PageFrame(
+          pageKey: const Key('pageTasks'),
+          child: openItem != null && sync != null
+              ? TaskEditor(
+                  key: _editor,
+                  sync: sync,
+                  item: openItem,
+                  onClose: () => setState(() => _stack.clear()),
+                  onOpenTask: (task) => openTask(task, push: true),
+                  onOpenSource: widget.onOpenSourcePage,
+                )
+              : _dashboard(context, colors, sync),
+        ),
+      ),
+    );
+  }
+
+  Widget _dashboard(BuildContext context, AppColors colors, SyncController? sync) {
+    final byId = sync == null ? <String, TaskRecord>{} : taskIndex(sync.items);
+    final now = DateTime.now();
+    final counts = overviewCounts(byId, now: now);
+    final rows = selectTasks(byId: byId, list: _list, sort: _sort, query: _query, tag: _tag, now: now);
+    final tags = allTaskTags(byId.values);
+    final listCounts = {
+      for (final l in SmartList.values)
+        if (l != SmartList.overview) l: selectTasks(byId: byId, list: l, now: now).length,
+    };
+    void toggleTag(String t) => setState(() {
+      _tag = _tag?.toLowerCase() == t.toLowerCase() ? null : t;
+    });
+    final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
+    final overWall = WallpaperScope.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rail = constraints.maxWidth >= 640;
+        final main = _taskMain(context, colors, sync, byId, counts, rows, wide: wide, rail: rail, now: now);
+        if (!rail) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs + 1),
+                  children: [
+                    for (final list in SmartList.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Space.xs + 2),
+                        child: _RailItem(
+                          key: Key('taskList-${list.name}'),
+                          icon: _listIcon(list),
+                          label: smartListLabel(list),
+                          count: listCounts[list],
+                          selected: _list == list,
+                          danger: list == SmartList.overdue,
+                          compact: true,
+                          onTap: () => setState(() => _list = list),
+                        ),
+                      ),
+                    if (tags.isNotEmpty || _tag != null) ...[
+                      const SizedBox(width: Space.xs),
+                      if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.xs + 2),
+                          child: _RailItem(
+                            key: Key('taskTag-${_tag!}'),
+                            icon: AppIcons.hash,
+                            label: _tag!,
+                            selected: true,
+                            compact: true,
+                            onTap: () => toggleTag(_tag!),
+                          ),
+                        ),
+                      for (final (t, count) in tags)
+                        Padding(
+                          padding: const EdgeInsets.only(right: Space.xs + 2),
+                          child: _RailItem(
+                            key: Key('taskTag-$t'),
+                            icon: AppIcons.hash,
+                            label: t,
+                            count: count,
+                            selected: _tag?.toLowerCase() == t.toLowerCase(),
+                            compact: true,
+                            onTap: () => toggleTag(t),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+              Expanded(child: main),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 204,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: overWall ? Colors.transparent : colors.sidebar.withValues(alpha: colors.isDark ? 0.40 : 0.45),
+                  border: overWall ? null : Border(right: BorderSide(color: colors.separator, width: 1)),
+                ),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(Space.s + 2, Space.l + 2, Space.s + 2, Space.l),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
+                      child: Text('智能列表', style: AppText.label.style.copyWith(color: colors.text3)),
+                    ),
+                    for (final list in SmartList.values) ...[
+                      if (list == SmartList.incomplete) const SizedBox(height: Space.m),
+                      _RailItem(
+                        key: Key('taskList-${list.name}'),
+                        icon: _listIcon(list),
+                        label: smartListLabel(list),
+                        count: listCounts[list],
+                        selected: _list == list,
+                        danger: list == SmartList.overdue,
+                        onTap: () => setState(() => _list = list),
+                      ),
+                    ],
+                    if (tags.isNotEmpty || _tag != null) ...[
+                      const SizedBox(height: Space.l),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
+                        child: Text('标签', style: AppText.label.style.copyWith(color: colors.text3)),
+                      ),
+                      if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+                        _RailItem(
+                          key: Key('taskTag-${_tag!}'),
+                          icon: AppIcons.hash,
+                          label: _tag!,
+                          selected: true,
+                          onTap: () => toggleTag(_tag!),
+                        ),
+                      for (final (t, count) in tags)
+                        _RailItem(
+                          key: Key('taskTag-$t'),
+                          icon: AppIcons.hash,
+                          label: t,
+                          count: count,
+                          selected: _tag?.toLowerCase() == t.toLowerCase(),
+                          onTap: () => toggleTag(t),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: main),
+          ],
+        );
+      },
+    );
+  }
+
+  static IconData _listIcon(SmartList list) => switch (list) {
+    SmartList.overview => AppIcons.overview,
+    SmartList.today => AppIcons.today,
+    SmartList.upcoming => AppIcons.upcoming,
+    SmartList.overdue => AppIcons.overdue,
+    SmartList.inProgress => AppIcons.inProgress,
+    SmartList.atRisk => AppIcons.atRisk,
+    SmartList.incomplete => AppIcons.circle,
+    SmartList.done => AppIcons.checkCircleOutline,
+    SmartList.milestone => AppIcons.flag,
+  };
+
+  Widget _taskMain(
+    BuildContext context,
+    AppColors colors,
+    SyncController? sync,
+    Map<String, TaskRecord> byId,
+    OverviewCounts counts,
+    List<TaskRecord> rows, {
+    required bool wide,
+    required bool rail,
+    required DateTime now,
+  }) {
+    final open = byId.values.where((t) => t.isOpen).length;
+    final hPad = wide ? PageInsets.desktop : PageInsets.mobile;
+    final m = Metrics.of(context);
+
+    Widget wrapColumn(Widget child) {
+      if (!wide) return child;
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: LayoutMax.tasksList),
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+      );
+    }
+
+    final search = TextField(
+      key: const Key('taskSearch'),
+      controller: _search,
+      focusNode: _searchFocus,
+      decoration: InputDecoration(
+        hintText: '搜索任务…',
+        isDense: true,
+        prefixIcon: Icon(AppIcons.search, size: m.icon),
+        prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
+        fillColor: paneFill(context, colors),
+      ),
+      onChanged: (v) => setState(() => _query = v),
+    );
+    final sort = PopupMenuButton<TaskSort>(
+      key: const Key('taskSort'),
+      tooltip: '排序：${taskSortLabel(_sort)}',
+      initialValue: _sort,
+      onSelected: (v) => setState(() => _sort = v),
+      itemBuilder: (context) => [
+        for (final s in TaskSort.values)
+          PopupMenuItem(value: s, height: m.rowOneLine, child: Text('按${taskSortLabel(s)}')),
+      ],
+      child: IgnorePointer(
+        child: RoundIconButton(icon: AppIcons.sort, tooltip: '排序：${taskSortLabel(_sort)}', onTap: () {}),
+      ),
+    );
+    final board = PillSegmented<String>(
+      selected: _board,
+      iconOnly: !rail,
+      onChanged: (v) => setState(() => _board = v),
+      segments: [
+        Segment(key: const Key('taskBoard-list'), value: 'list', label: '列表', icon: AppIcons.viewList),
+        Segment(key: const Key('taskBoard-gantt'), value: 'gantt', label: '甘特', icon: AppIcons.viewTimeline),
+        Segment(key: const Key('taskBoard-burndown'), value: 'burndown', label: '燃尽', icon: AppIcons.viewBurndown),
+      ],
+    );
+    final create = sync == null
+        ? null
+        : InkWell(
+            key: const Key('taskCreate'),
+            borderRadius: BorderRadius.circular(Radii.pill),
+            onTap: () => unawaited(_create(sync)),
+            child: PrimaryActionChip(label: '新建任务', compact: !wide),
+          );
+    final searchOpen = _searchOpen || _query.isNotEmpty;
+
+    final listBody = rows.isEmpty
+        ? EmptyState(
+            key: const Key('taskEmpty'),
+            icon: sync == null ? AppIcons.lock : AppIcons.checkCircleOutline,
+            title: sync == null ? '登录后即可建立任务' : (_query.isNotEmpty ? '没有匹配的任务' : '${smartListLabel(_list)}里没有任务'),
+            message: sync == null ? null : '还没有符合条件的任务。点「新建任务」添加一项，或把页面里的待办块加入任务仪表盘。',
+            tint: 'task',
+          )
+        : Builder(
+            builder: (context) {
+              final drawn = _motion.merge(
+                rows,
+                rebuild: () {
+                  if (mounted) setState(() {});
+                },
+                enabled: !Motion.reduced(context),
+                scope: (_list, _sort, _query, _board, _tag),
+              );
+              return ListView.builder(
+                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.xl),
+                itemCount: drawn.length,
+                itemBuilder: (context, i) {
+                  final d = drawn[i];
+                  final leaving = _motion.isLeaving(d.key);
+                  final entering = _motion.isEntering(d.key);
+                  return wrapColumn(
+                    MotionRow(
+                      key: ValueKey('${d.key}${entering ? '#in' : ''}'),
+                      entering: entering,
+                      leaving: leaving,
+                      onGone: () => _motion.gone(d.key),
+                      child: _row(context, colors, sync!, byId, d.item, now),
+                    ),
+                  );
+                },
+              );
+            },
+          );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l + 2 : Space.xs + 2, hPad, Space.m - 2),
+          child: wrapColumn(
+            CenteredHeader(
+              title: smartListLabel(_list),
+              showTitle: wide,
+              status: Text(
+                sync == null
+                    ? '智能列表、加权进度、子任务与健康状态同步管理。'
+                    : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}${_tag != null ? ' · #$_tag' : ''}',
+                key: const Key('taskStatus'),
+              ),
+              action: create,
+              controls: sync == null
+                  ? const []
+                  : [
+                      board,
+                      RoundIconButton(
+                        buttonKey: const Key('taskSearchToggle'),
+                        icon: AppIcons.search,
+                        tooltip: '搜索（Ctrl F）',
+                        active: searchOpen,
+                        onTap: searchOpen ? _closeSearch : _openSearch,
+                      ),
+                      sort,
+                    ],
+              below: [
+                if (sync != null && searchOpen) ...[
+                  const SizedBox(height: Space.s + 2),
+                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: search),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (_board == 'gantt') _panel(colors, hPad, wide, _gantt(colors, rows)),
+        if (_board == 'burndown') _panel(colors, hPad, wide, _burndown(colors, sync, byId)),
+        if (_list == SmartList.overview && sync != null && _board == 'list')
+          Padding(
+            padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.m),
+            child: wrapColumn(_overview(colors, counts, wide)),
+          ),
+        Expanded(child: listBody),
+      ],
+    );
+  }
+
+  Widget _panel(AppColors colors, double hPad, bool wide, Widget child) {
+    final card = SurfaceCard(padding: const EdgeInsets.all(Space.l), child: child);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.m),
+      child: wide
+          ? Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: LayoutMax.tasksList),
+                child: SizedBox(width: double.infinity, child: card),
+              ),
+            )
+          : card,
+    );
+  }
+
+  Widget _overview(AppColors colors, OverviewCounts c, bool wide) {
+    Widget stat(String key, String label, int count, SmartList list, {bool danger = false, bool warn = false}) {
+      final valueColor = count == 0
+          ? colors.text3
+          : (danger ? colors.danger : (warn ? colors.warning : colors.text));
+      return Expanded(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: Key(key),
+            borderRadius: BorderRadius.circular(Radii.medium),
+            onTap: () => setState(() => _list = list),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.s),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$count',
+                    maxLines: 1,
+                    style: AppText.headline.style.copyWith(color: valueColor, height: 1.15, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.style.copyWith(color: colors.text2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final stats = [
+      stat('taskCard-overdue', '逾期', c.overdue, SmartList.overdue, danger: true),
+      stat('taskCard-today', '今天', c.today, SmartList.today),
+      stat('taskCard-inProgress', '进行中', c.inProgress, SmartList.inProgress),
+      stat('taskCard-atRisk', '有风险', c.atRisk, SmartList.atRisk, warn: true),
+      stat('taskCard-weekDone', '本周完成', c.completedThisWeek, SmartList.done),
+    ];
+    final summaryText = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('总进度', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+        const SizedBox(height: 2),
+        Text(
+          c.totalActive == 0 ? '还没有任务' : '${c.doneCount}/${c.totalActive} 已完成',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.caption.style.copyWith(color: colors.text2),
+        ),
+      ],
+    );
+
+    if (!wide) {
+      return SurfaceCard(
+        padding: const EdgeInsets.all(Space.l),
+        child: Column(
+          key: const Key('taskOverview'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                ProgressRing(value: c.overallProgress, size: 36, showPercent: true, color: colors.accentFill),
+                const SizedBox(width: Space.m),
+                Expanded(child: summaryText),
+              ],
+            ),
+            const SizedBox(height: Space.m - 2),
+            Divider(height: 1, color: colors.separator),
+            const SizedBox(height: Space.xs),
+            Row(children: stats),
+          ],
+        ),
+      );
+    }
+    return SurfaceCard(
+      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+      child: Row(
+        key: const Key('taskOverview'),
+        children: [
+          ProgressRing(value: c.overallProgress, size: 42, showPercent: true, color: colors.accentFill),
+          const SizedBox(width: Space.m),
+          summaryText,
+          const SizedBox(width: Space.l),
+          Container(width: 1, height: 38, color: colors.separator),
+          const SizedBox(width: Space.m),
+          Expanded(child: Row(children: stats)),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _toggleDone(SyncController sync, TaskRecord task) async {
+    final was = task.isDone;
+    await applyTaskStatus(sync, task.id, was ? TaskStatus.todo : TaskStatus.done);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          was ? '已标为未完成' : '已完成「${task.title.isEmpty ? '（无标题）' : task.title}」',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        action: SnackBarAction(
+          key: const Key('undoDone'),
+          label: '撤销',
+          onPressed: () => applyTaskStatus(sync, task.id, was ? TaskStatus.done : TaskStatus.todo),
+        ),
+      ),
+    );
+  }
+
+  List<ItemMenuEntry> _taskMenu(SyncController sync, TaskRecord task) => [
+    ItemMenuEntry(
+      key: 'taskActionOpen',
+      label: '打开',
+      icon: AppIcons.open,
+      onSelected: () {
+        final item = sync.items[task.id];
+        if (item != null) openTask(item);
+      },
+    ),
+    ItemMenuEntry(
+      key: 'taskActionDone',
+      label: task.isDone ? '标为未完成' : '标为已完成',
+      icon: task.isDone ? AppIcons.undo : AppIcons.check,
+      onSelected: () => _toggleDone(sync, task),
+    ),
+    ItemMenuEntry(
+      key: 'taskActionTags',
+      label: '标签',
+      icon: AppIcons.tag,
+      onSelected: () async {
+        if (!mounted) return;
+        final tags = await showTagEditor(context: context, sync: sync, current: taskTags(task));
+        if (tags != null) await sync.enqueueUpdate(task.id, payload: {'tags': tags});
+      },
+    ),
+    ItemMenuEntry(
+      key: 'taskActionTrash',
+      label: '移入回收站',
+      icon: AppIcons.trash(),
+      danger: true,
+      group: 1,
+      onSelected: () async {
+        await sync.trashItem(task.id);
+        if (mounted) showTrashUndoBar(context, sync, [task.id]);
+      },
+    ),
+  ];
+
+  Widget _row(
+    BuildContext context,
+    AppColors colors,
+    SyncController sync,
+    Map<String, TaskRecord> byId,
+    TaskRecord task,
+    DateTime now,
+  ) {
+    final m = Metrics.of(context);
+    final progress = taskProgress(task.id, byId);
+    final health = taskHealth(task.id, byId);
+    final closed = task.isDone || task.isCancelled;
+    final overdue = health == TaskHealth.overdue && !closed;
+    final urgent = task.importance == TaskImportance.urgent && !closed;
+    final meta = <String>[
+      if (task.dueAt != null) _dueLabel(task, now),
+      if (task.importance != TaskImportance.none && !closed && !urgent) importanceLabel(task.importance),
+      if (task.items.isNotEmpty) '子任务 ${task.items.where((i) => i.done).length}/${task.items.length}',
+      if (task.milestone) '里程碑',
+      if (health == TaskHealth.atRisk) healthLabel(health),
+      for (final t in taskTags(task)) '#$t',
+    ].take(3).toList();
+    final ringColor = switch (health) {
+      TaskHealth.done => colors.success,
+      TaskHealth.overdue => colors.danger,
+      _ => colors.accentFill,
+    };
+    final title = task.title.isEmpty ? '（无标题）' : task.title;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: m.cardGap),
+      child: ItemCard(
+        key: Key('taskRow-${task.id}'),
+        done: task.isDone,
+        pinnedAccent: task.milestone && !closed,
+        menuTitle: title,
+        semanticLabel: title,
+        onTap: () {
+          final item = sync.items[task.id];
+          if (item != null) openTask(item);
+        },
+        onToggleDone: () => _toggleDone(sync, task),
+        menuEntries: () => _taskMenu(sync, task),
+        child: HoverReveal(
+          builder: (rowCtx, hovered) {
+            final showHoverActions = hoverCapable && hovered;
+            final btnSize = m.trailing - 4;
+            final restTrailing = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (urgent) ...[StatusDot(color: colors.danger, size: 6), const SizedBox(width: Space.xs + 2)],
+                if (progress > 0 && !closed) ...[
+                  ProgressRing(value: progress, size: 14, color: ringColor),
+                  const SizedBox(width: Space.xs + 2),
+                  Text('${(progress * 100).round()}%', style: AppText.caption.style.copyWith(color: colors.text3)),
+                ],
+              ],
+            );
+
+            return ItemRowContent(
+              lead: LeadIcon(
+                key: Key('taskLead-${task.id}'),
+                icon: task.milestone ? AppIcons.flag : AppIcons.task,
+                done: task.isDone,
+                active: task.milestone && !closed,
+              ),
+              title: Text(
+                title,
+                key: Key('taskTitle-${task.id}'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: RowText.title(context).copyWith(
+                  color: closed ? colors.text3 : colors.text,
+                  decoration: task.isDone ? TextDecoration.lineThrough : null,
+                  decorationColor: colors.text3,
+                ),
+              ),
+              titleTrailing: [
+                const SizedBox(width: Space.s),
+                if (!hoverCapable)
+                  restTrailing
+                else
+                  Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.centerRight,
+                    children: [
+                      AnimatedOpacity(
+                        opacity: showHoverActions ? 0 : 1,
+                        duration: Motion.of(rowCtx, Motion.hover),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                          child: Align(alignment: Alignment.centerRight, child: restTrailing),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: OverflowBox(
+                          alignment: Alignment.centerRight,
+                          minWidth: 0,
+                          maxWidth: btnSize * 2 + 6,
+                          maxHeight: btnSize,
+                          child: IgnorePointer(
+                            ignoring: !showHoverActions,
+                            child: AnimatedOpacity(
+                              opacity: showHoverActions ? 1 : 0,
+                              duration: Motion.of(rowCtx, Motion.hover),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: task.isDone ? '标为未完成' : '标为已完成',
+                                    icon: Icon(
+                                      task.isDone ? AppIcons.undo : AppIcons.check,
+                                      size: m.icon + 2,
+                                      color: task.isDone ? colors.text2 : colors.success,
+                                    ),
+                                    style: IconButton.styleFrom(
+                                      minimumSize: Size.square(btnSize),
+                                      fixedSize: Size.square(btnSize),
+                                      padding: EdgeInsets.zero,
+                                      backgroundColor: cardFill(colors),
+                                    ),
+                                    onPressed: () => _toggleDone(sync, task),
+                                  ),
+                                  Builder(
+                                    builder: (btnCtx) => IconButton(
+                                      key: Key('taskMore-${task.id}'),
+                                      tooltip: '更多操作',
+                                      icon: Icon(AppIcons.more, size: m.icon + 2, color: colors.text2),
+                                      style: IconButton.styleFrom(
+                                        minimumSize: Size.square(btnSize),
+                                        fixedSize: Size.square(btnSize),
+                                        padding: EdgeInsets.zero,
+                                        backgroundColor: cardFill(colors),
+                                      ),
+                                      onPressed: () {
+                                        final r = globalRectOfContext(btnCtx);
+                                        showItemMenu(
+                                          rowCtx,
+                                          entries: _taskMenu(sync, task),
+                                          position: r?.bottomLeft,
+                                          title: title,
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+              secondary: meta.isEmpty && !closed
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        closed ? '已完成' : meta.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RowText.secondary(
+                          context,
+                        ).copyWith(color: overdue && meta.isNotEmpty ? colors.danger : colors.text2),
+                      ),
+                    ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  String _dueLabel(TaskRecord task, DateTime now) {
+    final due = DateTime.fromMillisecondsSinceEpoch(task.dueAt!);
+    final days = DateUtils.dateOnly(due).difference(DateUtils.dateOnly(now)).inDays;
+    final day = switch (days) {
+      0 => '今天',
+      1 => '明天',
+      -1 => '昨天',
+      _ => due.year == now.year ? '${due.month}月${due.day}日' : '${due.year}/${due.month}/${due.day}',
+    };
+    if (task.allDay) return day;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '$day ${two(due.hour)}:${two(due.minute)}';
+  }
+
+  String _shortDate(int ms) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${t.month}/${t.day}';
+  }
+
+  static const _ganttRows = 12;
+
+  Widget _gantt(AppColors colors, List<TaskRecord> rows) {
+    final bars = ganttBars(rows);
+    if (bars.isEmpty) {
+      return Text('这些任务还没有开始或截止日期，甘特图是空的。', style: AppText.caption.style.copyWith(color: colors.text3));
+    }
+    final start = ganttWindowStart(bars);
+    final end = ganttWindowEnd(bars);
+    final shown = bars.take(_ganttRows).toList();
+    final label = AppText.caption.style.copyWith(color: colors.text3);
+    return Column(
+      key: const Key('taskGantt'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const SizedBox(width: 96),
+            Expanded(
+              child: Row(
+                children: [
+                  Text(_shortDate(start.millisecondsSinceEpoch), key: const Key('taskGanttFrom'), style: label),
+                  const Spacer(),
+                  Text(_shortDate(end.millisecondsSinceEpoch), key: const Key('taskGanttTo'), style: label),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Space.xs),
+        for (final bar in shown)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.xs + 1),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 96,
+                  child: Text(
+                    bar.title.isEmpty ? '（无标题）' : bar.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.style.copyWith(color: colors.text),
+                  ),
+                ),
+                Expanded(
+                  child: Semantics(
+                    label:
+                        '${bar.title} ${_shortDate(bar.start.millisecondsSinceEpoch)} 至 ${_shortDate(bar.end.millisecondsSinceEpoch)}${bar.done ? '，已完成' : ''}',
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final left = bar.spanStart(start, end) * constraints.maxWidth;
+                        final right = bar.spanEndInclusive(start, end) * constraints.maxWidth;
+                        final width = (right - left).clamp(4.0, constraints.maxWidth - left);
+                        return SizedBox(
+                          height: 8,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(4)),
+                                ),
+                              ),
+                              Positioned(
+                                left: left,
+                                width: width,
+                                top: 0,
+                                bottom: 0,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: bar.done ? colors.text3 : colors.accentFill,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (bars.length > shown.length)
+          Text('还有 ${bars.length - shown.length} 项未画出，可用左侧清单缩小范围。', key: const Key('taskGanttMore'), style: label),
+      ],
+    );
+  }
+
+  List<BurndownPoint> _burndownHistory(SyncController? sync, int open, int minutes) {
+    final userId = sync?.session?.userId;
+    final today = DateTime.now();
+    if (sync == null || userId == null) {
+      return recordBurndown(const [], day: today, openCount: open, remainingMinutes: minutes);
+    }
+    final key = 'syncnotes9.burndown.$userId';
+    List<BurndownPoint> stored = const [];
+    final raw = sync.prefs.getString(key);
+    if (raw != null) {
+      try {
+        stored = decodeBurndown(jsonDecode(raw));
+      } catch (_) {}
+    }
+    final next = recordBurndown(stored, day: today, openCount: open, remainingMinutes: minutes);
+    final last = stored.isEmpty ? null : stored.last;
+    if (last == null ||
+        last.openCount != open ||
+        last.remainingMinutes != minutes ||
+        !DateUtils.isSameDay(last.day, today)) {
+      unawaited(sync.prefs.setString(key, jsonEncode(encodeBurndown(next))));
+    }
+    return next;
+  }
+
+  Widget _burndown(AppColors colors, SyncController? sync, Map<String, TaskRecord> byId) {
+    final open = byId.values.where((task) => task.isOpen).length;
+    final minutes = byId.values.where((task) => task.isOpen).fold<int>(0, (sum, task) => sum + workMinutes(task));
+    final history = _burndownHistory(sync, open, minutes);
+    final recent = history.length > 30 ? history.sublist(history.length - 30) : history;
+    final point = history.last;
+    return Column(
+      key: const Key('taskBurndown'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '未完成 ${point.openCount} 项 · 未完成任务已记工时 ${point.remainingMinutes ~/ 60} 小时 ${point.remainingMinutes % 60} 分',
+          style: AppText.caption.style.copyWith(color: colors.text2),
+        ),
+        const SizedBox(height: Space.s),
+        if (recent.length < 2)
+          Text(
+            '燃尽曲线按天记录在这台设备上，明天起就能看到变化。',
+            key: const Key('taskBurndownEmpty'),
+            style: AppText.caption.style.copyWith(color: colors.text3),
+          )
+        else
+          Semantics(
+            label: '最近 ${recent.length} 天未完成任务数，从 ${recent.first.openCount} 到 ${recent.last.openCount}',
+            child: SizedBox(
+              key: const Key('taskBurndownChart'),
+              height: 72,
+              child: CustomPaint(
+                painter: _BurndownPainter(points: recent, line: colors.accentFill, grid: colors.fill),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _BurndownPainter extends CustomPainter {
+  _BurndownPainter({required this.points, required this.line, required this.grid});
+
+  final List<BurndownPoint> points;
+  final Color line;
+  final Color grid;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final top = points.map((p) => p.openCount).fold<int>(1, (a, b) => a > b ? a : b);
+    final first = DateUtils.dateOnly(points.first.day);
+    final span = DateUtils.dateOnly(points.last.day).difference(first).inHours / 24;
+    final days = span <= 0 ? 1.0 : span;
+    canvas.drawLine(Offset(0, size.height - 0.5), Offset(size.width, size.height - 0.5), Paint()..color = grid);
+    final path = Path();
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      final x = (DateUtils.dateOnly(p.day).difference(first).inHours / 24) / days * size.width;
+      final y = size.height - (p.openCount / top) * (size.height - 4) - 2;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = line
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BurndownPainter old) => old.points != points || old.line != line || old.grid != grid;
+}
+
+class _RailItem extends StatelessWidget {
+  const _RailItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.count,
+    this.danger = false,
+    this.compact = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final int? count;
+  final bool selected;
+  final bool danger;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final fg = selected ? colors.text : colors.text2;
+    final iconColor = selected ? colors.accentFill : (danger && (count ?? 0) > 0 ? colors.danger : colors.text2);
+    final showCount = count != null && count! > 0;
+    final activeBg = compact
+        ? colors.accentContainer
+        : (colors.isDark ? colors.elevated : colors.background);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: compact ? 0 : 1),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.medium - 1),
+            boxShadow: selected && !compact && !colors.isDark ? restShadow(false) : null,
+          ),
+          child: Material(
+            color: selected ? activeBg : (compact ? baseWash(colors) : Colors.transparent),
+            borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.medium - 1),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.medium - 1),
+              child: Container(
+                height: compact ? 32 : Sizes.navItem,
+                padding: EdgeInsets.symmetric(horizontal: compact ? Space.m : Space.s + 2),
+                child: Row(
+                  mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+                  children: [
+                    Icon(icon, size: 17, color: iconColor),
+                    const SizedBox(width: Space.s + 2),
+                    if (compact)
+                      Text(
+                        label,
+                        style: (selected ? AppText.bodyStrong : AppText.body).style.copyWith(
+                          color: selected ? colors.onAccentContainer : fg,
+                          fontSize: 13,
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: (selected ? AppText.bodyStrong : AppText.body).style.copyWith(color: fg, fontSize: 13.5),
+                        ),
+                      ),
+                    if (showCount) ...[
+                      const SizedBox(width: Space.xs + 2),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: danger
+                              ? colors.danger.withValues(alpha: 0.13)
+                              : (selected ? colors.accentContainer : baseWash(colors)),
+                          borderRadius: BorderRadius.circular(Radii.pill),
+                        ),
+                        child: Text(
+                          '$count',
+                          style: AppText.label.style.copyWith(
+                            color: danger
+                                ? colors.danger
+                                : (selected ? colors.onAccentContainer : colors.text3),
+                            fontSize: 11,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,253 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../sync/inbox.dart';
+import '../sync/models.dart';
+import '../tasks/model.dart';
+import '../theme/app_icons.dart';
+import '../theme/colors.dart';
+import '../theme/tokens.dart';
+import '../theme/typography.dart';
+import '../widgets/overlay_card.dart';
+import '../widgets/ui.dart';
+import 'page_tree.dart';
+
+/// Ctrl+K Spotlight / Linear-style command switcher for pages, tasks and calendar items.
+Future<Item?> showQuickSwitchDialog({
+  required BuildContext context,
+  required Map<String, Item> items,
+  String? currentId,
+}) {
+  final pages = searchablePages(items);
+  final tasks = [
+    for (final item in items.values)
+      if (item.lifecycle == Lifecycle.active && TaskRecord.isTaskItem(item)) item,
+  ];
+  tasks.sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
+  final calendar = [
+    for (final item in items.values)
+      if (item.lifecycle == Lifecycle.active && isCalendarType(item.type)) item,
+  ];
+  calendar.sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
+  final entries = [...pages, ...tasks, ...calendar];
+  return showOverlayCard<Item>(
+    context: context,
+    builder: (context) => OverlayCard(
+      width: 520,
+      maxWidth: 560,
+      padding: EdgeInsets.zero,
+      child: _QuickSwitchBody(pages: entries, currentId: currentId, all: items),
+    ),
+  );
+}
+
+class _QuickSwitchBody extends StatefulWidget {
+  const _QuickSwitchBody({required this.pages, this.currentId, this.all = const {}});
+  final List<Item> pages;
+  final Map<String, Item> all;
+  final String? currentId;
+
+  @override
+  State<_QuickSwitchBody> createState() => _QuickSwitchBodyState();
+}
+
+class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
+  final _query = TextEditingController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  List<Item> get _hits {
+    final q = _query.text.trim().toLowerCase();
+    if (q.isEmpty) return widget.pages;
+    return [
+      for (final p in widget.pages)
+        if (p.displayTitle.toLowerCase().contains(q) || matchesQuery(p, q) || blockTextMatches(p, widget.all, q)) p,
+    ];
+  }
+
+  void _confirm() {
+    final hits = _hits;
+    if (hits.isEmpty) return;
+    final i = _index.clamp(0, hits.length - 1);
+    Navigator.pop(context, hits[i]);
+  }
+
+  IconData _iconFor(Item item) {
+    if (TaskRecord.isTaskItem(item)) return AppIcons.task;
+    if (isCalendarType(item.type)) return AppIcons.calendar();
+    return AppIcons.page;
+  }
+
+  String _kindLabel(Item item) {
+    if (TaskRecord.isTaskItem(item)) return '任务';
+    if (isCalendarType(item.type)) return '日历';
+    return '页面';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final hits = _hits;
+    if (_index >= hits.length) _index = 0;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => setState(() {
+          if (hits.isNotEmpty) _index = (_index + 1) % hits.length;
+        }),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => setState(() {
+          if (hits.isNotEmpty) _index = (_index - 1 + hits.length) % hits.length;
+        }),
+        const SingleActivator(LogicalKeyboardKey.enter): _confirm,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Column(
+          key: const Key('quickSwitch'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
+              child: Row(
+                children: [
+                  Icon(AppIcons.search, size: 18, color: colors.text3),
+                  const SizedBox(width: Space.s + 2),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('quickSwitchQuery'),
+                      controller: _query,
+                      autofocus: true,
+                      style: AppText.body.style.copyWith(color: colors.text, fontSize: 15),
+                      decoration: InputDecoration(
+                        hintText: '跳转到页面、任务或日程…',
+                        hintStyle: AppText.body.style.copyWith(color: colors.text3, fontSize: 15),
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      onChanged: (_) => setState(() => _index = 0),
+                      onSubmitted: (_) => _confirm(),
+                    ),
+                  ),
+                  const SizedBox(width: Space.s),
+                  const KeyCap('ESC'),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: colors.separator),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 336),
+              child: hits.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(Space.xl),
+                      child: Text('没有匹配的页面', style: AppText.body.style.copyWith(color: colors.text3)),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(Space.xs + 2),
+                      shrinkWrap: true,
+                      itemCount: hits.length,
+                      itemBuilder: (context, i) {
+                        final item = hits[i];
+                        final on = i == _index;
+                        final current = item.id == widget.currentId;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 1),
+                          child: InkWell(
+                            key: Key('quickSwitchItem-${item.id}'),
+                            borderRadius: BorderRadius.circular(Radii.small),
+                            onHover: (h) {
+                              if (h && _index != i) setState(() => _index = i);
+                            },
+                            onTap: () => Navigator.pop(context, item),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: on ? colors.selected : Colors.transparent,
+                                borderRadius: BorderRadius.circular(Radii.small),
+                              ),
+                              child: SizedBox(
+                                height: Sizes.control + 8,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                                  child: Row(
+                                    children: [
+                                      if (item.payload['icon'] case final String icon when icon.isNotEmpty)
+                                        Text(icon, style: AppText.body.style)
+                                      else
+                                        Icon(
+                                          _iconFor(item),
+                                          size: 17,
+                                          color: on ? colors.accentFill : colors.text2,
+                                        ),
+                                      const SizedBox(width: Space.s + 2),
+                                      Expanded(
+                                        child: Text(
+                                          item.displayTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(
+                                            color: colors.text,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: Space.s),
+                                      if (current)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: colors.accentContainer,
+                                            borderRadius: BorderRadius.circular(Radii.pill),
+                                          ),
+                                          child: Text(
+                                            '当前',
+                                            style: AppText.caption.style.copyWith(
+                                              color: colors.onAccentContainer,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        Text(
+                                          _kindLabel(item),
+                                          style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            if (hoverCapable && hits.isNotEmpty) ...[
+              Divider(height: 1, color: colors.separator),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
+                child: Row(
+                  children: [
+                    const KeyCap('↑↓'),
+                    const SizedBox(width: 5),
+                    Text('选择', style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5)),
+                    const SizedBox(width: Space.m),
+                    const KeyCap('Enter'),
+                    const SizedBox(width: 5),
+                    Text('打开', style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+            ] else
+              const SizedBox(height: Space.xs),
+          ],
+        ),
+      ),
+    );
+  }
+}

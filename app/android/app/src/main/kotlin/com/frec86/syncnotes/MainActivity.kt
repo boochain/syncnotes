@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -26,7 +28,48 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "syncnotes/widget").setMethodCallHandler { call, result ->
+            if (call.method == "update") {
+                val text = call.argument<String>("text") ?: ""
+                NotesWidget.publish(this, text)
+                result.success(true)
+            } else {
+                result.notImplemented()
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "syncnotes/open").setMethodCallHandler { call, result ->
+            if (call.method == "open") {
+                val path = call.argument<String>("path")
+                val mime = call.argument<String>("mime")
+                if (path.isNullOrEmpty()) {
+                    result.success(false)
+                } else {
+                    result.success(openWithSystem(path, mime))
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         pending = readShare(intent)
+    }
+
+    private fun openWithSystem(path: String, mime: String?): Boolean {
+        return try {
+            val file = File(path)
+            if (!file.exists()) return false
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val type = mime?.takeIf { it.isNotBlank() }
+                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+                ?: "*/*"
+            val view = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, type)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(view, "打开"))
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -39,14 +82,20 @@ class MainActivity : FlutterActivity() {
         preferHighRefreshRate()
     }
 
-    /// 选择显示器支持的最高刷新率（主流 120Hz 手机），让 Flutter 按 vsync 跑满，而不是锁在 60。
+    /// 选择显示器在当前分辨率下支持的最高刷新率（90/120/144Hz），让 Flutter 按 vsync 跑满，
+    /// 而不是被系统锁在 60。只在同分辨率的模式里挑，避免切分辨率造成黑屏闪烁；
+    /// 同时设置 preferredRefreshRate，部分厂商系统只认这个字段。
     private fun preferHighRefreshRate() {
         val display = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
-        val modes = display?.supportedModes ?: return
-        val best = modes.maxWithOrNull(compareBy<android.view.Display.Mode> { it.refreshRate }.thenBy { it.physicalWidth })
-            ?: return
+        display ?: return
+        val current = display.mode
+        val best = display.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
         val params = window.attributes
+        if (params.preferredDisplayModeId == best.modeId && params.preferredRefreshRate == best.refreshRate) return
         params.preferredDisplayModeId = best.modeId
+        params.preferredRefreshRate = best.refreshRate
         window.attributes = params
     }
 
