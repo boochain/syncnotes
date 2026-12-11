@@ -1,42 +1,44 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../app.dart';
-import '../platform/desktop.dart';
-import '../platform/share_receive.dart';
-import '../platform/support.dart';
+import '../calendar/notifications.dart';
+import '../calendar/scheduler.dart';
 import '../editor/page_tree.dart';
-import '../sync/controller.dart';
-import '../sync/models.dart';
 import '../pages/calendar_page.dart';
 import '../pages/inbox_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/tasks_page.dart';
-import '../tasks/actions.dart';
-import '../tasks/model.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
+import '../platform/desktop.dart';
+import '../platform/share_receive.dart';
+import '../platform/support.dart';
+import '../sync/controller.dart';
+import '../sync/inbox.dart';
+import '../sync/models.dart';
+import '../sync/transfers.dart';
+import '../tasks/actions.dart';
+import '../tasks/model.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
-import 'wallpaper.dart';
 import '../theme/motion.dart';
-import '../theme/typography.dart';
-import '../calendar/notifications.dart';
-import '../calendar/scheduler.dart';
-import '../sync/inbox.dart';
 import '../theme/tokens.dart';
-import 'ui.dart';
+import '../theme/typography.dart';
 import 'back_scope.dart';
-import 'file_drop.dart';
 import 'destination.dart';
+import 'file_drop.dart';
 import 'page_motion.dart';
+import 'shell_shortcuts.dart';
 import 'sidebar.dart';
 import 'sync_status.dart';
-import 'shell_shortcuts.dart';
+import 'ui.dart';
+import 'wallpaper.dart';
 
-/// Navigation host for inbox (notes / messages / files), tasks and calendar,
-/// plus settings, trash and transfers.
+/// Navigation host for inbox, tasks, calendar, transfers, trash and settings,
+/// plus the v0.8.5 live bottom TransferStrip and 120Hz interactive phone drawer.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -45,13 +47,13 @@ class AppShell extends StatefulWidget {
 }
 
 class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  /// Status line the current page header publishes as the phone bar subtitle.
   final ValueNotifier<Widget?> _phoneStatus = ValueNotifier<Widget?>(null);
 
   ShellDestination _dest = ShellDestination.inbox;
   bool _collapsed = false;
   bool _wide = false;
   bool _sidebarMoving = false;
+  bool _drawerOpen = false;
   late final AnimationController _drawer;
   final BackExitController _exit = BackExitController();
   final GlobalKey<InboxPageState> _inbox = GlobalKey<InboxPageState>();
@@ -72,6 +74,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     ShareReceiver.incoming.addListener(_onShare);
     DesktopShell.instance.expanded.addListener(_onWindowMode);
     _drawer = AnimationController(vsync: this, duration: Motion.dialogEnter)
+      ..addListener(() {
+        final open = _drawer.value > 0.01;
+        if (open != _drawerOpen) setState(() => _drawerOpen = open);
+      })
       ..addStatusListener((status) {
         final moving = status == AnimationStatus.forward || status == AnimationStatus.reverse;
         if (moving != _sidebarMoving) setState(() => _sidebarMoving = moving);
@@ -192,6 +198,20 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     });
   }
 
+  void _onDrawerDragUpdate(DragUpdateDetails d, double drawerWidth) {
+    if (drawerWidth <= 0) return;
+    if (!_sidebarMoving) setState(() => _sidebarMoving = true);
+    _drawer.value = (_drawer.value + d.delta.dx / drawerWidth).clamp(0.0, 1.0);
+  }
+
+  void _onDrawerDragEnd(DragEndDetails d) {
+    final vx = d.primaryVelocity ?? 0;
+    final open = vx > 360 || (vx >= -360 && _drawer.value > 0.45);
+    _drawer.fling(velocity: open ? math.max(1.8, vx / 500) : math.min(-1.8, vx / 500)).whenComplete(() {
+      if (mounted) setState(() => _sidebarMoving = false);
+    });
+  }
+
   void toggleSidebar() {
     if (!_wide) {
       if (_drawer.isDismissed) {
@@ -210,8 +230,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     });
   }
 
-  /// Steps up one level (drawer, editor, or section). Returns false at the inbox root.
-  /// Used by hierarchical / predictive back and by Ctrl+W (which never exits the process).
   bool stepUp() {
     if (!_wide && _drawer.value > 0) {
       _drawer.reverse();
@@ -239,7 +257,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     return false;
   }
 
-  /// Ctrl+W closes the current page. At the inbox root it does nothing (does not hide or quit).
   void closeCurrentPage() {
     stepUp();
   }
@@ -247,8 +264,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   Future<void> _onBack(bool didPop, Object? result) async {
     if (didPop) return;
     if (stepUp()) return;
-    // Root of the inbox: keep canPop false so a single predictive-back swipe cannot
-    // leave the process. Only a confirmed double-back (or equivalent) exits the activity.
     if (_exit.shouldExit()) {
       await leaveApp();
       return;
@@ -296,7 +311,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width;
     final wide = width >= kWideBreakpoint;
     if (wide != _wide) {
       _wide = wide;
@@ -309,6 +325,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     final windowExpanded = DesktopShell.instance.expanded.value;
     final wallpaperPath = sync?.appSettings.wallpaperPath;
     final wallpaper = wallpaperPath != null;
+    final drawerWidth = math.min(304.0, width - 56.0);
+
     final sidebar = AppSidebar(
       selected: _dest,
       onSelect: select,
@@ -317,7 +335,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       enableBlur: !_sidebarMoving,
       wide: wide,
       pages: sync == null ? const [] : buildPageTree(sync.items, expanded: _expandedPages),
-      activePageId: _inbox.currentState?.openItemId,
+      activePageId: _dest == ShellDestination.inbox ? _inbox.currentState?.openItemId : null,
       expandedPageIds: _expandedPages,
       onOpenPage: _openPageFromTree,
       onTogglePageExpand: (id) => setState(() {
@@ -336,47 +354,57 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       onToggleWindow: isDesktop ? () => unawaited(DesktopShell.instance.toggleExpanded()) : null,
     );
 
-    final content = SharedAxisSwitcher(
-      child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
+    final contentColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SharedAxisSwitcher(
+            child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
+          ),
+        ),
+        if (sync != null && _dest != ShellDestination.transfers)
+          _TransferStrip(sync: sync, onOpenTransfers: () => select(ShellDestination.transfers)),
+      ],
     );
 
     final drawer = AnimatedBuilder(
       animation: _drawer,
       builder: (context, _) {
         if (_drawer.value == 0) return const SizedBox.shrink();
-        return Stack(
-          children: [
-            GestureDetector(
-              onTap: _closeDrawer,
-              child: ColoredBox(
-                color: colors.scrim.withValues(alpha: colors.scrim.a * _drawer.value),
-                child: const SizedBox.expand(),
+        final eased = MotionCurves.emphasizedDecelerate.transform(_drawer.value);
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragUpdate: (d) => _onDrawerDragUpdate(d, drawerWidth),
+          onHorizontalDragEnd: _onDrawerDragEnd,
+          child: Stack(
+            children: [
+              GestureDetector(
+                onTap: _closeDrawer,
+                child: ColoredBox(
+                  color: colors.scrim.withValues(alpha: colors.scrim.a * eased),
+                  child: const SizedBox.expand(),
+                ),
               ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(-1, 0),
-                  end: Offset.zero,
-                ).animate(CurvedAnimation(parent: _drawer, curve: MotionCurves.emphasizedDecelerate)),
-                child: Material(
-                  elevation: 0,
-                  color: colors.sidebar,
-                  // ClipRect bounds the sidebar's frost to the drawer: without it the
-                  // BackdropFilter blurs the whole page behind the scrim.
-                  child: ClipRect(
-                    key: const Key('drawerClip'),
-                    child: SizedBox(
-                      width: math.min(304.0, width - 56.0),
-                      height: MediaQuery.sizeOf(context).height,
-                      child: sidebar,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Transform.translate(
+                  offset: Offset(-drawerWidth * (1 - eased), 0),
+                  child: Material(
+                    elevation: 0,
+                    color: colors.sidebar,
+                    child: ClipRect(
+                      key: const Key('drawerClip'),
+                      child: SizedBox(
+                        width: drawerWidth,
+                        height: size.height,
+                        child: sidebar,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -386,24 +414,49 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
             children: [
               AnimatedContainer(
                 duration: Motion.of(context, Motion.sidebar),
-                // Starts and ends on screen: M3 emphasized (both directions).
                 curve: MotionCurves.emphasized,
                 width: _collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth,
                 clipBehavior: Clip.hardEdge,
                 decoration: const BoxDecoration(),
                 child: sidebar,
               ),
-              Expanded(child: content),
+              Expanded(
+                child: ColoredBox(
+                  color: wallpaper ? Colors.transparent : colors.canvas,
+                  child: contentColumn,
+                ),
+              ),
             ],
           )
         : SafeArea(
             child: Stack(
               children: [
-                Column(
-                  children: [
-                    _narrowBar(colors, sync),
-                    Expanded(child: ShellStatusScope(notifier: _phoneStatus, child: content)),
-                  ],
+                ColoredBox(
+                  color: wallpaper ? Colors.transparent : colors.canvas,
+                  child: Column(
+                    children: [
+                      _narrowBar(colors, sync),
+                      Expanded(
+                        child: FrostPauseScope(
+                          paused: _drawerOpen,
+                          child: ShellStatusScope(notifier: _phoneStatus, child: contentColumn),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Thin left-bezel pull zone for 120Hz interactive drawer open
+                // without competing with ItemCard horizontal swipe-to-complete.
+                Positioned(
+                  left: 0,
+                  top: Metrics.mobile.appBar,
+                  bottom: 0,
+                  width: 14,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onHorizontalDragUpdate: (d) => _onDrawerDragUpdate(d, drawerWidth),
+                    onHorizontalDragEnd: _onDrawerDragEnd,
+                  ),
                 ),
                 drawer,
               ],
@@ -422,13 +475,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
         child: FileDropZone(
           sync: sync,
           child: Scaffold(
-            backgroundColor: colors.sidebar,
+            backgroundColor: wallpaper ? colors.sidebar : colors.canvas,
             body: WallpaperLayer(
               path: wallpaperPath,
-              color: colors.sidebar,
-              // Base layer over a wallpaper: one ordinary frost (matte on
-              // Windows/web) behind sidebar and pages, like Mica. Content
-              // cards sit on top of it.
+              color: wallpaper ? colors.sidebar : colors.canvas,
               child: wallpaper ? _BaseWash(child: body) : body,
             ),
           ),
@@ -437,11 +487,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     );
   }
 
-  /// Narrow shell bar, M3 center-aligned top app bar: menu and search glyphs
-  /// sit on the 16dp page margin (48dp buttons, 24dp glyphs, 4dp inset) and the
-  /// title is centered between them.
   Widget _narrowBar(AppColors colors, SyncController? sync) {
-    // M3 center-aligned top app bar: 64dp, title = titleLarge 22/28.
     return SizedBox(
       height: Metrics.mobile.appBar,
       child: Stack(
@@ -463,7 +509,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                           _dest.label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TypeStyle(22, 28, FontWeight.w500).style.copyWith(color: colors.text),
+                          style: const TypeStyle(20, 26, FontWeight.w600).style.copyWith(color: colors.text),
                         ),
                         if (status != null) ...[
                           const SizedBox(height: 2),
@@ -554,9 +600,83 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   };
 }
 
-/// The base layer over a wallpaper: the image stays sharp, with just enough
-/// wash that titles and section labels (text2) keep AA. Sidebar and cards are
-/// frosted panes on top of this.
+/// v0.8.5-inspired live file transfer strip docked at the bottom of the shell
+/// whenever uploads/downloads are running or need attention.
+class _TransferStrip extends StatelessWidget {
+  const _TransferStrip({required this.sync, required this.onOpenTransfers});
+
+  final SyncController sync;
+  final VoidCallback onOpenTransfers;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = sync.transfers.jobs.where((j) => j.phase != TransferPhase.done).toList();
+    if (active.isEmpty) return const SizedBox.shrink();
+    final colors = AppColors.ofContext(context);
+    final job = active.firstWhere((j) => j.phase == TransferPhase.active, orElse: () => active.first);
+    final isError = job.phase == TransferPhase.error;
+    final rate = formatRate(job.bytesPerSecond);
+    final status = switch (job.phase) {
+      TransferPhase.active => '${(job.fraction * 100).round()}%${rate.isEmpty ? '' : ' · $rate'}',
+      TransferPhase.queued => '排队中 (${active.length})',
+      TransferPhase.error => '传输失败 · 点按查看',
+      TransferPhase.done => '',
+    };
+    return Material(
+      key: const Key('shellTransferStrip'),
+      color: colors.elevated,
+      child: InkWell(
+        onTap: onOpenTransfers,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.separator)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs + 2),
+            child: Row(
+              children: [
+                Icon(
+                  job.direction == TransferDirection.upload ? AppIcons.upload : AppIcons.download,
+                  size: 16,
+                  color: isError ? colors.danger : colors.accentFill,
+                ),
+                const SizedBox(width: Space.s),
+                Expanded(
+                  child: Text(
+                    active.length > 1 ? '${job.name} 等 ${active.length} 项' : job.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.style.copyWith(color: colors.text, fontWeight: FontWeight.w500),
+                  ),
+                ),
+                const SizedBox(width: Space.m),
+                SizedBox(
+                  width: 88,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(Radii.pill),
+                    child: LinearProgressIndicator(
+                      minHeight: 3.5,
+                      value: job.total == 0 && job.phase == TransferPhase.active ? null : job.fraction,
+                      color: isError ? colors.danger : colors.accentFill,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Space.s),
+                Text(
+                  status,
+                  style: AppText.caption.style.copyWith(color: isError ? colors.danger : colors.text2),
+                ),
+                const SizedBox(width: Space.xs),
+                Icon(AppIcons.chevronRight, size: 15, color: colors.text3),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BaseWash extends StatelessWidget {
   const _BaseWash({required this.child});
   final Widget child;

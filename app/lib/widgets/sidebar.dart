@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../editor/page_tree.dart';
+import '../sync/inbox.dart';
+import '../sync/models.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
-import '../editor/page_tree.dart';
-import '../sync/inbox.dart';
-import '../sync/models.dart';
 import 'destination.dart';
-import 'frost.dart';
 import 'focus_visible.dart';
+import 'frost.dart';
 import 'ui.dart';
 
-/// Fluent / Notion style navigation pane: account header with sync state,
-/// search, primary destinations with count badges, a collapsible page tree
-/// with indent guides, and utility destinations at the bottom.
+/// v0.8.5 / Linear style navigation pane: account header with live sync ring,
+/// quick-switch search pill with Ctrl+K hint, primary destinations with capsule
+/// count badges, collapsible page tree with indent guides, and bottom utilities.
 class AppSidebar extends StatelessWidget {
   const AppSidebar({
     super.key,
@@ -64,8 +64,6 @@ class AppSidebar extends StatelessWidget {
   final String? statusLabel;
   final Color? statusColor;
   final VoidCallback? onToggleTheme;
-
-  /// A wallpaper sits behind the pane: use a translucent frosted tint.
   final bool overWallpaper;
 
   static const _primary = [ShellDestination.inbox, ShellDestination.tasks, ShellDestination.calendar];
@@ -85,59 +83,63 @@ class AppSidebar extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final width = wide ? (collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth) : double.infinity;
     final hPad = collapsed ? Space.s : (wide ? Space.m - 2 : Space.m);
-    final body = SizedBox(
-      width: width,
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _account(context, colors),
-            if (!collapsed && onQuickSwitch != null)
-              Padding(padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.s), child: _search(colors))
-            else if (onQuickSwitch != null)
-              _railButton(
-                colors,
-                key: const Key('sidebarQuickSwitch'),
-                icon: AppIcons.search,
-                tooltip: '搜索 (Ctrl+K)',
-                onTap: onQuickSwitch!,
-              ),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.s),
-                children: [
-                  for (final dest in _primary) _row(context, colors, dest),
-                  if (!collapsed) ...[
-                    const SizedBox(height: Space.l),
-                    _sectionHeader(colors),
-                    if (pages.isEmpty) _emptyPages(colors),
-                    for (final entry in pages) _pageRow(context, colors, entry),
+    final body = DecoratedBox(
+      decoration: BoxDecoration(
+        border: wide && !overWallpaper
+            ? Border(right: BorderSide(color: colors.separator, width: 1))
+            : null,
+      ),
+      child: SizedBox(
+        width: width,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _account(context, colors),
+              if (!collapsed && onQuickSwitch != null)
+                Padding(padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.s + 2), child: _search(colors))
+              else if (onQuickSwitch != null)
+                _railButton(
+                  colors,
+                  key: const Key('sidebarQuickSwitch'),
+                  icon: AppIcons.search,
+                  tooltip: '搜索 (Ctrl+K)',
+                  onTap: onQuickSwitch!,
+                ),
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.s),
+                  children: [
+                    for (final dest in _primary) _row(context, colors, dest),
+                    if (!collapsed) ...[
+                      const SizedBox(height: Space.l),
+                      _sectionHeader(colors),
+                      if (pages.isEmpty) _emptyPages(colors),
+                      for (final entry in pages) _pageRow(context, colors, entry),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, 0),
-              child: Column(children: [for (final dest in _secondary) _row(context, colors, dest)]),
-            ),
-            _utilities(colors),
-          ],
+              Padding(
+                padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, 0),
+                child: Column(children: [for (final dest in _secondary) _row(context, colors, dest)]),
+              ),
+              _utilities(colors),
+            ],
+          ),
         ),
       ),
     );
-    // Over a wallpaper the sidebar is one frosted pane (blur + tint sized for
-    // AA); the pages beside it are separate cards, never a second pane on top.
-    if (overWallpaper) {
-      return FrostSurface(
-        sigma: frostSigma,
-        // Nav labels are full-strength text; text2 (section labels) is the
-        // weakest text on this pane, so it sets the frost alpha.
-        tint: paneFill(context, colors, base: colors.sidebar, text: colors.text2),
-        child: body,
-      );
-    }
-    return FrostSurface(enableBlur: false, child: body);
+    final wrapped = overWallpaper
+        ? FrostSurface(
+            sigma: frostSigma,
+            enableBlur: enableBlur,
+            tint: paneFill(context, colors, base: colors.sidebar, text: colors.text2),
+            child: body,
+          )
+        : FrostSurface(enableBlur: false, tint: colors.sidebar, child: body);
+    return RepaintBoundary(child: wrapped);
   }
 
   Widget _account(BuildContext context, AppColors colors) {
@@ -151,8 +153,14 @@ class AppSidebar extends StatelessWidget {
           width: 32,
           height: 32,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: colors.accentFill, shape: BoxShape.circle),
-          child: Text(initial, style: AppText.title.style.copyWith(color: colors.onAccent, height: 1)),
+          decoration: BoxDecoration(
+            color: colors.accentFill,
+            shape: BoxShape.circle,
+            boxShadow: colors.isDark
+                ? null
+                : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.25), blurRadius: 6, offset: const Offset(0, 2))],
+          ),
+          child: Text(initial, style: AppText.title.style.copyWith(color: colors.onAccent, height: 1, fontSize: 15)),
         ),
         Positioned(
           right: -2,
@@ -170,9 +178,8 @@ class AppSidebar extends StatelessWidget {
       );
     }
     return Padding(
-      // Desktop grid: surfaces x=10, glyphs x=20, labels x=50.
-      // Phone M3 drawer: surfaces x=12, glyphs & avatar x=28.
-      padding: EdgeInsets.fromLTRB(wide ? 20 : Space.m + Space.l, Space.m, wide ? Space.s : Space.m, Space.s),
+      // Shared sidebar alignment grid: surfaces x=10, glyphs x=20, labels x=50, account name x=62.
+      padding: EdgeInsets.fromLTRB(wide ? 20 : Space.m + Space.l, Space.m + 2, wide ? Space.s : Space.m, Space.s),
       child: Row(
         children: [
           avatar,
@@ -195,7 +202,7 @@ class AppSidebar extends StatelessWidget {
                     key: const Key('sidebarSyncStatus'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.style.copyWith(color: colors.text2),
+                    style: AppText.caption.style.copyWith(color: colors.text2, fontSize: 11.5),
                   ),
               ],
             ),
@@ -220,30 +227,37 @@ class AppSidebar extends StatelessWidget {
   }
 
   Widget _search(AppColors colors) {
-    final radius = wide ? Radii.small : Radii.pill;
+    final radius = wide ? Radii.medium : Radii.pill;
     return Material(
-      color: colors.isDark ? colors.fill : colors.background,
+      color: colors.isDark ? colors.elevated : colors.background,
       borderRadius: BorderRadius.circular(radius),
-      child: Tooltip(
-        message: '搜索（Ctrl K）',
-        child: InkWell(
-          key: const Key('sidebarQuickSwitch'),
-          onTap: onQuickSwitch,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
-          child: Container(
-            height: wide ? Sizes.control : 44,
-            padding: EdgeInsets.symmetric(horizontal: wide ? Space.s + 2 : Space.l),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: wide ? 20 : 24,
-                  child: Icon(AppIcons.search, size: wide ? 20 : 22, color: colors.text3),
-                ),
-                SizedBox(width: wide ? Space.s + 2 : Space.m),
-                Expanded(
-                  child: Text('搜索', style: AppText.body.style.copyWith(color: colors.text3)),
-                ),
-              ],
+          border: Border.all(color: colors.separator.withValues(alpha: colors.isDark ? 0.8 : 0.9)),
+        ),
+        child: Tooltip(
+          message: '快速跳转（Ctrl K）',
+          child: InkWell(
+            key: const Key('sidebarQuickSwitch'),
+            onTap: onQuickSwitch,
+            borderRadius: BorderRadius.circular(radius),
+            child: Container(
+              height: wide ? Sizes.control + 2 : 44,
+              padding: EdgeInsets.symmetric(horizontal: wide ? Space.s + 2 : Space.l),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: wide ? 20 : 24,
+                    child: Icon(AppIcons.search, size: wide ? 17 : 22, color: colors.text3),
+                  ),
+                  SizedBox(width: wide ? Space.s + 2 : Space.m),
+                  Expanded(
+                    child: Text('搜索…', style: AppText.body.style.copyWith(color: colors.text3, fontSize: 13.5)),
+                  ),
+                  if (wide) const KeyCap('Ctrl K'),
+                ],
+              ),
             ),
           ),
         ),
@@ -364,7 +378,6 @@ class AppSidebar extends StatelessWidget {
   }
 
   Widget _row(BuildContext context, AppColors colors, ShellDestination dest) {
-    // One selection at a time: an open page owns the highlight.
     final pageOpen = activePageId != null && pages.any((e) => e.item.id == activePageId);
     final on = dest == selected && !pageOpen;
     final m = wide ? Metrics.desktop : Metrics.mobile;
@@ -379,7 +392,7 @@ class AppSidebar extends StatelessWidget {
       child: Icon(
         iconFor(dest, filled: on),
         size: m.navIcon,
-        color: on ? colors.accent : colors.text2,
+        color: on ? colors.accentFill : colors.text2,
       ),
     );
     Widget? badge;
@@ -391,15 +404,23 @@ class AppSidebar extends StatelessWidget {
               height: 8,
               decoration: BoxDecoration(color: danger ? colors.danger : colors.accentFill, shape: BoxShape.circle),
             )
-          // A plain count, no pill: color only says what it is (overdue = red,
-          // unread = accent).
           : Container(
               key: danger ? const Key('tasksOverdueBadge') : const Key('inboxUnreadBadge'),
+              height: 18,
               constraints: const BoxConstraints(minWidth: 20),
-              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: danger ? colors.danger.withValues(alpha: 0.14) : colors.accentContainer,
+                borderRadius: BorderRadius.circular(Radii.pill),
+              ),
               child: Text(
                 count > 99 ? '99+' : '$count',
-                style: AppText.label.style.copyWith(color: danger ? colors.danger : colors.accent, fontSize: 12),
+                style: AppText.label.style.copyWith(
+                  color: danger ? colors.danger : colors.onAccentContainer,
+                  fontSize: 11,
+                  height: 1.1,
+                ),
               ),
             );
     }
@@ -408,7 +429,7 @@ class AppSidebar extends StatelessWidget {
       selected: on,
       onTap: () => onSelect(dest),
       height: m.navItem,
-      radius: wide ? Radii.small : m.navItem / 2,
+      radius: wide ? Radii.medium - 1 : m.navItem / 2,
       indicator: wide,
       pillSelected: !wide,
       child: collapsed
@@ -438,8 +459,6 @@ class AppSidebar extends StatelessWidget {
               ],
             ),
     );
-    // Desktop WinUI NavigationViewItem: 36 high + 2px top/bottom (40 pitch).
-    // Phone M3 Navigation Drawer: 56dp stadium rows with 0dp vertical gap.
     final vPad = wide ? (Sizes.navPitch - Sizes.navItem) / 2 : m.navGap / 2;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: vPad),
@@ -451,10 +470,6 @@ class AppSidebar extends StatelessWidget {
     final on = entry.item.id == activePageId;
     final expanded = expandedPageIds.contains(entry.item.id);
     final emoji = entry.item.payload['icon'] as String?;
-    // Same columns as the nav rows: glyph slot at x=20 (20 wide), label at
-    // x=50. Each level indents by one glyph slot + gap (30) and draws its
-    // guide under the parent's glyph centre. The disclosure chevron sits at
-    // the trailing edge so it never shifts the label column.
     const step = 30.0;
     final rowH = wide ? 30.0 : 44.0;
     final chevronBox = wide ? 28.0 : 40.0;
@@ -484,7 +499,7 @@ class AppSidebar extends StatelessWidget {
               child: Center(
                 child: emoji != null && emoji.isNotEmpty
                     ? Text(emoji, style: TextStyle(fontSize: wide ? 14 : 18, height: 1))
-                    : Icon(AppIcons.page, size: wide ? 20 : 22, color: on ? colors.accent : colors.text3),
+                    : Icon(AppIcons.page, size: wide ? 20 : 22, color: on ? colors.accentFill : colors.text3),
               ),
             ),
             SizedBox(width: wide ? Space.s + 2 : Space.m),
@@ -517,8 +532,6 @@ class AppSidebar extends StatelessWidget {
   }
 }
 
-/// Rounded nav surface with hover / pressed / selected state layers and an
-/// optional Fluent selection indicator (a short accent pill on the left).
 class _NavSurface extends StatefulWidget {
   const _NavSurface({
     super.key,
@@ -570,9 +583,9 @@ class _NavSurfaceState extends State<_NavSurface> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final keyboardFocus = FocusVisible.keyboard.value;
     final bg = widget.selected
-        ? (widget.pillSelected || colors.isDark ? colors.selected : colors.elevated)
+        ? (widget.pillSelected ? colors.accentContainer : (colors.isDark ? colors.elevated : colors.background))
         : (_hover ? colors.hover : Colors.transparent);
-    final surface = MouseRegion(
+    return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
@@ -582,10 +595,9 @@ class _NavSurfaceState extends State<_NavSurface> {
           color: bg,
           borderRadius: BorderRadius.circular(widget.radius),
           boxShadow: widget.selected && !colors.isDark && !widget.pillSelected
-              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 2, offset: const Offset(0, 1))]
+              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 3, offset: const Offset(0, 1))]
               : null,
         ),
-        // The ring is drawn on top so it never shifts the content columns.
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(widget.radius),
           border: Border.all(
@@ -600,8 +612,6 @@ class _NavSurfaceState extends State<_NavSurface> {
             onTap: widget.onTap,
             borderRadius: BorderRadius.circular(widget.radius),
             hoverColor: Colors.transparent,
-            // Focus is a ring (keyboard only), never a fill that reads as a
-            // second selection.
             focusColor: Colors.transparent,
             onFocusChange: (f) => setState(() => _focused = f),
             child: Stack(
@@ -619,7 +629,7 @@ class _NavSurfaceState extends State<_NavSurface> {
                         width: 3,
                         height: widget.selected ? 16 : 0,
                         decoration: BoxDecoration(
-                          color: colors.accent,
+                          color: colors.accentFill,
                           borderRadius: BorderRadius.circular(Radii.pill),
                         ),
                       ),
@@ -631,6 +641,5 @@ class _NavSurfaceState extends State<_NavSurface> {
         ),
       ),
     );
-    return surface;
   }
 }

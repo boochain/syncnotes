@@ -391,14 +391,22 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
   final phone = size.width < 720;
   final m = phone ? 16.0 : 24.0;
   final x0 = phone ? 0.0 : 260.0; // main pane left edge
-  final left = x0 + m;
-  final right = size.width - m;
+  final paneLeft = x0 + m;
+  final paneRight = size.width - m;
+  final paneW = paneRight - paneLeft;
+  final colW = phone ? paneW : (paneW > LayoutMax.inboxList ? LayoutMax.inboxList : paneW);
+  final left = paneLeft + (paneW - colW) / 2;
+  final right = left + colW;
   g.xs.addAll([left, right]);
   Rect r(Finder f) => tester.getRect(f.first);
   final page = find.byKey(const Key('pageInbox'));
   Finder inPage(Finder f) => find.descendant(of: page, matching: f);
 
   final center = (left + right) / 2;
+  final status = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_StatusLine');
+  final filters = find.byType(PillSegmented<InboxFilter>);
+  final toggle = find.byType(PillSegmented<InboxView>);
+  final searchBtn = find.byKey(const Key('inboxSearchToggle'));
   if (phone) {
     // M3 center-aligned top app bar: glyphs on the 16dp margin, title centered.
     _near(
@@ -412,35 +420,23 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
       right,
     );
     final t = r(find.descendant(of: find.byKey(const Key('narrowTitle')), matching: find.byType(Text)));
-    // The title sits beside a status dot, so center the whole block.
     final block = r(find.byKey(const Key('narrowTitle')));
     _near('app bar title block center', block.center.dx, center);
     expect(t.width, greaterThan(0));
-  } else {
-    _near('title center', r(inPage(find.text('收件箱'))).center.dx, center);
-  }
-  final status = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_StatusLine');
-  _near('status center', r(status).center.dx, center);
-  final filters = find.byType(PillSegmented<InboxFilter>);
-  final toggle = find.byType(PillSegmented<InboxView>);
-  final searchBtn = find.byKey(const Key('inboxSearchToggle'));
-  if (phone) {
-    // One + on phone: the composer's. No duplicate 新建 in the header.
+    _near('status center', r(status).center.dx, center);
     expect(find.byKey(const Key('inboxCreate')), findsNothing);
     expect(find.byKey(const Key('inboxComposerAttach')), findsOneWidget);
-    // Phone: the status is the app bar subtitle, 2dp under the title, and
-    // 新建 ends the one centered control row.
     final title = r(find.descendant(of: find.byKey(const Key('narrowTitle')), matching: find.text('收件箱')));
     final gap = r(status).top - title.bottom;
     expect(gap, inInclusiveRange(0, 4), reason: 'title to status gap $gap');
     _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
   } else {
+    // v0.8.5 / Linear desktop workspace header: left-aligned title + status, right-aligned controls + 新建.
+    _near('title left', r(inPage(find.text('收件箱'))).left, left);
+    _near('status left', r(status).left, left);
     _near('new button right', r(find.byKey(const Key('inboxCreate'))).right, right);
-    // One centered group: filter · search · view toggle.
-    _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
   }
   if (searchBtn.evaluate().isEmpty) {
-    // Phone: the app bar owns the single search button (no duplicate).
     expect(find.byKey(const Key('narrowSearch')), findsOneWidget);
   } else {
     expect(r(filters).right, lessThan(r(searchBtn).left));
@@ -449,9 +445,9 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
   }
   _near('control row baseline (toggle)', r(filters).center.dy, r(toggle).center.dy);
   g.xs.add(center);
-  for (final label in ['文件夹', '今天', '昨天']) {
+  for (final label in ['文件夹', '今天', '昨天', '已完成']) {
     final f = find.descendant(of: find.byType(SliverPersistentHeader), matching: find.text(label));
-    if (f.evaluate().isNotEmpty) _near('section "$label" left', r(f).left, left);
+    if (f.evaluate().isNotEmpty && label != '已完成') _near('section "$label" left', r(f).left, left);
   }
   // Cards: same edges, same icon column, same title column, same time column.
   final cards = find.descendant(of: page, matching: find.byType(SurfaceCard)).evaluate().toList();
@@ -471,7 +467,6 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     final time = find.byKey(Key(id == 'f1' ? 'inboxChevron-$id' : 'inboxTime-$id'));
     final lead = find.byKey(Key('inboxLead-$id'));
     final mt = phone ? Metrics.mobile : Metrics.desktop;
-    // The chevron is shifted by its side bearing so its ink meets the times.
     double inkRight(Finder f) => r(f).right - (id == 'f1' ? (mt.icon + 4) * 0.36 : 0);
     leadX ??= r(lead).left;
     iconX ??= r(tile).left;
@@ -481,15 +476,20 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     _near('icon column ($id)', r(tile).left, iconX);
     _near('title column ($id)', r(title).left, titleX);
     _near('time right ($id)', inkRight(time), timeRight);
-    // Shared text column: card edge + padH + lead glyph + gap (Metrics).
     _near('title from card edge ($id)', r(title).left - left, mt.rowPadH + mt.leadTile + mt.leadGap);
     expect(find.descendant(of: row, matching: find.byType(Checkbox)), findsNothing);
   }
   g.xs.addAll([iconX!, titleX!, timeRight!, leadX!]);
   final composer = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Composer');
   if (composer.evaluate().isNotEmpty) {
-    _near('composer left', r(composer).left, left);
-    _near('composer right', r(composer).right, right);
+    if (phone) {
+      _near('composer left', r(composer).left, left);
+      _near('composer right', r(composer).right, right);
+    } else {
+      final compW = colW > LayoutMax.composer ? LayoutMax.composer : colW;
+      _near('composer center', r(composer).center.dx, center);
+      _near('composer width', r(composer).width, compW);
+    }
   }
   if (!phone) {
     // Sidebar: surfaces x=10, glyphs x=20, labels x=50.
