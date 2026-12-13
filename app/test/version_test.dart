@@ -4,13 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncnotes/version.dart';
 
 void main() {
-  test('product version is 0.9.2 and matches pubspec versionName', () {
-    expect(appVersion, '0.9.2');
+  test('product version is 0.9.3 and matches pubspec versionName', () {
+    expect(appVersion, '0.9.3');
     final pubspec = File('pubspec.yaml').readAsStringSync();
     expect(
-      RegExp(r'^version:\s*0\.9\.2\+35\s*$', multiLine: true).hasMatch(pubspec),
+      RegExp(r'^version:\s*0\.9\.3\+36\s*$', multiLine: true).hasMatch(pubspec),
       isTrue,
-      reason: 'pubspec.yaml must match appVersion 0.9.2+35',
+      reason: 'pubspec.yaml must match appVersion 0.9.3+36',
     );
   });
 }
