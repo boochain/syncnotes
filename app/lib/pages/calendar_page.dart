@@ -701,16 +701,32 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     return Padding(
       padding: EdgeInsets.fromLTRB(
         m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
-        wide ? Space.l + 2 : Space.xs + 2,
+        wide ? Space.l + 2 : 0,
         m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
-        Space.m - 2,
+        wide ? Space.m - 2 : Space.s,
       ),
       child: CenteredHeader(
         title: _title,
         titleKey: const Key('calendarTitle'),
+        showTitle: wide,
         status: Text(_todayLine, maxLines: 1, overflow: TextOverflow.ellipsis),
         action: create,
-        controls: [if (wide) _viewPills(colors), nav, options],
+        controls: [
+          if (!wide)
+            Padding(
+              padding: const EdgeInsets.only(right: Space.xs),
+              child: Text(
+                _title,
+                key: const Key('calendarTitle'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.title.style.copyWith(color: colors.text),
+              ),
+            ),
+          if (wide) _viewPills(colors),
+          nav,
+          options,
+        ],
       ),
     );
   }

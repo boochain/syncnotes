@@ -13,6 +13,7 @@ import 'inbox_actions.dart';
 import 'trash_page.dart';
 import '../sync/controller.dart';
 import '../sync/models.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -285,7 +286,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 key: const Key('calendarEditorBack'),
                 tooltip: tr('返回', 'Back'),
                 onPressed: () => unawaited(close()),
-                icon: const Icon(Icons.arrow_back),
+                icon: Icon(AppIcons.back),
                 style: IconButton.styleFrom(minimumSize: Size(wide ? 36 : 44, wide ? 36 : 44)),
               ),
               Container(width: 8, height: 24, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.extraSmall))),
@@ -300,7 +301,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 key: const Key('calendarDelete'),
                 tooltip: tr('删除', 'Delete'),
                 onPressed: () => unawaited(_delete()),
-                icon: const Icon(Icons.delete_outline),
+                icon: Icon(AppIcons.trash()),
               ),
             ],
           ),
@@ -314,7 +315,15 @@ class CalendarEditorState extends State<CalendarEditor> {
                 key: const Key('calendarTitleField'),
                 controller: _title,
                 style: AppText.headline.style.copyWith(color: colors.text),
-                decoration: InputDecoration(hintText: tr('标题', 'Title'), border: InputBorder.none),
+                decoration: InputDecoration(
+                  hintText: tr('标题', 'Title'),
+                  hintStyle: AppText.headline.style.copyWith(color: colors.text3),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                ),
               ),
               if (count != null) ...[
                 Text(
@@ -367,6 +376,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 controller: _timezone,
                 decoration: InputDecoration(labelText: tr('时区（IANA，全天日期不做时区换算）', 'Timezone (IANA)')),
               ),
+              const SizedBox(height: Space.s),
               TextField(
                 controller: _category,
                 decoration: InputDecoration(labelText: tr('分类', 'Category')),
@@ -384,7 +394,7 @@ class CalendarEditorState extends State<CalendarEditor> {
               const SizedBox(height: Space.m),
               _toggle(
                 colors,
-                label: '图钉标记',
+                label: tr('图钉标记', 'Pin'),
                 value: _entry.pinned,
                 onChanged: (v) {
                   setState(() => _entry = _entry.copyWith(pinned: v));
@@ -392,7 +402,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 },
               ),
               const SizedBox(height: Space.m),
-              Text('本地提醒（应用通知，不写入系统日历）', style: AppText.caption.style.copyWith(color: colors.text3)),
+              Text(tr('本地提醒（应用通知，不写入系统日历）', 'Local reminders (in-app notifications only)'), style: AppText.caption.style.copyWith(color: colors.text3)),
               const SizedBox(height: Space.xs),
               Wrap(
                 spacing: Space.s,
@@ -400,7 +410,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 children: [
                   for (final days in const [0, 1, 3, 7, 30])
                     FilterChip(
-                      label: Text(days == 0 ? '当天' : '$days 天前'),
+                      label: Text(days == 0 ? tr('当天', 'Same day') : tr('$days 天前', '${days}d before')),
                       selected: _entry.reminders.contains(days),
                       onSelected: (on) {
                         final next = [..._entry.reminders];
@@ -414,11 +424,11 @@ class CalendarEditorState extends State<CalendarEditor> {
                         unawaited(flush());
                       },
                     ),
-                  ActionChip(key: const Key('calendarReminderCustom'), label: const Text('自定义'), onPressed: _addCustomReminder),
+                  ActionChip(key: const Key('calendarReminderCustom'), label: Text(tr('自定义', 'Custom')), onPressed: _addCustomReminder),
                   for (final d in _entry.reminders)
                     if (![0, 1, 3, 7, 30].contains(d))
                       InputChip(
-                        label: Text('$d 天前'),
+                        label: Text(tr('$d 天前', '${d}d before')),
                         onDeleted: () {
                           final next = [..._entry.reminders]..remove(d);
                           setState(() => _entry = _entry.copyWith(reminders: next));
@@ -627,9 +637,10 @@ class CalendarEditorState extends State<CalendarEditor> {
             unawaited(flush());
           },
         ),
+        const SizedBox(height: Space.s),
         TextField(
           controller: _url,
-          decoration: const InputDecoration(labelText: '管理网址（官网 / 取消入口）'),
+          decoration: InputDecoration(labelText: tr('管理网址（官网 / 取消入口）', 'Management URL (website / cancel link)')),
         ),
       ],
     );

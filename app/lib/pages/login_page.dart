@@ -359,6 +359,17 @@ class _LoginPageState extends State<LoginPage> {
                 prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
               ),
               autofillHints: const [AutofillHints.password],
+              textInputAction: _recovering ? TextInputAction.next : TextInputAction.done,
+              onSubmitted: _recovering || _busy
+                  ? null
+                  : (_) => _run(
+                      ({required acceptNewPin}) => widget.controller.login(
+                        server: _server.text,
+                        username: _username.text,
+                        password: _password.text,
+                        acceptNewPin: acceptNewPin,
+                      ),
+                    ),
             ),
             if (_recovering) ...[
               const SizedBox(height: Space.m),
@@ -381,6 +392,18 @@ class _LoginPageState extends State<LoginPage> {
                   labelText: context.t('新密码', 'New password'),
                   prefixIcon: const Icon(Icons.lock_reset_rounded, size: 18),
                 ),
+                textInputAction: TextInputAction.done,
+                onSubmitted: _busy
+                    ? null
+                    : (_) => _run(
+                        ({required acceptNewPin}) => widget.controller.recover(
+                          server: _server.text,
+                          username: _username.text,
+                          recoveryCode: _recovery.text,
+                          newPassword: _newPassword.text,
+                          acceptNewPin: acceptNewPin,
+                        ),
+                      ),
               ),
             ],
             if (_error != null) ...[

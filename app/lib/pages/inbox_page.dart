@@ -768,7 +768,7 @@ class InboxPageState extends State<InboxPage> {
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
       onSelected: (value) => _onCreate(sync, value),
-      itemBuilder: (context) => createMenuEntries(),
+      itemBuilder: (context) => createMenuEntries(context: context),
       child: PrimaryActionChip(label: context.t('新建', 'New'), compact: compact, menu: true),
     );
   }
@@ -793,7 +793,7 @@ class InboxPageState extends State<InboxPage> {
       position: PopupMenuPosition.over,
       offset: const Offset(0, -(4 * 42.0 + 16 + 8)),
       onSelected: (value) => _onCreate(sync, value),
-      itemBuilder: (context) => createMenuEntries(),
+      itemBuilder: (context) => createMenuEntries(context: context),
       child: Container(
         width: 56,
         height: 56,
@@ -891,7 +891,7 @@ class _ComposerState extends State<_Composer> {
             position: PopupMenuPosition.over,
             offset: const Offset(0, -(4 * 42.0 + 16 + 8)),
             onSelected: widget.onCreate,
-            itemBuilder: (context) => createMenuEntries(fileFirst: true),
+            itemBuilder: (context) => createMenuEntries(context: context, fileFirst: true),
             child: Container(
               width: 38,
               height: 38,
@@ -1407,7 +1407,6 @@ class _InboxRow extends StatelessWidget {
               minimumSize: Size.square(btnSize),
               fixedSize: Size.square(btnSize),
               padding: EdgeInsets.zero,
-              backgroundColor: cardFill(colors),
             ),
             onPressed: onTap,
           );
@@ -1449,14 +1448,24 @@ class _InboxRow extends StatelessWidget {
                 child: OverflowBox(
                   alignment: Alignment.centerRight,
                   minWidth: 0,
-                  maxWidth: btnSize * actions.length + 8,
-                  maxHeight: btnSize,
+                  maxWidth: btnSize * actions.length + 12,
+                  maxHeight: btnSize + 4,
                   child: IgnorePointer(
                     ignoring: !hovered,
                     child: AnimatedOpacity(
                       opacity: hovered ? 1 : 0,
                       duration: d,
-                      child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: cardFill(colors),
+                          borderRadius: BorderRadius.circular(Radii.small),
+                          border: Border.all(color: colors.separator, width: 0.75),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1644,16 +1653,22 @@ class _BlobImagePreviewState extends State<_BlobImagePreview> {
   }
 }
 
-List<PopupMenuEntry<String>> createMenuEntries({bool fileFirst = false}) {
+List<PopupMenuEntry<String>> createMenuEntries({BuildContext? context, bool fileFirst = false}) {
+  final colors = context == null ? null : AppColors.ofContext(context);
   PopupMenuItem<String> item(String value, String key, IconData icon, String label) => PopupMenuItem(
     key: Key(key),
     value: value,
     height: 42,
     child: Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Icon(icon, size: 19),
+        Icon(icon, size: 18, color: colors?.text2),
         const SizedBox(width: Space.m),
-        Text(label),
+        Text(
+          label,
+          textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+          style: AppText.body.buttonStyle.copyWith(color: colors?.text),
+        ),
       ],
     ),
   );

@@ -11,6 +11,7 @@ import '../tasks/model.dart';
 import 'inbox_actions.dart';
 import 'task_plan_dialog.dart';
 import '../tasks/progress.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -190,7 +191,7 @@ class TaskEditorState extends State<TaskEditor> {
                         key: const Key('taskBack'),
                         tooltip: tr('返回', 'Back'),
                         onPressed: () => unawaited(close()),
-                        icon: const Icon(Icons.arrow_back),
+                        icon: Icon(AppIcons.back),
                       ),
                       ProgressRing(value: progress, size: 28, showPercent: true),
                       const SizedBox(width: Space.s),
@@ -212,7 +213,11 @@ class TaskEditorState extends State<TaskEditor> {
                 decoration: InputDecoration(
                   hintText: tr('任务标题', 'Task title'),
                   hintStyle: AppText.headline.style.copyWith(color: colors.text3),
+                  filled: false,
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
                 ),
               ),
               TextField(
@@ -223,7 +228,11 @@ class TaskEditorState extends State<TaskEditor> {
                 decoration: InputDecoration(
                   hintText: tr('备注', 'Notes'),
                   hintStyle: AppText.body.style.copyWith(color: colors.text3),
+                  filled: false,
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
                 ),
               ),
               const SizedBox(height: Space.s),
@@ -530,7 +539,15 @@ class TaskEditorState extends State<TaskEditor> {
             child: TextFormField(
               initialValue: item.title,
               style: AppText.body.style.copyWith(color: colors.text),
-              decoration: const InputDecoration(border: InputBorder.none, isDense: true, hintText: '组成项标题'),
+              decoration: InputDecoration(
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                hintText: tr('组成项标题', 'Item title'),
+              ),
               onChanged: (v) {
                 item.title = v;
                 _schedule();
@@ -540,10 +557,10 @@ class TaskEditorState extends State<TaskEditor> {
           DropdownButton<ProgressItemKind>(
             value: item.kind,
             underline: const SizedBox.shrink(),
-            items: const [
-              DropdownMenuItem(value: ProgressItemKind.check, child: Text('勾选')),
-              DropdownMenuItem(value: ProgressItemKind.percent, child: Text('百分比')),
-              DropdownMenuItem(value: ProgressItemKind.subtask, child: Text('子任务')),
+            items: [
+              DropdownMenuItem(value: ProgressItemKind.check, child: Text(tr('勾选', 'Check'))),
+              DropdownMenuItem(value: ProgressItemKind.percent, child: Text(tr('百分比', 'Percent'))),
+              DropdownMenuItem(value: ProgressItemKind.subtask, child: Text(tr('子任务', 'Subtask'))),
             ],
             onChanged: (v) {
               if (v == null) return;
@@ -557,7 +574,7 @@ class TaskEditorState extends State<TaskEditor> {
               child: TextFormField(
                 initialValue: item.weight.round() == item.weight ? '${item.weight.round()}' : '${item.weight}',
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(isDense: true, labelText: '权重'),
+                decoration: InputDecoration(isDense: true, labelText: tr('权重', 'Weight')),
                 onChanged: (v) {
                   item.weight = double.tryParse(v) ?? item.weight;
                   _schedule();
@@ -577,12 +594,12 @@ class TaskEditorState extends State<TaskEditor> {
               ),
             ),
           IconButton(
-            tooltip: '删除',
+            tooltip: tr('删除', 'Delete'),
             onPressed: () {
               _task.items.removeWhere((i) => i.id == item.id);
               _schedule();
             },
-            icon: const Icon(Icons.delete_outline, size: 18),
+            icon: Icon(AppIcons.trash(), size: 18),
           ),
         ],
       ),
