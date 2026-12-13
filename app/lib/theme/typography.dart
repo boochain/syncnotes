@@ -1,15 +1,53 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Bundled Noto Sans SC on every client, including Windows and Flutter web.
+/// Selectable UI & reading font presets.
+/// - [noto]: Bundled Noto Sans SC (思源黑体, SIL OFL 1.1) — crisp modern sans-serif.
+/// - [wenkai]: Bundled SyncNotes WenKai (霞鹜文楷 GB 屏幕版, SIL OFL 1.1) — warm,
+///   harmonious Simplified Chinese humanist calligraphy/book font.
+/// - [system]: OS-native UI font (Microsoft YaHei UI / PingFang SC / HarmonyOS·Roboto).
+enum AppFontPreset { noto, wenkai, system }
+
+AppFontPreset fontPresetFromWire(String? raw) => switch (raw) {
+  'wenkai' => AppFontPreset.wenkai,
+  'system' => AppFontPreset.system,
+  _ => AppFontPreset.noto,
+};
+
+String fontPresetWire(AppFontPreset preset) => switch (preset) {
+  AppFontPreset.noto => 'noto',
+  AppFontPreset.wenkai => 'wenkai',
+  AppFontPreset.system => 'system',
+};
+
+/// Bundled Noto Sans SC on every client by default, plus selectable bundled
+/// SyncNotes WenKai (SIL OFL 1.1) and system-native UI rendering.
 /// Do not use "Segoe UI Variable Text" as the primary Windows font.
 abstract final class FontTokens {
   static const bundled = 'Noto Sans SC';
+  static const wenkai = 'SyncNotes WenKai';
 
-  static String get family => bundled;
+  static AppFontPreset activePreset = AppFontPreset.noto;
 
-  /// Fallback after the bundled family: system CJK, then system UI, then emoji.
+  static String get _systemPrimary {
+    if (kIsWeb) return 'PingFang SC';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.windows => 'Microsoft YaHei UI',
+      TargetPlatform.macOS || TargetPlatform.iOS => 'PingFang SC',
+      _ => 'Roboto',
+    };
+  }
+
+  static String get family => switch (activePreset) {
+    AppFontPreset.noto => bundled,
+    AppFontPreset.wenkai => wenkai,
+    AppFontPreset.system => _systemPrimary,
+  };
+
+  /// Default fallback list (starts with [bundled], never includes "Segoe UI Variable Text").
   static const cjkFallback = <String>[
     bundled,
+    wenkai,
     'Microsoft YaHei UI',
     'Microsoft YaHei',
     'Microsoft JhengHei UI',
@@ -30,8 +68,34 @@ abstract final class FontTokens {
     'sans-serif',
   ];
 
+  static List<String> get activeFallback => switch (activePreset) {
+    AppFontPreset.noto => cjkFallback,
+    AppFontPreset.wenkai => const [wenkai, ...cjkFallback],
+    AppFontPreset.system => const [
+      'PingFang SC',
+      'HarmonyOS Sans SC',
+      'MiSans',
+      'Microsoft YaHei UI',
+      'Segoe UI',
+      'Roboto',
+      ...cjkFallback,
+    ],
+  };
+
   static const mono = 'JetBrains Mono';
-  static const monoFallback = ['Cascadia Code', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono CJK SC', 'monospace'];
+  static const _baseMonoFallback = <String>[
+    'Cascadia Code',
+    'SF Mono',
+    'Menlo',
+    'Consolas',
+    'Noto Sans Mono CJK SC',
+  ];
+
+  static List<String> get monoFallback => <String>[
+    ..._baseMonoFallback,
+    ...activeFallback,
+    'monospace',
+  ];
 }
 
 class TypeStyle {
@@ -44,7 +108,7 @@ class TypeStyle {
 
   TextStyle get style => TextStyle(
     fontFamily: FontTokens.family,
-    fontFamilyFallback: FontTokens.cjkFallback,
+    fontFamilyFallback: FontTokens.activeFallback,
     fontSize: size,
     height: lineHeight / size,
     fontWeight: weight,
@@ -62,21 +126,24 @@ abstract final class AppText {
   static const title = TypeStyle(16, 22, FontWeight.w600);
   static const headline = TypeStyle(20, 28, FontWeight.w600);
 
-  /// Page titles in the content header ("收件箱", "日历").
+  /// Display scale token (24/32). Workspace top bars use [AppText.title] so top
+  /// chrome stays proportional to body text.
   static const display = TypeStyle(24, 32, FontWeight.w600);
 }
 
-/// Notion-like editor scale; Chinese line-height is about 1.5.
+/// Notion-like editor scale; Chinese line-height is about 1.55.
 abstract final class EditorType {
-  static const pageTitle = TypeStyle(36, 44, FontWeight.w600);
-  static const h1 = TypeStyle(30, 38, FontWeight.w600);
-  static const h2 = TypeStyle(24, 32, FontWeight.w600);
-  static const h3 = TypeStyle(20, 28, FontWeight.w600);
-  static const body = TypeStyle(16, 24, FontWeight.w400);
-  static const code = TypeStyle(14, 20, FontWeight.w400);
-  /// Notion's default (non full-width) page column is 708px of text; the
-  /// extra 28 holds the block drag handles in the left margin.
-  static const maxWidth = 736.0;
+  static const pageTitle = TypeStyle(32, 40, FontWeight.w700, -0.3);
+  static const h1 = TypeStyle(26, 34, FontWeight.w600, -0.2);
+  static const h2 = TypeStyle(21, 28, FontWeight.w600, -0.1);
+  static const h3 = TypeStyle(17.5, 25, FontWeight.w600);
+  static const body = TypeStyle(15.5, 24, FontWeight.w400);
+  static const code = TypeStyle(13.5, 20, FontWeight.w400);
+
+  /// Notion's default (non full-width) page column: 708px of aligned text plus
+  /// a 52px left gutter for hover-only `[+][⋮⋮]` block controls.
+  static const gutterWidth = 52.0;
+  static const maxWidth = 760.0;
 }
 
 TextTheme buildTextTheme(Color color) {

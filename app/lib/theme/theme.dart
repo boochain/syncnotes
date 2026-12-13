@@ -56,7 +56,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     useMaterial3: true,
     brightness: brightness,
     fontFamily: FontTokens.family,
-    fontFamilyFallback: FontTokens.cjkFallback,
+    fontFamilyFallback: FontTokens.activeFallback,
     visualDensity: useCompactDensity ? VisualDensity.compact : VisualDensity.standard,
     materialTapTargetSize: usePaddedTapTargets ? MaterialTapTargetSize.padded : MaterialTapTargetSize.shrinkWrap,
     splashFactory: usePaddedTapTargets ? InkRipple.splashFactory : NoSplash.splashFactory,

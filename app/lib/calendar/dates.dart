@@ -4,6 +4,8 @@
 /// through a timezone-aware timestamp. Weeks start on Monday (ISO-8601).
 library;
 
+import '../l10n/strings.dart';
+
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// [d] moved by [days] calendar days, keeping the wall-clock time.
@@ -135,7 +137,16 @@ bool dateInRange(DateTime day, DateTime start, DateTime end) {
 }
 
 const weekDayLabels = ['一', '二', '三', '四', '五', '六', '日'];
+const weekDayLabelsEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _monthNamesShortEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-String monthTitle(DateTime d) => '${d.year}年${d.month}月';
+String localizedWeekHeaderLabel(int index) =>
+    AppI18n.isEn ? weekDayLabelsEn[index] : '周${weekDayLabels[index]}';
 
-String yearTitle(DateTime d) => '${d.year}年';
+String shortMonthLabel(int month) =>
+    AppI18n.isEn ? _monthNamesShortEn[(month - 1).clamp(0, 11)] : '$month月';
+
+String monthTitle(DateTime d) =>
+    AppI18n.isEn ? '${_monthNamesShortEn[d.month - 1]} ${d.year}' : '${d.year}年${d.month}月';
+
+String yearTitle(DateTime d) => AppI18n.isEn ? '${d.year}' : '${d.year}年';

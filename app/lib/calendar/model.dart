@@ -4,6 +4,7 @@
 /// the payload. This calendar does not talk to the device calendar.
 library;
 
+import '../l10n/strings.dart';
 import '../sync/models.dart';
 import 'dates.dart';
 
@@ -37,10 +38,10 @@ String calendarRoleWire(CalendarRole role) => switch (role) {
     };
 
 String calendarRoleLabel(CalendarRole role) => switch (role) {
-      CalendarRole.event => '普通日程',
-      CalendarRole.subscription => '会员订阅',
-      CalendarRole.important => '重要日期',
-      CalendarRole.countdown => '倒数日',
+      CalendarRole.event => tr('普通日程', 'Event'),
+      CalendarRole.subscription => tr('会员订阅', 'Subscription'),
+      CalendarRole.important => tr('重要日期', 'Important Date'),
+      CalendarRole.countdown => tr('倒数日', 'Countdown'),
     };
 
 RecurFreq parseRecurFreq(String? raw) {
@@ -82,12 +83,12 @@ String billingCycleWire(BillingCycle cycle) => switch (cycle) {
     };
 
 String billingCycleLabel(BillingCycle cycle) => switch (cycle) {
-      BillingCycle.weekly => '每周',
-      BillingCycle.monthly => '每月',
-      BillingCycle.quarterly => '每季',
-      BillingCycle.yearly => '每年',
-      BillingCycle.custom => '自定义',
-      BillingCycle.once => '一次性',
+      BillingCycle.weekly => tr('每周', 'Weekly'),
+      BillingCycle.monthly => tr('每月', 'Monthly'),
+      BillingCycle.quarterly => tr('每季', 'Quarterly'),
+      BillingCycle.yearly => tr('每年', 'Yearly'),
+      BillingCycle.custom => tr('自定义', 'Custom'),
+      BillingCycle.once => tr('一次性', 'One-time'),
     };
 
 BillingStatus parseBillingStatus(String? raw) {
@@ -111,12 +112,12 @@ String billingStatusWire(BillingStatus status) => switch (status) {
     };
 
 String billingStatusLabel(BillingStatus status) => switch (status) {
-      BillingStatus.active => '使用中',
-      BillingStatus.trial => '试用',
-      BillingStatus.paused => '已暂停',
-      BillingStatus.cancelled => '已取消',
-      BillingStatus.expired => '已到期',
-      BillingStatus.pending => '待续',
+      BillingStatus.active => tr('使用中', 'Active'),
+      BillingStatus.trial => tr('试用', 'Trial'),
+      BillingStatus.paused => tr('已暂停', 'Paused'),
+      BillingStatus.cancelled => tr('已取消', 'Cancelled'),
+      BillingStatus.expired => tr('已到期', 'Expired'),
+      BillingStatus.pending => tr('待续', 'Pending'),
     };
 
 CountMode parseCountMode(String? raw) {
