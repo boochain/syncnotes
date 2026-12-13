@@ -26,6 +26,7 @@ Future<String?> showTemplatePicker(BuildContext context, SyncController sync) {
     builder: (context) {
       final colors = AppColors.ofContext(context);
       return OverlayCard(
+        scrollable: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

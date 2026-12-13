@@ -605,6 +605,7 @@ class _NavSurfaceState extends State<_NavSurface> {
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
         duration: reduce ? Duration.zero : Motion.microShort,
+        curve: MotionCurves.standard,
         height: widget.height,
         decoration: BoxDecoration(
           color: bg,

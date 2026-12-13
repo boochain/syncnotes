@@ -37,6 +37,7 @@ Future<Item?> showQuickSwitchDialog({
       width: 520,
       maxWidth: 560,
       padding: EdgeInsets.zero,
+      scrollable: false,
       child: _QuickSwitchBody(pages: entries, currentId: currentId, all: items),
     ),
   );

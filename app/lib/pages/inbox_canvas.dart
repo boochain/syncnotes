@@ -34,7 +34,7 @@ class InboxCanvas extends StatelessWidget {
   final SyncController? sync;
   final bool wide;
   final void Function(Item item) onOpen;
-  final void Function(Item item) onMore;
+  final void Function(Item item, [Offset? at]) onMore;
   final double bottomInset;
 
   @override
@@ -55,7 +55,7 @@ class InboxCanvas extends StatelessWidget {
           item: items[i],
           sync: sync,
           onOpen: () => onOpen(items[i]),
-          onMore: () => onMore(items[i]),
+          onMore: ([at]) => onMore(items[i], at),
         ),
       );
     }
@@ -82,7 +82,7 @@ class _FreeCanvas extends StatefulWidget {
   final SyncController? sync;
   final double bottomInset;
   final void Function(Item item) onOpen;
-  final void Function(Item item) onMore;
+  final void Function(Item item, [Offset? at]) onMore;
 
   @override
   State<_FreeCanvas> createState() => _FreeCanvasState();
@@ -153,7 +153,7 @@ class _FreeCanvasState extends State<_FreeCanvas> {
                           sync: widget.sync,
                           dragging: _draggingId == item.id,
                           onOpen: () => widget.onOpen(item),
-                          onMore: () => widget.onMore(item),
+                          onMore: ([at]) => widget.onMore(item, at),
                           onMoveStart: () => setState(() => _draggingId = item.id),
                           onMoved: (delta) {
                             final next = (_positions[item.id] ?? pos) + delta;
@@ -217,7 +217,7 @@ class _DraggableCard extends StatelessWidget {
   final SyncController? sync;
   final bool dragging;
   final VoidCallback onOpen;
-  final VoidCallback onMore;
+  final void Function([Offset? at]) onMore;
   final VoidCallback onMoveStart;
   final void Function(Offset delta) onMoved;
   final VoidCallback onMoveEnd;
@@ -266,7 +266,7 @@ class InboxCanvasCard extends StatefulWidget {
   final SyncController? sync;
   final bool elevatedDrag;
   final VoidCallback onOpen;
-  final VoidCallback onMore;
+  final void Function([Offset? at]) onMore;
 
   @override
   State<InboxCanvasCard> createState() => _InboxCanvasCardState();
@@ -331,8 +331,8 @@ class _InboxCanvasCardState extends State<InboxCanvasCard> {
                   type: MaterialType.transparency,
                   child: InkWell(
                     onTap: widget.onOpen,
-                    onLongPress: widget.onMore,
-                    onSecondaryTap: widget.onMore,
+                    onLongPress: () => widget.onMore(),
+                    onSecondaryTapUp: (d) => widget.onMore(d.globalPosition),
                     hoverColor: Colors.transparent,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(Space.m + 2, Space.s + 2, Space.s + 2, Space.s + 2),
@@ -342,7 +342,12 @@ class _InboxCanvasCardState extends State<InboxCanvasCard> {
                           Row(
                             children: [
                               Icon(
-                                item.done ? AppIcons.check : typeIcon(item.type),
+                                item.done
+                                    ? AppIcons.check
+                                    : (item.isNoteLike
+                                          ? (AppIcons.resolvePageIcon(item.payload['icon'] as String?) ??
+                                                typeIcon(item.type))
+                                          : typeIcon(item.type)),
                                 size: 15,
                                 color: item.done
                                     ? colors.success
@@ -376,7 +381,7 @@ class _InboxCanvasCardState extends State<InboxCanvasCard> {
                                   padding: EdgeInsets.zero,
                                   iconSize: 16,
                                   tooltip: '更多操作',
-                                  onPressed: widget.onMore,
+                                  onPressed: () => widget.onMore(),
                                   icon: Icon(AppIcons.more, color: colors.text3),
                                 ),
                               ),

@@ -40,7 +40,10 @@ Future<bool> editTaskPlan(
   await showOverlayCard<void>(
     context: context,
     anchor: anchor,
-    builder: (context) => OverlayCard(child: _TaskPlanCard(task: task, byId: byId, result: result)),
+    builder: (context) => OverlayCard(
+      scrollable: false,
+      child: _TaskPlanCard(task: task, byId: byId, result: result),
+    ),
   );
   return result.changed;
 }

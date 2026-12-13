@@ -1511,8 +1511,9 @@ class PageEditorState extends State<PageEditor> {
             foregroundColor: colors.text3,
             backgroundColor: Colors.transparent,
             minimumSize: Size(0, desktop ? 26 : m.hitTarget),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            textStyle: AppText.caption.style,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+            alignment: Alignment.center,
+            textStyle: AppText.caption.buttonStyle,
           ),
         );
 

@@ -541,9 +541,9 @@ class InboxPageState extends State<InboxPage> {
             wide: wide,
             bottomInset: showComposer ? 92 : Space.xl,
             onOpen: _open,
-            onMore: (item) {
+            onMore: (item, [at]) {
               if (sync == null) return;
-              showItemActions(context: context, sync: sync, item: item, onOpen: _open);
+              showItemActions(context: context, sync: sync, item: item, onOpen: _open, position: at);
             },
           );
         } else {
@@ -789,9 +789,9 @@ class InboxPageState extends State<InboxPage> {
   Widget _createFab(AppColors colors, SyncController sync) {
     return PopupMenuButton<String>(
       key: const Key('inboxCreateFab'),
-      tooltip: '新建',
+      tooltip: context.t('新建', 'New'),
       position: PopupMenuPosition.over,
-      offset: const Offset(0, -(4 * 44.0 + 16 + 8)),
+      offset: const Offset(0, -(4 * 42.0 + 16 + 8)),
       onSelected: (value) => _onCreate(sync, value),
       itemBuilder: (context) => createMenuEntries(),
       child: Container(
@@ -889,7 +889,7 @@ class _ComposerState extends State<_Composer> {
             key: const Key('inboxComposerAttach'),
             tooltip: context.t('新建或添加', 'New or upload'),
             position: PopupMenuPosition.over,
-            offset: const Offset(0, -(4 * 44.0 + 16 + 8)),
+            offset: const Offset(0, -(4 * 42.0 + 16 + 8)),
             onSelected: widget.onCreate,
             itemBuilder: (context) => createMenuEntries(fileFirst: true),
             child: Container(

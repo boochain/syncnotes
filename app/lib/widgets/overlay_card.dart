@@ -156,9 +156,9 @@ class OverlayCardRoute<T> extends PopupRoute<T> {
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
-    // The curve is applied to the "open amount". Reversing the route plays it
-    // backwards, so the exit is the exact spatial reverse of the entrance.
-    final curved = CurvedAnimation(parent: animation, curve: MotionCurves.emphasizedDecelerate);
+    // Use CurveTween (no undisposed CurvedAnimation allocation in buildPage).
+    // Reversing the route traces the curve backwards for an exact spatial reverse.
+    final curved = animation.drive(CurveTween(curve: MotionCurves.emphasizedDecelerate));
     final card = capturedThemes?.wrap(builder(context)) ?? builder(context);
     return _OverlayScaffold(
       animation: curved,

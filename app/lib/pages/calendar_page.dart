@@ -663,11 +663,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               child: Center(
                 child: Text(
                   tr('今天', 'Today'),
-                  style: AppText.bodyStrong.style.copyWith(
+                  textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+                  style: AppText.bodyStrong.buttonStyle.copyWith(
                     color: colors.text,
                     fontSize: 13.5,
-                    height: 1.0,
-                    leadingDistribution: TextLeadingDistribution.even,
                   ),
                 ),
               ),

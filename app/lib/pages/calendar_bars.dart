@@ -69,12 +69,12 @@ class _MonthBarSegmentState extends State<MonthBarSegment> {
       right: s.continuesAfter ? Radius.zero : r,
     );
     final rect = barSegmentRect(s, widget.cellW);
-    final reduce = MediaQuery.disableAnimationsOf(context);
     final label = TextStyle(
       fontFamily: AppText.caption.style.fontFamily,
       fontFamilyFallback: AppText.caption.style.fontFamilyFallback,
       fontSize: widget.labelSize,
-      height: 1.1,
+      height: 1.15,
+      leadingDistribution: TextLeadingDistribution.even,
       fontWeight: FontWeight.w500,
       color: fg,
     );
@@ -101,8 +101,7 @@ class _MonthBarSegmentState extends State<MonthBarSegment> {
             child: SizedBox(
               width: rect.width,
               height: widget.height,
-              child: AnimatedContainer(
-                duration: reduce ? Duration.zero : const Duration(milliseconds: 120),
+              child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: fill,
                   borderRadius: shape,

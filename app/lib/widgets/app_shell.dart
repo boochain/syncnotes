@@ -205,16 +205,28 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       return;
     }
     setState(() => _sidebarMoving = true);
-    _drawer.reverse().whenComplete(() {
-      if (mounted) setState(() => _sidebarMoving = false);
-    });
+    _drawer
+        .animateBack(
+          0.0,
+          duration: Motion.of(context, Motion.dialogExit),
+          curve: MotionCurves.emphasizedAccelerate,
+        )
+        .whenComplete(() {
+          if (mounted) setState(() => _sidebarMoving = false);
+        });
   }
 
   void _openDrawer() {
     setState(() => _sidebarMoving = true);
-    _drawer.forward().whenComplete(() {
-      if (mounted) setState(() => _sidebarMoving = false);
-    });
+    _drawer
+        .animateTo(
+          1.0,
+          duration: Motion.of(context, Motion.dialogEnter),
+          curve: MotionCurves.emphasizedDecelerate,
+        )
+        .whenComplete(() {
+          if (mounted) setState(() => _sidebarMoving = false);
+        });
   }
 
   void _onDrawerDragUpdate(DragUpdateDetails d, double drawerWidth) {
@@ -233,7 +245,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
   void toggleSidebar() {
     if (!_wide) {
-      if (_drawer.isDismissed) {
+      if (_drawer.value < 0.5) {
         _openDrawer();
       } else {
         _closeDrawer();
@@ -251,7 +263,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
   bool stepUp() {
     if (!_wide && _drawer.value > 0) {
-      _drawer.reverse();
+      _closeDrawer();
       return true;
     }
     if (_dest == ShellDestination.inbox && (_inbox.currentState?.handleBack() ?? false)) {
@@ -396,7 +408,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       animation: _drawer,
       builder: (context, _) {
         if (_drawer.value == 0) return const SizedBox.shrink();
-        final eased = MotionCurves.emphasizedDecelerate.transform(_drawer.value);
+        // Keep _drawer.value 1:1 with finger drag; tap open/close applies
+        // official easing via _drawer.animateTo.
+        final progress = _drawer.value;
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
           onHorizontalDragUpdate: (d) => _onDrawerDragUpdate(d, drawerWidth),
@@ -406,14 +420,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
               GestureDetector(
                 onTap: _closeDrawer,
                 child: ColoredBox(
-                  color: colors.scrim.withValues(alpha: colors.scrim.a * eased),
+                  color: colors.scrim.withValues(alpha: colors.scrim.a * progress),
                   child: const SizedBox.expand(),
                 ),
               ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: Transform.translate(
-                  offset: Offset(-drawerWidth * (1 - eased), 0),
+                  offset: Offset(-drawerWidth * (1 - progress), 0),
                   child: Material(
                     elevation: 0,
                     color: colors.sidebar,

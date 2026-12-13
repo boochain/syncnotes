@@ -26,19 +26,19 @@ void main() {
     expect(AppText.body.style.fontFamily, 'Noto Sans SC');
   });
 
-  test('motion exits are shorter than or equal to enters and stay snappy', () {
-    expect(Motion.pageExit <= Motion.pageEnter, isTrue);
-    expect(Motion.dialogExit <= Motion.dialogEnter, isTrue);
-    expect(Motion.menuExit <= Motion.menuEnter, isTrue);
-    // M3 medium2; exits reverse the enter, so they share the duration.
-    expect(Motion.pageEnter, const Duration(milliseconds: 300));
-    expect(Motion.pageExit, Motion.pageEnter);
-    expect(Motion.dialogExit, Motion.dialogEnter);
+  test('motion uses Flutter official presets with faster exits than enters', () {
+    expect(Motion.pageExit < Motion.pageEnter, isTrue);
+    expect(Motion.dialogExit < Motion.dialogEnter, isTrue);
+    expect(Motion.menuExit < Motion.menuEnter, isTrue);
+    expect(Motion.pageEnter, const Duration(milliseconds: 280));
+    expect(Motion.pageExit, const Duration(milliseconds: 220));
+    expect(Motion.dialogEnter, const Duration(milliseconds: 240));
+    expect(Motion.dialogExit, const Duration(milliseconds: 180));
     expect(Motion.hover, const Duration(milliseconds: 100));
-    expect(Motion.listInsert, const Duration(milliseconds: 250));
-    expect(Motion.listRemove, const Duration(milliseconds: 200));
-    expect(MotionCurves.emphasizedDecelerate, const Cubic(0.05, 0.7, 0.1, 1.0));
-    expect(MotionCurves.emphasizedAccelerate, const Cubic(0.3, 0.0, 0.8, 0.15));
+    expect(Motion.listInsert, const Duration(milliseconds: 220));
+    expect(Motion.listRemove, const Duration(milliseconds: 180));
+    expect(MotionCurves.emphasizedDecelerate, Curves.easeOutCubic);
+    expect(MotionCurves.emphasizedAccelerate, Curves.easeInCubic);
   });
 
   test('component metrics follow v0.8.5 desktop tactile geometry and Material 3 on phones', () {
@@ -55,9 +55,9 @@ void main() {
     expect(AppColors.light.canvas != AppColors.light.elevated, isTrue);
     expect(AppColors.dark.sidebar != AppColors.dark.canvas, isTrue);
     expect(AppColors.dark.canvas != AppColors.dark.elevated, isTrue);
-    // 120Hz spring definitions are critically damped / positive stiffness.
+    // Critically damped official Flutter springs (ratio = 1.0, positive stiffness).
     expect(Springs.snappy.stiffness, greaterThan(300));
-    expect(Springs.scroll.damping, greaterThan(15));
+    expect(Springs.drawer.damping, greaterThan(30));
     // The completed bar fits inside the row's leading padding.
     expect(d.doneBar < d.rowPadH, isTrue);
     expect(m.doneBar < m.rowPadH, isTrue);

@@ -52,14 +52,8 @@ class SharedAxisSwitcher extends StatelessWidget {
           Stack(fit: StackFit.expand, children: [...previous, ?current]),
       transitionBuilder: (child, animation) {
         final isolated = RepaintBoundary(child: child);
-        final outFade = CurvedAnimation(
-          parent: animation,
-          curve: const Interval(0.70, 1.0),
-        );
-        final inFade = CurvedAnimation(
-          parent: animation,
-          curve: const Interval(0.0, 0.45),
-        );
+        final outFade = animation.drive(CurveTween(curve: const Interval(0.70, 1.0)));
+        final inFade = animation.drive(CurveTween(curve: const Interval(0.0, 0.45)));
         return AnimatedBuilder(
           animation: animation,
           child: isolated,
@@ -122,14 +116,12 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
     duration: Motion.pageEnter,
     reverseDuration: Motion.pageExit,
   );
-  late final Animation<double> _curved = CurvedAnimation(
+  late final CurvedAnimation _curved = CurvedAnimation(
     parent: _c,
     curve: MotionCurves.emphasizedDecelerate,
-    reverseCurve: MotionCurves.emphasizedDecelerate.flipped,
   );
-  late final Animation<double> _fgFade = CurvedAnimation(
-    parent: _curved,
-    curve: const Interval(0.0, 0.42),
+  late final Animation<double> _fgFade = _curved.drive(
+    CurveTween(curve: const Interval(0.0, 0.42)),
   );
   Widget? _held;
   Rect? _heldOrigin;
@@ -170,6 +162,7 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
 
   @override
   void dispose() {
+    _curved.dispose();
     _c.dispose();
     super.dispose();
   }

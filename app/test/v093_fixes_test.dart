@@ -8,6 +8,7 @@ import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
 import 'package:syncnotes/theme/app_icons.dart';
+import 'package:syncnotes/theme/motion.dart';
 import 'package:syncnotes/theme/theme.dart';
 import 'package:syncnotes/theme/typography.dart';
 import 'package:syncnotes/widgets/item_card.dart';
@@ -167,9 +168,22 @@ void main() {
     expect(find.byKey(const Key('menuItem-9')), findsOneWidget);
   });
 
-  test('Bug 8: button text styles use even leading distribution and 1.0 line height', () {
+  test('Bug 8: button text styles use even leading distribution and balanced 1.2 height', () {
     expect(AppText.body.style.leadingDistribution, TextLeadingDistribution.even);
     expect(AppText.bodyStrong.buttonStyle.leadingDistribution, TextLeadingDistribution.even);
-    expect(AppText.bodyStrong.buttonStyle.height, 1.0);
+    expect(AppText.bodyStrong.buttonStyle.height, 1.2);
+    expect(FontTokens.buttonTextHeightBehavior.applyHeightToFirstAscent, isTrue);
+    expect(FontTokens.buttonTextHeightBehavior.applyHeightToLastDescent, isTrue);
+  });
+
+  test('Motion uses Flutter official presets with faster exits than entrances', () {
+    expect(MotionCurves.emphasizedDecelerate, Curves.easeOutCubic);
+    expect(MotionCurves.emphasizedAccelerate, Curves.easeInCubic);
+    expect(MotionCurves.emphasized, Curves.easeInOutCubic);
+    expect(MotionCurves.standard, Curves.fastOutSlowIn);
+    expect(MotionCurves.easyEase, Curves.easeInOut);
+    expect(Motion.pageExit, lessThan(Motion.pageEnter));
+    expect(Motion.dialogExit, lessThan(Motion.dialogEnter));
+    expect(Motion.menuExit, lessThan(Motion.menuEnter));
   });
 }

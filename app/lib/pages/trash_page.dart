@@ -312,16 +312,20 @@ class TrashPageState extends State<TrashPage> {
           context.t('已选 ${_selected.length} 项', '${_selected.length} selected'),
           style: AppText.bodyStrong.style.copyWith(color: colors.accent),
         ),
-        FilledButton(
-          key: const Key('trashRestoreSelected'),
-          onPressed: _selected.isEmpty ? null : () => _restore(sync, List.of(_selected), anchor: globalRectOf(context)),
-          child: Text(context.t('恢复', 'Restore')),
+        Builder(
+          builder: (btnCtx) => FilledButton(
+            key: const Key('trashRestoreSelected'),
+            onPressed: _selected.isEmpty ? null : () => _restore(sync, List.of(_selected), anchor: globalRectOf(btnCtx)),
+            child: Text(context.t('恢复', 'Restore')),
+          ),
         ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: colors.danger),
-          key: const Key('trashPurgeSelected'),
-          onPressed: _selected.isEmpty ? null : () => _purge(sync, List.of(_selected), anchor: globalRectOf(context)),
-          child: Text(context.t('永久删除', 'Delete')),
+        Builder(
+          builder: (btnCtx) => TextButton(
+            style: TextButton.styleFrom(foregroundColor: colors.danger),
+            key: const Key('trashPurgeSelected'),
+            onPressed: _selected.isEmpty ? null : () => _purge(sync, List.of(_selected), anchor: globalRectOf(btnCtx)),
+            child: Text(context.t('永久删除', 'Delete')),
+          ),
         ),
         TextButton(
           key: const Key('trashClearSelection'),

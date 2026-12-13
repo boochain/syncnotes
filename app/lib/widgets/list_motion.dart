@@ -113,6 +113,10 @@ class MotionRow extends StatefulWidget {
 
 class _MotionRowState extends State<MotionRow> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this);
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _c,
+    curve: MotionCurves.emphasizedDecelerate,
+  );
   // Fixed at mount: later rebuilds of the list must not cut an animation.
   late final bool _entering = widget.entering && !widget.leaving;
   late final bool _leaving = widget.leaving;
@@ -144,6 +148,7 @@ class _MotionRowState extends State<MotionRow> with SingleTickerProviderStateMix
 
   @override
   void dispose() {
+    _curved.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -151,14 +156,12 @@ class _MotionRowState extends State<MotionRow> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     if ((!_entering && !_leaving) || _settled) return widget.child;
-    final curve = _leaving ? MotionCurves.emphasizedAccelerate.flipped : MotionCurves.emphasizedDecelerate;
-    final a = CurvedAnimation(parent: _c, curve: curve);
     return IgnorePointer(
       ignoring: _leaving,
       child: SizeTransition(
-        sizeFactor: a,
+        sizeFactor: _curved,
         alignment: Alignment.topCenter,
-        child: FadeTransition(opacity: a, child: widget.child),
+        child: FadeTransition(opacity: _curved, child: widget.child),
       ),
     );
   }

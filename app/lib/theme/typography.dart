@@ -96,9 +96,10 @@ abstract final class FontTokens {
     ...activeFallback,
     'monospace',
   ];
+  /// Preserves even leading distribution across CJK and Latin single-line labels.
   static const buttonTextHeightBehavior = TextHeightBehavior(
-    applyHeightToFirstAscent: false,
-    applyHeightToLastDescent: false,
+    applyHeightToFirstAscent: true,
+    applyHeightToLastDescent: true,
     leadingDistribution: TextLeadingDistribution.even,
   );
 }
@@ -122,8 +123,10 @@ class TypeStyle {
   );
 
   /// Optically centered single-line style for buttons, pills, tabs and chips.
+  /// Uses 1.2 line-height with even leading so neither Noto Sans SC nor WenKai
+  /// triggers negative leading clipping or baseline drift.
   TextStyle get buttonStyle => style.copyWith(
-    height: 1.0,
+    height: 1.2,
     leadingDistribution: TextLeadingDistribution.even,
   );
 }

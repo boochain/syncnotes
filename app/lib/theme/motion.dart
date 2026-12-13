@@ -3,34 +3,34 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-/// Motion tokens, curves, and 120Hz-ready spring physics.
+/// Standard motion durations, Flutter built-in easing presets, and critically
+/// damped spring physics.
 ///
-/// Durations follow Material 3 / Fluent 2 tokens. Exit animations reverse the
-/// enter curve so elements travel back along the exact path they arrived on.
-/// Interactive gestures (card swipe snapback, drawer fling, scroll bounce)
-/// use velocity-preserving [SpringDescription] physics so 90Hz/120Hz/144Hz
-/// displays render smooth sub-frame trajectories without velocity jumps.
+/// Uses Flutter's official built-in curves ([Curves.easeOutCubic],
+/// [Curves.easeInCubic], [Curves.easeInOutCubic], [Curves.fastOutSlowIn],
+/// [Curves.easeInOut]) rather than hand-tweaked Bézier curves, with exit
+/// transitions slightly faster than entrances per Material 3 / Apple HIG.
 abstract final class Motion {
-  static const short1 = Duration(milliseconds: 50);
+  static const short1 = Duration(milliseconds: 60);
   static const short2 = Duration(milliseconds: 100);
-  static const short3 = Duration(milliseconds: 150);
-  static const short4 = Duration(milliseconds: 200);
-  static const medium1 = Duration(milliseconds: 250);
-  static const medium2 = Duration(milliseconds: 300);
-  static const medium3 = Duration(milliseconds: 350);
-  static const medium4 = Duration(milliseconds: 400);
+  static const short3 = Duration(milliseconds: 140);
+  static const short4 = Duration(milliseconds: 180);
+  static const medium1 = Duration(milliseconds: 220);
+  static const medium2 = Duration(milliseconds: 240);
+  static const medium3 = Duration(milliseconds: 280);
+  static const medium4 = Duration(milliseconds: 320);
 
-  /// Full-screen page push/pop.
-  static const pageEnter = medium2;
-  static const pageExit = medium2;
+  /// Full-screen page push/pop (enter 280ms, exit 220ms).
+  static const pageEnter = medium3;
+  static const pageExit = medium1;
 
-  /// Dialog / sheet grows from its trigger and shrinks back on close.
+  /// Dialog / sheet enter & exit (enter 240ms, exit 180ms).
   static const dialogEnter = medium2;
-  static const dialogExit = medium2;
+  static const dialogExit = short4;
 
-  /// Menus and context menus.
+  /// Menus and context menus (enter 180ms, exit 140ms).
   static const menuEnter = short4;
-  static const menuExit = short4;
+  static const menuExit = short3;
 
   /// Sidebar collapse / expand width.
   static const sidebar = medium2;
@@ -51,7 +51,7 @@ abstract final class Motion {
   static const swipeSettle = short4;
 
   /// Calendar month change: shared axis X.
-  static const monthChange = medium2;
+  static const monthChange = Duration(milliseconds: 250);
 
   /// Shared axis slide distance in logical pixels.
   static const sharedAxisSlide = 24.0;
@@ -63,41 +63,34 @@ abstract final class Motion {
   static bool reduced(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 }
 
-/// Critically-damped springs tuned for 120Hz high-refresh displays.
+/// Official critically-damped Flutter springs (ratio = 1.0, zero overshoot).
 abstract final class Springs {
-  /// Snappy gesture return (swipe snapback, button/card release) — zero overshoot.
-  static const snappy = SpringDescription(mass: 1.0, stiffness: 460.0, damping: 38.0);
+  /// Snappy gesture return (swipe snapback, card release).
+  static final snappy = SpringDescription.withDampingRatio(
+    mass: 1.0,
+    stiffness: 400.0,
+    ratio: 1.0,
+  );
 
   /// Smooth drawer / sheet settle inheriting finger velocity.
-  static const drawer = SpringDescription(mass: 1.0, stiffness: 340.0, damping: 32.0);
-
-  /// Tactile scroll overscroll bounce on 120Hz touch displays.
-  static const scroll = SpringDescription(mass: 0.5, stiffness: 220.0, damping: 23.0);
+  static final drawer = SpringDescription.withDampingRatio(
+    mass: 1.0,
+    stiffness: 360.0,
+    ratio: 1.0,
+  );
 }
 
-/// Material 3 / Apple HIG easing curves.
+/// Flutter's official built-in easing presets (no custom hand-rolled Cubics).
 abstract final class MotionCurves {
-  static const emphasizedDecelerate = Cubic(0.05, 0.7, 0.1, 1.0);
-  static const emphasizedAccelerate = Cubic(0.3, 0.0, 0.8, 0.15);
-  static const emphasized = Curves.easeInOutCubicEmphasized;
-  static const standard = Cubic(0.2, 0.0, 0, 1.0);
-  static const easyEase = Cubic(0.33, 0.0, 0.67, 1.0);
+  static const Curve emphasizedDecelerate = Curves.easeOutCubic;
+  static const Curve emphasizedAccelerate = Curves.easeInCubic;
+  static const Curve emphasized = Curves.easeInOutCubic;
+  static const Curve standard = Curves.fastOutSlowIn;
+  static const Curve easyEase = Curves.easeInOut;
 }
 
-/// 120Hz-friendly touch scroll physics with responsive spring return.
-class HighRefreshBouncingPhysics extends BouncingScrollPhysics {
-  const HighRefreshBouncingPhysics({super.parent});
-
-  @override
-  SpringDescription get spring => Springs.scroll;
-
-  @override
-  HighRefreshBouncingPhysics applyTo(ScrollPhysics? ancestor) =>
-      HighRefreshBouncingPhysics(parent: buildParent(ancestor));
-}
-
-/// Unified scroll behavior across Android (120Hz elastic bounce), desktop and
-/// web (smooth trackpad/wheel clamping without glow artifacts).
+/// Unified scroll behavior using Flutter's official platform scroll physics
+/// (BouncingScrollPhysics on touch mobile, ClampingScrollPhysics on desktop/web).
 class AppScrollBehavior extends MaterialScrollBehavior {
   const AppScrollBehavior();
 
@@ -114,7 +107,7 @@ class AppScrollBehavior extends MaterialScrollBehavior {
   ScrollPhysics getScrollPhysics(BuildContext context) {
     final platform = getPlatform(context);
     if (!kIsWeb && (platform == TargetPlatform.android || platform == TargetPlatform.iOS)) {
-      return const HighRefreshBouncingPhysics(parent: AlwaysScrollableScrollPhysics());
+      return const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
     }
     return const ClampingScrollPhysics();
   }

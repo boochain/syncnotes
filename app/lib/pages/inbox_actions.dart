@@ -291,6 +291,7 @@ Future<void> showMovePicker({required BuildContext context, required SyncControl
     builder: (context) {
       final colors = AppColors.ofContext(context);
       return OverlayCard(
+        scrollable: false,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 420, maxWidth: 400),
           child: Column(
@@ -497,69 +498,66 @@ class _TagEditorState extends State<_TagEditor> {
       for (final (tag, _) in allTags(widget.sync.items.values))
         if (!_has(tag)) tag,
     ].take(12).toList();
-    return Padding(
-      padding: const EdgeInsets.all(Space.l),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(context.t('标签', 'Tags'), style: AppText.title.style.copyWith(color: colors.text)),
-          const SizedBox(height: Space.m),
-          if (_tags.isNotEmpty)
-            Wrap(
-              spacing: Space.xs,
-              runSpacing: Space.xs,
-              children: [
-                for (final tag in _tags)
-                  InputChip(
-                    key: Key('tagChip-$tag'),
-                    label: Text('#$tag'),
-                    onDeleted: () => setState(
-                      () => _tags = [
-                        for (final t in _tags)
-                          if (t != tag) t,
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          const SizedBox(height: Space.s),
-          TextField(
-            key: const Key('tagField'),
-            controller: _field,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: context.t('输入标签，回车添加；逗号或空格可分隔', 'Type tags separated by spaces or commas, press Enter'),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
-            ),
-            onSubmitted: (v) => _add(v),
-          ),
-          if (suggestions.isNotEmpty) ...[
-            const SizedBox(height: Space.s),
-            Wrap(
-              spacing: Space.xs,
-              runSpacing: Space.xs,
-              children: [
-                for (final tag in suggestions)
-                  ActionChip(key: Key('tagSuggest-$tag'), label: Text('#$tag'), onPressed: () => _add(tag)),
-              ],
-            ),
-          ],
-          const SizedBox(height: Space.m),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(context.t('标签', 'Tags'), style: AppText.title.style.copyWith(color: colors.text)),
+        const SizedBox(height: Space.m),
+        if (_tags.isNotEmpty)
+          Wrap(
+            spacing: Space.xs,
+            runSpacing: Space.xs,
             children: [
-              TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
-              const SizedBox(width: Space.s),
-              FilledButton(
-                key: const Key('tagSave'),
-                onPressed: () => Navigator.pop(context, normalizeTags([..._tags, _field.text])),
-                child: Text(context.t('保存', 'Save')),
-              ),
+              for (final tag in _tags)
+                InputChip(
+                  key: Key('tagChip-$tag'),
+                  label: Text('#$tag'),
+                  onDeleted: () => setState(
+                    () => _tags = [
+                      for (final t in _tags)
+                        if (t != tag) t,
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        const SizedBox(height: Space.s),
+        TextField(
+          key: const Key('tagField'),
+          controller: _field,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: context.t('输入标签，回车添加；逗号或空格可分隔', 'Type tags separated by spaces or commas, press Enter'),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
+          ),
+          onSubmitted: (v) => _add(v),
+        ),
+        if (suggestions.isNotEmpty) ...[
+          const SizedBox(height: Space.s),
+          Wrap(
+            spacing: Space.xs,
+            runSpacing: Space.xs,
+            children: [
+              for (final tag in suggestions)
+                ActionChip(key: Key('tagSuggest-$tag'), label: Text('#$tag'), onPressed: () => _add(tag)),
             ],
           ),
         ],
-      ),
+        const SizedBox(height: Space.m),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
+            const SizedBox(width: Space.s),
+            FilledButton(
+              key: const Key('tagSave'),
+              onPressed: () => Navigator.pop(context, normalizeTags([..._tags, _field.text])),
+              child: Text(context.t('保存', 'Save')),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
