@@ -120,7 +120,12 @@ async fn startup_auto_migrates_sibling_v08_dir_preserving_login_recovery_and_blo
     // 2. Pull migrated user items.
     let (status, pull_body) = call(&app, &session, "POST", "/v1/sync/pull", Some(&auth), json!({})).await;
     assert_eq!(status, 200, "{pull_body}");
-    let items = pull_body["items"].as_array().unwrap();
+    let msgs = pull_body.as_array().unwrap();
+    let items: Vec<&Value> = msgs
+        .iter()
+        .filter(|m| m["type"] == "apply")
+        .map(|m| &m["item"])
+        .collect();
     assert_eq!(items.len(), 3);
     assert!(items.iter().any(|i| i["id"] == "note-root" && i["payload"]["body"] == "来自 0.8.5 的内容"));
     assert!(items.iter().any(|i| i["id"] == "task-root" && i["type"] == "task"));
