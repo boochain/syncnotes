@@ -415,11 +415,35 @@ fn convert_v08_blocks(rows: Vec<V08BlockRow>) -> (Vec<Item>, Vec<(String, String
                 && !payload_sub.is_empty()
                 && is_rich_block_subtype(&payload_sub));
 
+        let is_legacy_calendar = raw_kind == "unknown"
+            && (payload.get("start_date").is_some()
+                || payload.get("billing").is_some()
+                || matches!(
+                    payload.get("role").and_then(|v| v.as_str()),
+                    Some("event" | "subscription" | "important" | "countdown")
+                ));
+
         let item_type = if is_child_editor_block {
             "block".to_string()
+        } else if is_legacy_calendar {
+            "calendar".to_string()
         } else {
             raw_kind.to_string()
         };
+
+        if payload.get("completed") == Some(&json!(true)) && payload.get("done").is_none() {
+            payload["done"] = json!(true);
+        }
+        if let Some(sx) = payload.get("sticky_x").cloned() {
+            if payload.get("canvas_x").is_none() {
+                payload["canvas_x"] = sx;
+            }
+        }
+        if let Some(sy) = payload.get("sticky_y").cloned() {
+            if payload.get("canvas_y").is_none() {
+                payload["canvas_y"] = sy;
+            }
+        }
 
         if item_type == "block" {
             let norm = if payload_sub.is_empty() {
