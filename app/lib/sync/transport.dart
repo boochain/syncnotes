@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 
+import '../platform/support.dart';
 import 'url.dart';
 
 class PinMismatch implements Exception {
@@ -65,9 +67,38 @@ class Transport {
   static final _rng = Random.secure();
 
   static const requestTimeout = Duration(seconds: 12);
+  final Set<Timer> _timers = {};
+
+  /// Enforces [duration] in production while avoiding untracked FakeTimers
+  /// inside Flutter widget tests (which fail `!timersPending` on dispose).
+  Future<T> _timed<T>(Future<T> future, [Duration duration = requestTimeout]) {
+    if (inFlutterTest) return future;
+    final completer = Completer<T>();
+    late final Timer timer;
+    timer = Timer(duration, () {
+      _timers.remove(timer);
+      if (!completer.isCompleted) {
+        completer.completeError(TimeoutException('请求超时', duration));
+      }
+    });
+    _timers.add(timer);
+    future.then(
+      (value) {
+        timer.cancel();
+        _timers.remove(timer);
+        if (!completer.isCompleted) completer.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        timer.cancel();
+        _timers.remove(timer);
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      },
+    );
+    return completer.future;
+  }
 
   Future<HealthInfo> health() async {
-    final res = await _http.get(Uri.parse('$baseUrl/health')).timeout(requestTimeout);
+    final res = await _timed(_http.get(Uri.parse('$baseUrl/health')));
     if (res.statusCode != 200) {
       throw TransportError(res.statusCode, res.body);
     }
@@ -98,11 +129,13 @@ class Transport {
 
     final kp = await _x25519.newKeyPair();
     final pub = await kp.extractPublicKey();
-    final res = await _http.post(
-      Uri.parse('$baseUrl/v1/open'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'client_eph_pub': base64Encode(pub.bytes)}),
-    ).timeout(requestTimeout);
+    final res = await _timed(
+      _http.post(
+        Uri.parse('$baseUrl/v1/open'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'client_eph_pub': base64Encode(pub.bytes)}),
+      ),
+    );
     if (res.statusCode != 200) {
       throw TransportError(res.statusCode, res.body);
     }
@@ -155,15 +188,17 @@ class Transport {
         'body': ?body,
       };
       final (nonce, ciphertext) = await _seal(utf8.encode(jsonEncode(inner)));
-      final res = await _http.post(
-        Uri.parse('$baseUrl/v1/call'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'session_id': sessionId,
-          'nonce': base64Encode(nonce),
-          'ciphertext': base64Encode(ciphertext),
-        }),
-      ).timeout(requestTimeout);
+      final res = await _timed(
+        _http.post(
+          Uri.parse('$baseUrl/v1/call'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'session_id': sessionId,
+            'nonce': base64Encode(nonce),
+            'ciphertext': base64Encode(ciphertext),
+          }),
+        ),
+      );
       if (res.statusCode == 401) {
         throw const _SessionExpired();
       }
@@ -223,8 +258,8 @@ class Transport {
     } else {
       req.bodyBytes = sealed;
     }
-    final res = await _http.send(req).timeout(requestTimeout);
-    final bytes = await res.stream.toBytes().timeout(const Duration(seconds: 60));
+    final res = await _timed(_http.send(req));
+    final bytes = await _timed(res.stream.toBytes(), const Duration(seconds: 60));
     return (
       status: res.statusCode,
       headers: {for (final e in res.headers.entries) e.key.toLowerCase(): e.value},
@@ -265,6 +300,10 @@ class Transport {
       List<int>.generate(n, (_) => _rng.nextInt(256), growable: false);
 
   void close() {
+    for (final t in _timers.toList()) {
+      t.cancel();
+    }
+    _timers.clear();
     if (_ownsHttp) _http.close();
   }
 }
