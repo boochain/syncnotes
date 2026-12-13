@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../editor/page_tree.dart';
+import '../l10n/strings.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../theme/app_icons.dart';
@@ -12,6 +15,7 @@ import 'destination.dart';
 import 'focus_visible.dart';
 import 'frost.dart';
 import 'ui.dart';
+import 'user_avatar.dart';
 
 /// v0.8.5 / Linear style navigation pane: account header with live sync ring,
 /// quick-switch search pill with Ctrl+K hint, primary destinations with capsule
@@ -37,6 +41,9 @@ class AppSidebar extends StatelessWidget {
     this.windowExpanded,
     this.onToggleWindow,
     this.username,
+    this.avatarBytes,
+    this.avatarColorHex,
+    this.onAvatarTap,
     this.statusLabel,
     this.statusColor,
     this.onToggleTheme,
@@ -61,6 +68,9 @@ class AppSidebar extends StatelessWidget {
   final bool? windowExpanded;
   final VoidCallback? onToggleWindow;
   final String? username;
+  final Uint8List? avatarBytes;
+  final String? avatarColorHex;
+  final VoidCallback? onAvatarTap;
   final String? statusLabel;
   final Color? statusColor;
   final VoidCallback? onToggleTheme;
@@ -98,13 +108,13 @@ class AppSidebar extends StatelessWidget {
             children: [
               _account(context, colors),
               if (!collapsed && onQuickSwitch != null)
-                Padding(padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.s + 2), child: _search(colors))
+                Padding(padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.s + 2), child: _search(context, colors))
               else if (onQuickSwitch != null)
                 _railButton(
                   colors,
                   key: const Key('sidebarQuickSwitch'),
                   icon: AppIcons.search,
-                  tooltip: '搜索 (Ctrl+K)',
+                  tooltip: context.t('搜索 (Ctrl+K)', 'Search (Ctrl+K)'),
                   onTap: onQuickSwitch!,
                 ),
               Expanded(
@@ -114,8 +124,8 @@ class AppSidebar extends StatelessWidget {
                     for (final dest in _primary) _row(context, colors, dest),
                     if (!collapsed) ...[
                       const SizedBox(height: Space.l),
-                      _sectionHeader(colors),
-                      if (pages.isEmpty) _emptyPages(colors),
+                      _sectionHeader(context, colors),
+                      if (pages.isEmpty) _emptyPages(context, colors),
                       for (final entry in pages) _pageRow(context, colors, entry),
                     ],
                   ],
@@ -125,7 +135,7 @@ class AppSidebar extends StatelessWidget {
                 padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, 0),
                 child: Column(children: [for (final dest in _secondary) _row(context, colors, dest)]),
               ),
-              _utilities(colors),
+              _utilities(context, colors),
             ],
           ),
         ),
@@ -144,30 +154,16 @@ class AppSidebar extends StatelessWidget {
 
   Widget _account(BuildContext context, AppColors colors) {
     final name = (username == null || username!.isEmpty) ? 'SyncNotes' : username!;
-    final initial = name.characters.first.toUpperCase();
     final dot = statusColor ?? colors.text3;
-    final avatar = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colors.accentFill,
-            shape: BoxShape.circle,
-            boxShadow: colors.isDark
-                ? null
-                : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.25), blurRadius: 6, offset: const Offset(0, 2))],
-          ),
-          child: Text(initial, style: AppText.title.style.copyWith(color: colors.onAccent, height: 1, fontSize: 15)),
-        ),
-        Positioned(
-          right: -2,
-          bottom: -2,
-          child: StatusDot(color: dot, size: 11, ring: colors.sidebar),
-        ),
-      ],
+    final avatar = UserAvatar(
+      key: const Key('sidebarAvatar'),
+      username: name,
+      avatarBytes: avatarBytes,
+      avatarColorHex: avatarColorHex,
+      size: 32,
+      statusColor: dot,
+      statusRingColor: colors.sidebar,
+      onTap: onAvatarTap,
     );
     if (collapsed) {
       return Padding(
@@ -210,14 +206,16 @@ class AppSidebar extends StatelessWidget {
           if (onToggleTheme != null)
             _iconButton(
               key: const Key('sidebarThemeToggle'),
-              tooltip: colors.isDark ? '切换到浅色' : '切换到深色',
+              tooltip: colors.isDark
+                  ? context.t('切换到浅色', 'Switch to light mode')
+                  : context.t('切换到深色', 'Switch to dark mode'),
               icon: colors.isDark ? AppIcons.lightMode : AppIcons.darkMode,
               onPressed: onToggleTheme!,
             ),
           if (wide)
             _iconButton(
               key: const Key('sidebarToggle'),
-              tooltip: '收起侧边栏 (Ctrl+\\)',
+              tooltip: context.t('收起侧边栏 (Ctrl+\\)', 'Collapse sidebar (Ctrl+\\)'),
               icon: AppIcons.sidebarCollapse,
               onPressed: onToggleCollapsed,
             ),
@@ -226,7 +224,7 @@ class AppSidebar extends StatelessWidget {
     );
   }
 
-  Widget _search(AppColors colors) {
+  Widget _search(BuildContext context, AppColors colors) {
     final radius = wide ? Radii.medium : Radii.pill;
     return Material(
       color: colors.isDark ? colors.elevated : colors.background,
@@ -237,7 +235,7 @@ class AppSidebar extends StatelessWidget {
           border: Border.all(color: colors.separator.withValues(alpha: colors.isDark ? 0.8 : 0.9)),
         ),
         child: Tooltip(
-          message: '快速跳转（Ctrl K）',
+          message: context.t('快速跳转（Ctrl K）', 'Quick switch (Ctrl+K)'),
           child: InkWell(
             key: const Key('sidebarQuickSwitch'),
             onTap: onQuickSwitch,
@@ -253,7 +251,10 @@ class AppSidebar extends StatelessWidget {
                   ),
                   SizedBox(width: wide ? Space.s + 2 : Space.m),
                   Expanded(
-                    child: Text('搜索…', style: AppText.body.style.copyWith(color: colors.text3, fontSize: 13.5)),
+                    child: Text(
+                      context.t('搜索…', 'Search…'),
+                      style: AppText.body.style.copyWith(color: colors.text3, fontSize: 13.5),
+                    ),
                   ),
                   if (wide) const KeyCap('Ctrl K'),
                 ],
@@ -265,18 +266,21 @@ class AppSidebar extends StatelessWidget {
     );
   }
 
-  Widget _sectionHeader(AppColors colors) {
+  Widget _sectionHeader(BuildContext context, AppColors colors) {
     return Padding(
       padding: EdgeInsets.only(left: wide ? Space.s + 2 : Space.l, bottom: Space.xs),
       child: Row(
         children: [
           Expanded(
-            child: Text('页面', style: AppText.label.style.copyWith(color: colors.text3)),
+            child: Text(
+              context.t('页面', 'Pages'),
+              style: AppText.label.style.copyWith(color: colors.text3),
+            ),
           ),
           if (onCreatePage != null)
             _iconButton(
               key: const Key('sidebarNewPage'),
-              tooltip: '新建页面',
+              tooltip: context.t('新建页面', 'New page'),
               icon: AppIcons.add,
               onPressed: onCreatePage!,
               size: 26,
@@ -286,7 +290,7 @@ class AppSidebar extends StatelessWidget {
     );
   }
 
-  Widget _emptyPages(AppColors colors) {
+  Widget _emptyPages(BuildContext context, AppColors colors) {
     if (onCreatePage == null) return const SizedBox.shrink();
     return _NavSurface(
       selected: false,
@@ -297,25 +301,34 @@ class AppSidebar extends StatelessWidget {
           const SizedBox(width: Space.s + 2),
           SizedBox(width: 20, child: Icon(AppIcons.pageAdd, size: 18, color: colors.text3)),
           const SizedBox(width: Space.s + 2),
-          Text('新建第一个页面', style: AppText.body.style.copyWith(color: colors.text3)),
+          Expanded(
+            child: Text(
+              context.t('新建第一个页面', 'Create first page'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.body.style.copyWith(color: colors.text3),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _utilities(AppColors colors) {
+  Widget _utilities(BuildContext context, AppColors colors) {
     final window = onToggleWindow == null
         ? null
         : _iconButton(
             key: const Key('windowSizeToggle'),
-            tooltip: (windowExpanded ?? true) ? '收起为小窗' : '展开窗口',
+            tooltip: (windowExpanded ?? true)
+                ? context.t('收起为小窗', 'Compact window')
+                : context.t('展开窗口', 'Expand window'),
             icon: (windowExpanded ?? true) ? AppIcons.windowCompact : AppIcons.windowExpand,
             onPressed: onToggleWindow!,
           );
     final expand = (wide && collapsed)
         ? _iconButton(
             key: const Key('sidebarToggle'),
-            tooltip: '展开侧边栏 (Ctrl+\\)',
+            tooltip: context.t('展开侧边栏 (Ctrl+\\)', 'Expand sidebar (Ctrl+\\)'),
             icon: AppIcons.sidebarExpand,
             onPressed: onToggleCollapsed,
           )

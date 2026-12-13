@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import 'models.dart';
@@ -38,12 +39,12 @@ String priorityWire(ItemPriority p) => switch (p) {
 };
 
 String priorityLabel(ItemPriority p) => switch (p) {
-  ItemPriority.urgent => '紧急',
-  ItemPriority.important => '重要',
-  ItemPriority.todo => '待办',
-  ItemPriority.idea => '灵感',
-  ItemPriority.memo => '备忘',
-  ItemPriority.standard => '默认',
+  ItemPriority.urgent => tr('紧急', 'Urgent'),
+  ItemPriority.important => tr('重要', 'Important'),
+  ItemPriority.todo => tr('待办', 'To-do'),
+  ItemPriority.idea => tr('灵感', 'Idea'),
+  ItemPriority.memo => tr('备忘', 'Memo'),
+  ItemPriority.standard => tr('默认', 'Default'),
 };
 
 Color priorityColor(ItemPriority p, AppColors colors) => switch (p) {
@@ -67,13 +68,13 @@ bool isTemplate(Item item) => item.payload['template'] == true;
 bool isFileType(String type) => type == 'file' || type == 'folder';
 
 String typeLabel(String type) => switch (type) {
-  'message' => '消息',
-  'note' => '笔记',
-  'page' => '页面',
-  'block' => '内容块',
-  'file' => '文件',
-  'folder' => '文件夹',
-  'task' => '任务',
+  'message' => tr('消息', 'Message'),
+  'note' => tr('笔记', 'Note'),
+  'page' => tr('页面', 'Page'),
+  'block' => tr('内容块', 'Block'),
+  'file' => tr('文件', 'File'),
+  'folder' => tr('文件夹', 'Folder'),
+  'task' => tr('任务', 'Task'),
   _ => type,
 };
 
@@ -104,7 +105,7 @@ extension InboxItem on Item {
       final clipped = clipGraphemes(line, 80);
       return clipped == line ? line : '$clipped…';
     }
-    return '（无标题）';
+    return tr('（无标题）', '(Untitled)');
   }
 
   String get bodyText {
@@ -258,7 +259,7 @@ List<Item> selectInboxItems({
   final tagKey = tag?.trim().toLowerCase();
   final list = items.values.where((item) {
     if (item.lifecycle != Lifecycle.active) return false;
-    if (item.type == 'block' || isTemplate(item)) return false;
+    if (item.type == 'block' || item.type == 'profile' || isTemplate(item)) return false;
     if (isCalendarType(item.type)) return false;
     if (!kindMatches(item.type)) return false;
     if (tagKey != null && tagKey.isNotEmpty && !itemTags(item).any((t) => t.toLowerCase() == tagKey)) {
@@ -331,7 +332,7 @@ List<(String, int)> allTags(Iterable<Item> items) {
   final counts = <String, int>{};
   final names = <String, String>{};
   for (final item in items) {
-    if (item.lifecycle != Lifecycle.active) continue;
+    if (item.lifecycle != Lifecycle.active || item.type == 'profile') continue;
     for (final tag in itemTags(item)) {
       final key = tag.toLowerCase();
       counts[key] = (counts[key] ?? 0) + 1;

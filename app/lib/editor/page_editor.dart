@@ -5,32 +5,43 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
+import '../pages/inbox_actions.dart';
 import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
+import '../tasks/actions.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
-import '../widgets/shell_shortcuts.dart';
+import '../theme/motion.dart';
+import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
-import '../pages/inbox_actions.dart';
-import '../tasks/actions.dart';
 import '../widgets/overlay_card.dart';
-import '../widgets/ui.dart';
+import '../widgets/shell_shortcuts.dart';
+import '../widgets/wallpaper.dart';
 import 'block.dart';
+import 'block_tile.dart';
 import 'find.dart';
 import 'markdown.dart';
 import 'markdown_import.dart';
 import 'markdown_import_dialog.dart';
-import 'block_tile.dart';
 import 'page_session.dart';
 import 'page_tree.dart';
 import 'slash.dart';
 import 'slash_menu.dart';
-import '../widgets/wallpaper.dart';
 
-const _coverPalette = ['FFE8E8', 'FFF4E0', 'FFFBE6', 'E8F8EE', 'E8F3FF', 'F3E8FF', 'F2F2F7', '1D1D1F'];
+const _coverPalette = [
+  'FFE8E8',
+  'FFF4E0',
+  'FFFBE6',
+  'E8F8EE',
+  'E8F3FF',
+  'F3E8FF',
+  'F2F2F7',
+  '1D1D1F',
+];
 
 const _emojiPalette = [
   '📄',
@@ -55,7 +66,7 @@ const _emojiPalette = [
   '🧩',
 ];
 
-/// Full-screen (in the inbox card) block editor for a page or legacy note.
+/// Full-screen Notion-grade block editor for a page or note.
 class PageEditor extends StatefulWidget {
   const PageEditor({
     super.key,
@@ -79,8 +90,10 @@ class PageEditor extends StatefulWidget {
 class PageEditorState extends State<PageEditor> {
   late PageSession _session;
   final _title = TextEditingController();
+  final _titleFocus = FocusNode();
   final _nodes = <String, FocusNode>{};
   bool _ready = false;
+  bool _headerHovered = false;
   String? _focusId;
   int _focusOffset = 0;
   String? _slashId;
@@ -108,6 +121,7 @@ class PageEditorState extends State<PageEditor> {
   void dispose() {
     _title.removeListener(_onTitle);
     _title.dispose();
+    _titleFocus.dispose();
     for (final n in _nodes.values) {
       n.dispose();
     }
@@ -131,11 +145,9 @@ class PageEditorState extends State<PageEditor> {
     _session.addListener(_onSession);
     try {
       await _session.load();
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _ready = true;
-        });
+        setState(() => _ready = true);
       }
       return;
     }
@@ -144,7 +156,8 @@ class PageEditorState extends State<PageEditor> {
       ..addAll([for (final b in _session.doc.blocks) b.id]);
     _title.text = _session.doc.title;
     _ready = true;
-    _focusId ??= _session.doc.visibleBlocks().cast<dynamic>().isEmpty ? null : _session.doc.visibleBlocks().first.id;
+    final vis = _session.doc.visibleBlocks();
+    _focusId ??= vis.isEmpty ? null : vis.first.id;
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
   }
@@ -162,7 +175,15 @@ class PageEditorState extends State<PageEditor> {
     _session.markPageDirty();
   }
 
-  FocusNode _node(String id) => _nodes.putIfAbsent(id, FocusNode.new);
+  FocusNode _node(String id) => _nodes.putIfAbsent(id, () {
+    final node = FocusNode();
+    node.addListener(() {
+      if (node.hasFocus && _focusId != id && mounted) {
+        setState(() => _focusId = id);
+      }
+    });
+    return node;
+  });
 
   void _pruneNodes() {
     final live = {for (final b in _session.doc.blocks) b.id};
@@ -208,6 +229,59 @@ class PageEditorState extends State<PageEditor> {
     node.requestFocus();
   }
 
+  void _focusOrAppendTrailingParagraph() {
+    final vis = _session.doc.visibleBlocks();
+    if (vis.isNotEmpty) {
+      final last = vis.last;
+      if (last.type == BlockType.paragraph && last.text.isEmpty) {
+        setState(() {
+          _focusId = last.id;
+          _focusOffset = 0;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
+        return;
+      }
+      final created = _session.doc.insert(afterId: last.id);
+      _focusId = created.id;
+      _focusOffset = 0;
+      _structure();
+      return;
+    }
+    final created = _session.doc.insert();
+    _focusId = created.id;
+    _focusOffset = 0;
+    _structure();
+  }
+
+  void _insertBlockBelow(String afterId, {bool openSlash = true}) {
+    final block = _session.doc.byId(afterId);
+    if (block != null &&
+        block.type == BlockType.paragraph &&
+        block.text.isEmpty &&
+        openSlash) {
+      _session.doc.setText(afterId, '/');
+      _session.markBlockDirty(afterId);
+      _focusId = afterId;
+      _focusOffset = 1;
+      _slashId = afterId;
+      _slashIndex = 0;
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
+      return;
+    }
+    final created = _session.doc.insert(
+      afterId: afterId,
+      text: openSlash ? '/' : '',
+    );
+    _focusId = created.id;
+    _focusOffset = openSlash ? 1 : 0;
+    if (openSlash) {
+      _slashId = created.id;
+      _slashIndex = 0;
+    }
+    _structure();
+  }
+
   List<SlashCommand> get _slashHits {
     final id = _slashId;
     if (id == null) return const [];
@@ -235,17 +309,15 @@ class PageEditorState extends State<PageEditor> {
       final blobId = block.imageBlobId;
       if (block.type != BlockType.image || blobId == null) continue;
       final key = '${block.id}:$blobId';
-      if (_imageCache.containsKey(block.id) || _imageLoading.contains(key)) continue;
+      if (_imageCache.containsKey(block.id) || _imageLoading.contains(key)) {
+        continue;
+      }
       _imageLoading.add(key);
       unawaited(
         _session.imageBytes(block.id).then((bytes) {
           _imageLoading.remove(key);
           if (!mounted) return;
-          if (bytes != null) {
-            _imageCache[block.id] = bytes;
-          } else {
-            _imageCache[block.id] = Uint8List(0);
-          }
+          _imageCache[block.id] = bytes ?? Uint8List(0);
           setState(() {});
         }),
       );
@@ -257,37 +329,49 @@ class PageEditorState extends State<PageEditor> {
       final file = ImagePickHook.debugPick != null
           ? await ImagePickHook.debugPick!()
           : await openFile(
-              acceptedTypeGroups: const [
+              acceptedTypeGroups: [
                 XTypeGroup(
-                  label: '图片',
-                  extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
-                  mimeTypes: ['image/*'],
+                  label: tr('图片', 'Images'),
+                  extensions: const ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
+                  mimeTypes: const ['image/*'],
                 ),
               ],
             );
       if (file == null) return;
       final bytes = await file.readAsBytes();
       if (bytes.length > maxImageBlockBytes) {
-        _say('图片超过 25 MB，请先压缩，或作为文件放进收件箱');
+        _say(
+          tr(
+            '图片超过 25 MB，请先压缩，或作为文件放进收件箱',
+            'Image exceeds 25 MB. Compress it or upload as a file in Inbox.',
+          ),
+        );
         return;
       }
       final mime = file.mimeType ?? imageMimeFor(file.name);
-      final ok = await _session.attachImageBytes(blockId, bytes, name: file.name, mime: mime);
+      final ok = await _session.attachImageBytes(
+        blockId,
+        bytes,
+        name: file.name,
+        mime: mime,
+      );
       if (!ok) {
-        _say('图片没能存下来');
+        _say(tr('图片没能存下来', 'Could not save image'));
         return;
       }
       _imageCache[blockId] = Uint8List.fromList(bytes);
       if (mounted) setState(() {});
     } catch (e) {
-      _say('选择图片失败：$e');
+      _say('${tr('选择图片失败', 'Failed to pick image')}: $e');
     }
   }
 
   String _markdown() => exportPageMarkdown(_session.doc);
 
   String _markdownFileName() {
-    final raw = _session.doc.title.trim().isEmpty ? '未命名页面' : _session.doc.title.trim();
+    final raw = _session.doc.title.trim().isEmpty
+        ? tr('未命名页面', 'Untitled')
+        : _session.doc.title.trim();
     final safe = raw.replaceAll(RegExp(r'[\\/:*?"<>|\n\r]'), '_');
     return '${safe.length > 80 ? safe.substring(0, 80) : safe}.md';
   }
@@ -298,17 +382,21 @@ class PageEditorState extends State<PageEditor> {
         suggestedName: _markdownFileName(),
         bytes: utf8.encode(_markdown()),
         mimeType: 'text/markdown',
-        typeGroup: const XTypeGroup(label: 'Markdown', extensions: ['md'], mimeTypes: ['text/markdown']),
+        typeGroup: const XTypeGroup(
+          label: 'Markdown',
+          extensions: ['md'],
+          mimeTypes: ['text/markdown'],
+        ),
       );
-      if (where != null) _say('已导出：$where');
+      if (where != null) _say('${tr('已导出', 'Exported')}: $where');
     } catch (e) {
-      _say('导出失败：$e');
+      _say('${tr('导出失败', 'Export failed')}: $e');
     }
   }
 
   Future<void> _copyMarkdown() async {
     await Clipboard.setData(ClipboardData(text: _markdown()));
-    _say('已复制为 Markdown');
+    _say(tr('已复制为 Markdown', 'Copied as Markdown'));
   }
 
   Future<void> _importMarkdown() async {
@@ -322,29 +410,47 @@ class PageEditorState extends State<PageEditor> {
       _title.text = title;
     }
     _structure();
-    _say(n == 0 ? '没有可导入的内容' : '已导入 $n 个块');
+    _say(
+      n == 0
+          ? tr('没有可导入的内容', 'Nothing to import')
+          : tr('已导入 $n 个块', 'Imported $n blocks'),
+    );
   }
 
   Future<void> _saveTemplate() async {
     await _session.flush();
     final t = await _session.sync.saveAsTemplate(_session.pageId);
-    _say(t == null ? '没能保存模板' : '已另存为模板，可在「新建 → 从模板新建」使用');
+    _say(
+      t == null
+          ? tr('没能保存模板', 'Could not save template')
+          : tr(
+              '已另存为模板，可在「新建 → 从模板新建」使用',
+              'Saved as template (available under New → From template)',
+            ),
+    );
   }
 
   void _say(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _applySlash(SlashCommand cmd) async {
     final id = _slashId;
     if (id == null) return;
-    final leftover = (_session.doc.byId(id)?.text ?? '').replaceFirst(RegExp(r'^/[^\n]*'), '').trim();
+    final leftover = (_session.doc.byId(id)?.text ?? '')
+        .replaceFirst(RegExp(r'^/[^\n]*'), '')
+        .trim();
     _session.doc.setType(id, cmd.type);
     _session.doc.setText(id, leftover);
     _slashId = null;
     if (cmd.type == BlockType.childPage) {
-      await _session.createChildPage(blockId: id, title: leftover.isEmpty ? '未命名页面' : leftover);
+      await _session.createChildPage(
+        blockId: id,
+        title: leftover.isEmpty ? tr('未命名页面', 'Untitled') : leftover,
+      );
     }
     if (cmd.type == BlockType.divider) {
       _focusId = _session.doc.insert(afterId: id).id;
@@ -359,7 +465,9 @@ class PageEditorState extends State<PageEditor> {
   void _onText(String id, String text, int start, int deleted, int inserted) {
     final atomic = text == '---' || text == '***' || text == '```';
     final completed = atomic || text.endsWith(' ');
-    final shortcut = completed ? _session.doc.applyMarkdownShortcut(id, text) : null;
+    final shortcut = completed
+        ? _session.doc.applyMarkdownShortcut(id, text)
+        : null;
     if (shortcut != null) {
       _slashId = null;
       _focusId = id;
@@ -371,7 +479,13 @@ class PageEditorState extends State<PageEditor> {
       _structure();
       return;
     }
-    _session.doc.setText(id, text, replaceStart: start, deleted: deleted, inserted: inserted);
+    _session.doc.setText(
+      id,
+      text,
+      replaceStart: start,
+      deleted: deleted,
+      inserted: inserted,
+    );
     _session.markBlockDirty(id);
     _session.markPageDirty();
     _updateSlash(id);
@@ -422,8 +536,8 @@ class PageEditorState extends State<PageEditor> {
   Future<void> _askLink(String id) async {
     final href = await promptText(
       context: context,
-      title: '链接',
-      label: '地址',
+      title: context.t('链接', 'Link'),
+      label: context.t('地址', 'URL'),
       fieldKey: const Key('linkHrefField'),
       submitKey: const Key('linkHrefSubmit'),
     );
@@ -431,31 +545,47 @@ class PageEditorState extends State<PageEditor> {
     _toggleMark(id, 'link', href: href);
   }
 
-  KeyEventResult _extraKeys(KeyEvent event, EditorBlock block, TextEditingController ctl) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+  KeyEventResult _extraKeys(
+    KeyEvent event,
+    EditorBlock block,
+    TextEditingController ctl,
+  ) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
     if (_slashId == block.id) {
       final hits = _slashHits;
       if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-        if (hits.isNotEmpty) setState(() => _slashIndex = (_slashIndex + 1) % hits.length);
+        if (hits.isNotEmpty) {
+          setState(() => _slashIndex = (_slashIndex + 1) % hits.length);
+        }
         return KeyEventResult.handled;
       }
       if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
         if (hits.isNotEmpty) {
-          setState(() => _slashIndex = (_slashIndex - 1 + hits.length) % hits.length);
+          setState(
+            () => _slashIndex = (_slashIndex - 1 + hits.length) % hits.length,
+          );
         }
         return KeyEventResult.handled;
       }
-      if (event.logicalKey == LogicalKeyboardKey.enter && event is KeyDownEvent) {
-        if (hits.isNotEmpty) unawaited(_applySlash(hits[_slashIndex.clamp(0, hits.length - 1)]));
+      if (event.logicalKey == LogicalKeyboardKey.enter &&
+          event is KeyDownEvent) {
+        if (hits.isNotEmpty) {
+          unawaited(_applySlash(hits[_slashIndex.clamp(0, hits.length - 1)]));
+        }
         return KeyEventResult.handled;
       }
-      if (event.logicalKey == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+      if (event.logicalKey == LogicalKeyboardKey.escape &&
+          event is KeyDownEvent) {
         setState(() => _slashId = null);
         return KeyEventResult.handled;
       }
     }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final isMeta = HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;
+    final isMeta =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
     if (isMeta && event.logicalKey == LogicalKeyboardKey.keyZ) {
       if (HardwareKeyboard.instance.isShiftPressed) {
         _session.doc.redo();
@@ -472,7 +602,8 @@ class PageEditorState extends State<PageEditor> {
       _structure();
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp || event.logicalKey == LogicalKeyboardKey.arrowDown) {
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+        event.logicalKey == LogicalKeyboardKey.arrowDown) {
       final down = event.logicalKey == LogicalKeyboardKey.arrowDown;
       final text = ctl.text;
       final off = ctl.selection.extentOffset.clamp(0, text.length);
@@ -493,45 +624,126 @@ class PageEditorState extends State<PageEditor> {
     return KeyEventResult.ignored;
   }
 
+  Future<void> _pickCalloutEmoji(String blockId) async {
+    final picked = await _showEmojiOverlay();
+    if (picked == null) return;
+    final block = _session.doc.byId(blockId);
+    if (block == null) return;
+    block.emoji = picked;
+    _session.markBlockDirty(blockId);
+    setState(() {});
+  }
+
   Future<void> _blockMenu(String id) async {
     final colors = AppColors.ofContext(context);
+    final currentBlock = _session.doc.byId(id);
     final action = await showOverlayCard<String>(
       context: context,
       builder: (context) => OverlayCard(
-        child: Column(
-          key: const Key('blockMenu'),
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('块操作', style: AppText.title.style.copyWith(color: colors.text)),
-            const SizedBox(height: Space.s),
-            for (final cmd in slashCatalog)
-              ListTile(
-                dense: true,
-                title: Text('转为${cmd.label}'),
-                onTap: () => Navigator.pop(context, 'type:${cmd.type.name}'),
-              ),
-            if (_session.doc.byId(id)?.type == BlockType.todo)
-              ListTile(
-                key: const Key('blockTrackTask'),
-                dense: true,
-                title: const Text('在任务仪表盘中跟踪'),
-                onTap: () => Navigator.pop(context, 'track'),
-              ),
-            ListTile(dense: true, title: const Text('在下方插入'), onTap: () => Navigator.pop(context, 'insert')),
-            ListTile(
-              dense: true,
-              title: Text('删除', style: TextStyle(color: colors.danger)),
-              onTap: () => Navigator.pop(context, 'delete'),
+        maxWidth: 320,
+        padding: const EdgeInsets.symmetric(vertical: Space.s),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              key: const Key('blockMenu'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.l,
+                    Space.xs,
+                    Space.l,
+                    Space.xs,
+                  ),
+                  child: Text(
+                    context.t('块操作', 'Block actions'),
+                    style: AppText.label.style.copyWith(color: colors.text3),
+                  ),
+                ),
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: Icon(Icons.add_rounded, size: 17, color: colors.text2),
+                  title: Text(context.t('在下方插入', 'Insert below')),
+                  onTap: () => Navigator.pop(context, 'insert'),
+                ),
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: Icon(
+                    Icons.copy_all_outlined,
+                    size: 17,
+                    color: colors.text2,
+                  ),
+                  title: Text(context.t('复制当前块', 'Duplicate block')),
+                  onTap: () => Navigator.pop(context, 'duplicate'),
+                ),
+                if (currentBlock?.type == BlockType.todo)
+                  ListTile(
+                    key: const Key('blockTrackTask'),
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    leading: Icon(
+                      AppIcons.tasks(),
+                      size: 17,
+                      color: colors.accent,
+                    ),
+                    title: Text(
+                      context.t('在任务仪表盘中跟踪', 'Track in Tasks dashboard'),
+                    ),
+                    onTap: () => Navigator.pop(context, 'track'),
+                  ),
+                ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: Icon(
+                    AppIcons.trash(),
+                    size: 17,
+                    color: colors.danger,
+                  ),
+                  title: Text(
+                    context.t('删除', 'Delete'),
+                    style: TextStyle(color: colors.danger),
+                  ),
+                  onTap: () => Navigator.pop(context, 'delete'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.l,
+                    Space.s,
+                    Space.l,
+                    Space.xs,
+                  ),
+                  child: Text(
+                    context.t('转换为', 'Turn into'),
+                    style: AppText.label.style.copyWith(color: colors.text3),
+                  ),
+                ),
+                for (final cmd in slashCatalog)
+                  ListTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    leading: Icon(cmd.glyph, size: 16, color: colors.text2),
+                    title: Text(
+                      context.isEn ? 'Turn into ${cmd.label}' : '转为${cmd.label}',
+                    ),
+                    onTap: () => Navigator.pop(context, 'type:${cmd.type.name}'),
+                  ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
     if (action == null) return;
     if (action.startsWith('type:')) {
       final name = action.substring(5);
-      final type = BlockType.values.firstWhere((t) => t.name == name, orElse: () => BlockType.paragraph);
+      final type = BlockType.values.firstWhere(
+        (t) => t.name == name,
+        orElse: () => BlockType.paragraph,
+      );
       _session.doc.setType(id, type);
       if (type == BlockType.childPage) {
         await _session.createChildPage(blockId: id);
@@ -544,6 +756,26 @@ class PageEditorState extends State<PageEditor> {
       _focusId = created.id;
       _focusOffset = 0;
       _structure();
+      return;
+    }
+    if (action == 'duplicate') {
+      final src = _session.doc.byId(id);
+      if (src != null) {
+        final dup = _session.doc.insert(
+          afterId: id,
+          parentId: src.parentBlockId,
+          type: src.type,
+          text: src.text,
+          indent: src.indent,
+        );
+        dup.language = src.language;
+        dup.emoji = src.emoji;
+        dup.tone = src.tone;
+        dup.checked = src.checked;
+        _focusId = dup.id;
+        _focusOffset = dup.text.length;
+        _structure();
+      }
       return;
     }
     if (action == 'track') {
@@ -563,7 +795,8 @@ class PageEditorState extends State<PageEditor> {
     }
     if (action == 'delete') {
       _session.doc.deleteBlock(id);
-      _focusId = _session.doc.visibleBlocks().isEmpty ? null : _session.doc.visibleBlocks().first.id;
+      final vis = _session.doc.visibleBlocks();
+      _focusId = vis.isEmpty ? null : vis.first.id;
       _focusOffset = 0;
       _structure();
     }
@@ -595,20 +828,27 @@ class PageEditorState extends State<PageEditor> {
     final doc = _session.doc;
     final crumbs = pageAncestors(widget.item.id, widget.sync.items);
     final vis = doc.visibleBlocks();
-    final firstText = vis.cast<EditorBlock?>().firstWhere((b) => b != null && blockHasText(b.type), orElse: () => null);
+    final soleEmpty =
+        vis.length == 1 &&
+        vis.first.type == BlockType.paragraph &&
+        vis.first.text.isEmpty;
+    final firstText = vis
+        .cast<EditorBlock?>()
+        .firstWhere((b) => b != null && blockHasText(b.type), orElse: () => null);
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () => unawaited(flush()),
-        const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () => unawaited(flush()),
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () => widget.onQuickSwitch?.call(),
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () => widget.onQuickSwitch?.call(),
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
+            unawaited(flush()),
+        const SingleActivator(LogicalKeyboardKey.keyS, meta: true): () =>
+            unawaited(flush()),
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+            widget.onQuickSwitch?.call(),
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+            widget.onQuickSwitch?.call(),
         ...offWebKeyBindings(LogicalKeyboardKey.keyF, () => _openFind()),
       },
       child: Focus(
         autofocus: true,
-        // A document is a full-screen reading surface: opaque paper over a
-        // wallpaper (design-system §11: full-screen pages are opaque), so body
-        // text never sits on the image.
         child: Material(
           key: const Key('editorPaper'),
           type: MaterialType.canvas,
@@ -617,86 +857,139 @@ class PageEditorState extends State<PageEditor> {
             key: const Key('pageNoteEditor'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _topBar(colors, crumbs),
-              if (doc.coverColor != null) _cover(colors, doc.coverColor!),
-              _findBar(colors),
+              _topBar(context, colors, crumbs),
+              _findBar(context, colors),
               Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: EditorType.maxWidth),
-                    child: ReorderableListView.builder(
-                      buildDefaultDragHandles: false,
-                      padding: const EdgeInsets.only(bottom: Space.xxxl),
-                      header: _header(colors),
-                      itemCount: vis.length,
-                      onReorderItem: (from, to) {
-                        _session.doc.reorderVisible(from, to);
-                        _structure();
-                      },
-                      itemBuilder: (context, i) {
-                        final block = vis[i];
-                        final child = block.childPageId == null ? null : widget.sync.items[block.childPageId!];
-                        final showSlash = _slashId == block.id;
-                        final hits = showSlash ? _slashHits : const <SlashCommand>[];
-                        return BlockTile(
-                          key: ValueKey(block.id),
-                          block: block,
-                          doc: doc,
-                          depth: _depthOf(block),
-                          reorderIndex: i,
-                          caret: _focusId == block.id ? _focusOffset : null,
-                          focusNode: _node(block.id),
-                          showNoteBodyKey: firstText?.id == block.id,
-                          childTitle: child?.displayTitle ?? (block.text.isEmpty ? null : block.text),
-                          below: showSlash
-                              ? Padding(
-                                  padding: const EdgeInsets.only(top: Space.xs, bottom: Space.s),
-                                  child: SlashMenu(
-                                    commands: hits,
-                                    selected: hits.isEmpty ? 0 : _slashIndex.clamp(0, hits.length - 1),
-                                    onSelect: (cmd) => unawaited(_applySlash(cmd)),
-                                    onHover: (idx) => setState(() => _slashIndex = idx),
-                                  ),
-                                )
-                              : null,
-                          onText: (t, s, d, ins) => _onText(block.id, t, s, d, ins),
-                          onSplit: (c) => _split(block.id, c),
-                          onMerge: () => _merge(block.id),
-                          onIndent: (d) => _indent(block.id, d),
-                          onToggleMark: (m) => _toggleMark(block.id, m),
-                          onAskLink: () => unawaited(_askLink(block.id)),
-                          onKeyExtra: _extraKeys,
-                          onChecked: (v) {
-                            _session.doc.setChecked(block.id, v);
+                child: Stack(
+                  children: [
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: EditorType.maxWidth,
+                        ),
+                        child: ReorderableListView.builder(
+                          buildDefaultDragHandles: false,
+                          padding: const EdgeInsets.only(bottom: 120),
+                          header: _header(context, colors),
+                          footer: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _focusOrAppendTrailingParagraph,
+                            child: const SizedBox(height: 140),
+                          ),
+                          itemCount: vis.length,
+                          onReorderItem: (from, to) {
+                            _session.doc.reorderVisible(from, to);
                             _structure();
-                            unawaited(applyTodoBlockChecked(widget.sync, block.id, v));
                           },
-                          onCollapsed: (v) {
-                            _session.doc.setCollapsed(block.id, v);
-                            _session.markBlockDirty(block.id);
-                            setState(() {});
+                          itemBuilder: (context, i) {
+                            final block = vis[i];
+                            final child = block.childPageId == null
+                                ? null
+                                : widget.sync.items[block.childPageId!];
+                            final showSlash = _slashId == block.id;
+                            final hits = showSlash
+                                ? _slashHits
+                                : const <SlashCommand>[];
+                            return BlockTile(
+                              key: ValueKey(block.id),
+                              block: block,
+                              doc: doc,
+                              depth: _depthOf(block),
+                              reorderIndex: i,
+                              isFocused: _focusId == block.id,
+                              isSoleEmptyBlock: soleEmpty,
+                              caret: _focusId == block.id ? _focusOffset : null,
+                              focusNode: _node(block.id),
+                              showNoteBodyKey: firstText?.id == block.id,
+                              childTitle:
+                                  child?.displayTitle ??
+                                  (block.text.isEmpty ? null : block.text),
+                              below: showSlash
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: Space.xs,
+                                        bottom: Space.s,
+                                      ),
+                                      child: SlashMenu(
+                                        commands: hits,
+                                        selected: hits.isEmpty
+                                            ? 0
+                                            : _slashIndex.clamp(
+                                                0,
+                                                hits.length - 1,
+                                              ),
+                                        onSelect: (cmd) =>
+                                            unawaited(_applySlash(cmd)),
+                                        onHover: (idx) =>
+                                            setState(() => _slashIndex = idx),
+                                      ),
+                                    )
+                                  : null,
+                              onText: (t, s, d, ins) =>
+                                  _onText(block.id, t, s, d, ins),
+                              onSplit: (c) => _split(block.id, c),
+                              onMerge: () => _merge(block.id),
+                              onIndent: (d) => _indent(block.id, d),
+                              onToggleMark: (m) => _toggleMark(block.id, m),
+                              onAskLink: () => unawaited(_askLink(block.id)),
+                              onKeyExtra: _extraKeys,
+                              onInsertBelow: () => _insertBlockBelow(block.id),
+                              onLanguageChanged: (lang) {
+                                block.language = lang;
+                                _session.markBlockDirty(block.id);
+                                setState(() {});
+                              },
+                              onCalloutEmojiTap: () =>
+                                  unawaited(_pickCalloutEmoji(block.id)),
+                              onChecked: (v) {
+                                _session.doc.setChecked(block.id, v);
+                                _structure();
+                                unawaited(
+                                  applyTodoBlockChecked(
+                                    widget.sync,
+                                    block.id,
+                                    v,
+                                  ),
+                                );
+                              },
+                              onCollapsed: (v) {
+                                _session.doc.setCollapsed(block.id, v);
+                                _session.markBlockDirty(block.id);
+                                setState(() {});
+                              },
+                              onOpenChild: child == null
+                                  ? null
+                                  : () => widget.onOpenPage?.call(child),
+                              onUrl: (u) {
+                                block.url = u;
+                                _session.markBlockDirty(block.id);
+                              },
+                              imageData: block.imageBlobId == null
+                                  ? null
+                                  : _imageCache[block.id],
+                              onPickImage: () => unawaited(_pickImage(block.id)),
+                              onRemoveImage: () {
+                                _session.clearImageBlob(block.id);
+                                _imageCache.remove(block.id);
+                                _session.markBlockDirty(block.id);
+                                setState(() {});
+                              },
+                              onMenu: () => unawaited(_blockMenu(block.id)),
+                            );
                           },
-                          onOpenChild: child == null ? null : () => widget.onOpenPage?.call(child),
-                          onUrl: (u) {
-                            block.url = u;
-                            _session.markBlockDirty(block.id);
-                          },
-                          imageData: block.imageBlobId == null ? null : _imageCache[block.id],
-                          onPickImage: () => unawaited(_pickImage(block.id)),
-                          onRemoveImage: () {
-                            _session.clearImageBlob(block.id);
-                            _imageCache.remove(block.id);
-                            _session.markBlockDirty(block.id);
-                            setState(() {});
-                          },
-                          onMenu: () => unawaited(_blockMenu(block.id)),
-                        );
-                      },
+                        ),
+                      ),
                     ),
-                  ),
+                    // Floating Notion-grade formatting & status dock at bottom.
+                    Positioned(
+                      left: Space.m,
+                      right: Space.m,
+                      bottom: Space.m,
+                      child: _floatingDock(context, colors),
+                    ),
+                  ],
                 ),
               ),
-              _statsBar(colors),
             ],
           ),
         ),
@@ -711,7 +1004,8 @@ class PageEditorState extends State<PageEditor> {
   final _findFocus = FocusNode();
   int _findIndex = 0;
 
-  List<FindHit> get _hits => findInBlocks(_session.doc.visibleBlocks(), _find.text);
+  List<FindHit> get _hits =>
+      findInBlocks(_session.doc.visibleBlocks(), _find.text);
 
   void _openFind({bool replace = false}) {
     setState(() {
@@ -742,9 +1036,16 @@ class PageEditorState extends State<PageEditor> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _nodes[hit.blockId]?.context;
       if (ctx == null || !ctx.mounted) return;
-      Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 150));
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.3,
+        duration: const Duration(milliseconds: 150),
+      );
       final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
-      editable?.controller.selection = TextSelection(baseOffset: hit.start, extentOffset: hit.end);
+      editable?.controller.selection = TextSelection(
+        baseOffset: hit.start,
+        extentOffset: hit.end,
+      );
     });
   }
 
@@ -777,21 +1078,28 @@ class PageEditorState extends State<PageEditor> {
   void _replaceAll() {
     final hits = _hits;
     if (hits.isEmpty) return;
-    // From the end so offsets of earlier hits stay valid.
     for (final hit in hits.reversed) {
       _replaceHit(hit);
     }
     setState(() => _findIndex = 0);
   }
 
-  Widget _findBar(AppColors colors) {
+  Widget _findBar(BuildContext context, AppColors colors) {
     if (!_findOpen) return const SizedBox.shrink();
     final hits = _hits;
-    final label = _find.text.isEmpty ? '' : (hits.isEmpty ? '无结果' : '${(_findIndex % hits.length) + 1}/${hits.length}');
+    final label = _find.text.isEmpty
+        ? ''
+        : (hits.isEmpty
+              ? context.t('无结果', 'No matches')
+              : '${(_findIndex % hits.length) + 1}/${hits.length}');
     return Container(
       key: const Key('editorFindBar'),
-      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.m,
+        vertical: Space.xs,
+      ),
       decoration: BoxDecoration(
+        color: colors.canvas,
         border: Border(bottom: BorderSide(color: colors.separator)),
       ),
       child: Column(
@@ -806,8 +1114,8 @@ class PageEditorState extends State<PageEditor> {
                   key: const Key('editorFindField'),
                   controller: _find,
                   focusNode: _findFocus,
-                  decoration: const InputDecoration(
-                    hintText: '在本页查找',
+                  decoration: InputDecoration(
+                    hintText: context.t('在本页查找', 'Find in page'),
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
@@ -825,24 +1133,26 @@ class PageEditorState extends State<PageEditor> {
               ),
               IconButton(
                 key: const Key('editorFindPrev'),
-                tooltip: '上一个',
+                tooltip: context.t('上一个', 'Previous'),
                 onPressed: hits.isEmpty ? null : () => _stepFind(-1),
                 icon: const Icon(Icons.keyboard_arrow_up, size: 20),
               ),
               IconButton(
                 key: const Key('editorFindNext'),
-                tooltip: '下一个',
+                tooltip: context.t('下一个', 'Next'),
                 onPressed: hits.isEmpty ? null : () => _stepFind(1),
                 icon: const Icon(Icons.keyboard_arrow_down, size: 20),
               ),
               IconButton(
-                tooltip: _replaceOpen ? '收起替换' : '替换',
+                tooltip: _replaceOpen
+                    ? context.t('收起替换', 'Hide replace')
+                    : context.t('替换', 'Replace'),
                 onPressed: () => setState(() => _replaceOpen = !_replaceOpen),
                 icon: const Icon(Icons.find_replace, size: 20),
               ),
               IconButton(
                 key: const Key('editorFindClose'),
-                tooltip: '关闭',
+                tooltip: context.t('关闭', 'Close'),
                 onPressed: _closeFind,
                 icon: const Icon(Icons.close, size: 20),
               ),
@@ -857,8 +1167,8 @@ class PageEditorState extends State<PageEditor> {
                   child: TextField(
                     key: const Key('editorReplaceField'),
                     controller: _replace,
-                    decoration: const InputDecoration(
-                      hintText: '替换为',
+                    decoration: InputDecoration(
+                      hintText: context.t('替换为', 'Replace with'),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
@@ -870,12 +1180,12 @@ class PageEditorState extends State<PageEditor> {
                 TextButton(
                   key: const Key('editorReplaceOne'),
                   onPressed: hits.isEmpty ? null : _replaceCurrent,
-                  child: const Text('替换'),
+                  child: Text(context.t('替换', 'Replace')),
                 ),
                 TextButton(
                   key: const Key('editorReplaceAll'),
                   onPressed: hits.isEmpty ? null : _replaceAll,
-                  child: const Text('全部替换'),
+                  child: Text(context.t('全部替换', 'Replace all')),
                 ),
               ],
             ),
@@ -884,234 +1194,15 @@ class PageEditorState extends State<PageEditor> {
     );
   }
 
-  Widget _statsBar(AppColors colors) {
+  Widget _floatingDock(BuildContext context, AppColors colors) {
     final stats = textStats(_session.doc.blocks, title: _session.doc.title);
-    if (stats.chars == 0) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Text(
-          '${stats.words} 字词 · ${stats.chars} 字符',
-          key: const Key('editorStats'),
-          style: AppText.caption.style.copyWith(color: colors.text3),
-        ),
-      ),
-    );
-  }
-
-  Widget _topBar(AppColors colors, List<Item> crumbs) {
-    String status;
-    if (_session.lastError != null) {
-      status = '保存失败';
-    } else if (_session.saving) {
-      status = '保存中…';
-    } else {
-      status = '已保存';
+    String? focused;
+    for (final e in _nodes.entries) {
+      if (e.value.hasFocus) focused = e.key;
     }
-    final m = Metrics.of(context);
-    Widget cmd(String tip, IconData icon, VoidCallback? onTap, {Key? key}) => IconButton(
-      key: key,
-      tooltip: tip,
-      onPressed: onTap,
-      icon: Icon(icon, size: m.icon + (m == Metrics.desktop ? 2 : 0)),
-      style: IconButton.styleFrom(
-        minimumSize: Size.square(m.hitTarget),
-        fixedSize: Size.square(m == Metrics.desktop ? m.control : m.hitTarget),
-        padding: EdgeInsets.zero,
-        foregroundColor: colors.text2,
-      ),
-    );
-    // Notion-like page chrome: one quiet bar (48 desktop / 64 phone), back +
-    // breadcrumb on the left, save state as quiet text, a few 16px commands.
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: colors.separator)),
-      ),
-      child: SizedBox(
-        height: m == Metrics.desktop ? 48 : m.appBar,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: m == Metrics.desktop ? Space.m : Space.xs),
-          child: Row(
-            children: [
-              cmd('返回', AppIcons.back, () => unawaited(close()), key: const Key('noteBack')),
-            const SizedBox(width: Space.xs),
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < crumbs.length; i++) ...[
-                      if (i > 0)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-                          child: Text('/', style: AppText.body.style.copyWith(color: colors.text3)),
-                        ),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(m.controlRadius),
-                        onTap: i == crumbs.length - 1
-                            ? null
-                            : () {
-                                final item = crumbs[i];
-                                if (item.type == 'page' || item.type == 'note') widget.onOpenPage?.call(item);
-                              },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
-                          child: Text(
-                            crumbs[i].displayTitle,
-                            maxLines: 1,
-                            style: AppText.body.style.copyWith(
-                              color: i == crumbs.length - 1 ? colors.text : colors.text2,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Tooltip(
-              message: _session.lastError != null ? '点按重试保存' : '点按立即保存（Ctrl S）',
-              child: InkWell(
-                key: const Key('noteSave'),
-                borderRadius: BorderRadius.circular(m.controlRadius),
-                onTap: () => unawaited(flush()),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.xs),
-                  child: Text(
-                    status,
-                    style: AppText.caption.style.copyWith(
-                      color: _session.lastError != null ? colors.danger : colors.text3,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            cmd('快速切换（Ctrl K）', AppIcons.search, widget.onQuickSwitch, key: const Key('noteQuickSwitch')),
-            cmd(
-              '撤销（Ctrl Z）',
-              AppIcons.undo,
-              _session.doc.canUndo
-                  ? () {
-                      _session.doc.undo();
-                      _title.text = _session.doc.title;
-                      _structure();
-                    }
-                  : null,
-            ),
-            cmd(
-              '重做（Ctrl Shift Z）',
-              AppIcons.redo,
-              _session.doc.canRedo
-                  ? () {
-                      _session.doc.redo();
-                      _title.text = _session.doc.title;
-                      _structure();
-                    }
-                  : null,
-            ),
-            PopupMenuButton<String>(
-              key: const Key('noteMore'),
-              tooltip: '更多',
-              icon: Icon(AppIcons.more, size: m.icon + 2, color: colors.text2),
-              onSelected: (value) {
-                if (value == 'markdown') unawaited(_exportMarkdown());
-                if (value == 'copy') unawaited(_copyMarkdown());
-                if (value == 'find') _openFind();
-                if (value == 'import') unawaited(_importMarkdown());
-                if (value == 'template') unawaited(_saveTemplate());
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(value: 'find', height: m.rowOneLine, child: const Text('在本页查找')),
-                PopupMenuItem(value: 'markdown', height: m.rowOneLine, child: const Text('导出为 Markdown')),
-                PopupMenuItem(value: 'copy', height: m.rowOneLine, child: const Text('复制为 Markdown')),
-                PopupMenuItem(value: 'import', height: m.rowOneLine, child: const Text('导入 Markdown…')),
-                if (_session.sync.items[_session.pageId] case final p? when !isTemplate(p))
-                  PopupMenuItem(value: 'template', height: m.rowOneLine, child: const Text('另存为模板')),
-              ],
-            ),
-          ],
-        ),
-      ),
-      ),
-    );
-  }
+    focused ??= _focusId;
 
-  Widget _header(AppColors colors) {
-    final doc = _session.doc;
-    final m = Metrics.of(context);
-    Widget quiet(String label, IconData icon, VoidCallback onTap, {Key? key}) => TextButton.icon(
-      key: key,
-      onPressed: onTap,
-      icon: Icon(icon, size: 16),
-      label: Text(label),
-      style: TextButton.styleFrom(
-        foregroundColor: colors.text3,
-        backgroundColor: Colors.transparent,
-        minimumSize: Size(0, m == Metrics.desktop ? 28 : m.hitTarget),
-        padding: const EdgeInsets.symmetric(horizontal: Space.s),
-        textStyle: AppText.caption.style,
-      ),
-    );
-    return Padding(
-      padding: EdgeInsets.only(left: 28, right: Space.m, top: doc.coverColor == null ? Space.xxl : 0, bottom: Space.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Notion: the icon is shown only when set; otherwise "添加图标" and
-          // "添加封面" sit quietly above the title. No default emoji.
-          if (doc.icon != null)
-            InkWell(
-              key: const Key('pageIcon'),
-              onTap: _pickEmoji,
-              borderRadius: BorderRadius.circular(m.controlRadius),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: Space.s),
-                child: Text(doc.icon!, style: const TextStyle(fontSize: 48, height: 1.1)),
-              ),
-            ),
-          Wrap(
-            spacing: Space.xs,
-            children: [
-              if (doc.icon == null) quiet('添加图标', Icons.mood_outlined, _pickEmoji, key: const Key('pageIcon')),
-              quiet(
-                doc.coverColor == null ? '添加封面' : '更换封面',
-                Icons.image_outlined,
-                _pickCover,
-                key: const Key('pageCoverBtn'),
-              ),
-              if (doc.coverColor != null)
-                quiet('移除封面', Icons.hide_image_outlined, () {
-                  doc.coverColor = null;
-                  _session.markPageDirty();
-                  setState(() {});
-                }),
-            ],
-          ),
-          const SizedBox(height: Space.xs),
-          TextField(
-            key: const Key('noteTitle'),
-            controller: _title,
-            style: EditorType.pageTitle.style.copyWith(color: colors.text),
-            decoration: InputDecoration(
-              hintText: '无标题',
-              hintStyle: EditorType.pageTitle.style.copyWith(color: colors.text3),
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              filled: false,
-              isDense: true,
-            ),
-          ),
-          _formatBar(colors),
-        ],
-      ),
-    );
-  }
-
-  Widget _formatBar(AppColors colors) {
-    Widget btn(String tip, IconData icon, VoidCallback onTap, {Key? key}) {
+    Widget fmtBtn(String tip, IconData icon, VoidCallback onTap, {Key? key}) {
       return IconButton(
         key: key,
         tooltip: tip,
@@ -1127,40 +1218,434 @@ class PageEditorState extends State<PageEditor> {
       );
     }
 
-    String? focused;
-    for (final e in _nodes.entries) {
-      if (e.value.hasFocus) focused = e.key;
-    }
-    focused ??= _focusId;
-    return Padding(
-      padding: const EdgeInsets.only(top: Space.xs),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+    final pill = Material(
+      color: colors.elevated,
+      elevation: 0,
+      borderRadius: BorderRadius.circular(Radii.pill),
+      child: DecoratedBox(
         decoration: BoxDecoration(
-          color: baseWash(colors),
-          borderRadius: BorderRadius.circular(Radii.small),
+          borderRadius: BorderRadius.circular(Radii.pill),
+          border: Border.all(color: cardStroke(colors.isDark)),
+          boxShadow: floatingShadow(colors.isDark),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            btn('粗体 (Ctrl+B)', Icons.format_bold_rounded, () {
-              if (focused != null) _toggleMark(focused, 'bold');
-            }, key: const Key('fmtBold')),
-            btn('斜体 (Ctrl+I)', Icons.format_italic_rounded, () {
-              if (focused != null) _toggleMark(focused, 'italic');
-            }, key: const Key('fmtItalic')),
-            btn('行内代码 (Ctrl+E)', Icons.code_rounded, () {
-              if (focused != null) _toggleMark(focused, 'code');
-            }, key: const Key('fmtCode')),
-            btn('删除线 (Ctrl+Shift+S)', Icons.strikethrough_s_rounded, () {
-              if (focused != null) _toggleMark(focused, 'strikethrough');
-            }, key: const Key('fmtStrike')),
-            Container(width: 1, height: 14, margin: const EdgeInsets.symmetric(horizontal: 2), color: colors.separator),
-            btn('链接 (Ctrl+Shift+K)', Icons.link_rounded, () {
-              if (focused != null) unawaited(_askLink(focused));
-            }, key: const Key('fmtLink')),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              fmtBtn(
+                context.t('粗体 (Ctrl+B)', 'Bold (Ctrl+B)'),
+                Icons.format_bold_rounded,
+                () {
+                  if (focused != null) _toggleMark(focused, 'bold');
+                },
+                key: const Key('fmtBold'),
+              ),
+              fmtBtn(
+                context.t('斜体 (Ctrl+I)', 'Italic (Ctrl+I)'),
+                Icons.format_italic_rounded,
+                () {
+                  if (focused != null) _toggleMark(focused, 'italic');
+                },
+                key: const Key('fmtItalic'),
+              ),
+              fmtBtn(
+                context.t('删除线 (Ctrl+Shift+S)', 'Strikethrough (Ctrl+Shift+S)'),
+                Icons.strikethrough_s_rounded,
+                () {
+                  if (focused != null) _toggleMark(focused, 'strikethrough');
+                },
+                key: const Key('fmtStrike'),
+              ),
+              fmtBtn(
+                context.t('行内代码 (Ctrl+E)', 'Inline code (Ctrl+E)'),
+                Icons.code_rounded,
+                () {
+                  if (focused != null) _toggleMark(focused, 'code');
+                },
+                key: const Key('fmtCode'),
+              ),
+              Container(
+                width: 1,
+                height: 14,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                color: colors.separator,
+              ),
+              fmtBtn(
+                context.t('链接 (Ctrl+Shift+K)', 'Link (Ctrl+Shift+K)'),
+                Icons.link_rounded,
+                () {
+                  if (focused != null) unawaited(_askLink(focused));
+                },
+                key: const Key('fmtLink'),
+              ),
+              fmtBtn(
+                context.t('插入块 (/)', 'Insert block (/)'),
+                Icons.add_rounded,
+                () {
+                  if (focused != null) {
+                    _insertBlockBelow(focused);
+                  } else {
+                    _focusOrAppendTrailingParagraph();
+                  }
+                },
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Spacer(),
+        pill,
+        Expanded(
+          child: stats.chars == 0
+              ? const SizedBox.shrink()
+              : Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    context.isEn
+                        ? '${stats.words} words · ${stats.chars} chars'
+                        : '${stats.words} 字词 · ${stats.chars} 字符',
+                    key: const Key('editorStats'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.style.copyWith(color: colors.text3),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _topBar(BuildContext context, AppColors colors, List<Item> crumbs) {
+    final String status;
+    if (_session.lastError != null) {
+      status = context.t('保存失败', 'Save failed');
+    } else if (_session.saving) {
+      status = context.t('保存中…', 'Saving…');
+    } else {
+      status = context.t('已保存', 'Saved');
+    }
+    final m = Metrics.of(context);
+    Widget cmd(String tip, IconData icon, VoidCallback? onTap, {Key? key}) =>
+        IconButton(
+          key: key,
+          tooltip: tip,
+          onPressed: onTap,
+          icon: Icon(icon, size: m.icon + (m == Metrics.desktop ? 2 : 0)),
+          style: IconButton.styleFrom(
+            minimumSize: Size.square(m.hitTarget),
+            fixedSize: Size.square(
+              m == Metrics.desktop ? m.control : m.hitTarget,
+            ),
+            padding: EdgeInsets.zero,
+            foregroundColor: colors.text2,
+          ),
+        );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.separator)),
+      ),
+      child: SizedBox(
+        height: m == Metrics.desktop ? 46 : m.appBar,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: m == Metrics.desktop ? Space.m : Space.xs,
+          ),
+          child: Row(
+            children: [
+              cmd(
+                context.t('返回', 'Back'),
+                AppIcons.back,
+                () => unawaited(close()),
+                key: const Key('noteBack'),
+              ),
+              const SizedBox(width: Space.xs),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < crumbs.length; i++) ...[
+                        if (i > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Space.xs,
+                            ),
+                            child: Text(
+                              '/',
+                              style: AppText.body.style.copyWith(
+                                color: colors.text3,
+                              ),
+                            ),
+                          ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(m.controlRadius),
+                          onTap: i == crumbs.length - 1
+                              ? null
+                              : () {
+                                  final item = crumbs[i];
+                                  if (item.type == 'page' ||
+                                      item.type == 'note') {
+                                    widget.onOpenPage?.call(item);
+                                  }
+                                },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Space.xs,
+                              vertical: Space.xs,
+                            ),
+                            child: Text(
+                              crumbs[i].displayTitle,
+                              maxLines: 1,
+                              style: AppText.body.style.copyWith(
+                                color: i == crumbs.length - 1
+                                    ? colors.text
+                                    : colors.text2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: _session.lastError != null
+                    ? context.t('点按重试保存', 'Tap to retry saving')
+                    : context.t('点按立即保存（Ctrl S）', 'Save now (Ctrl+S)'),
+                child: InkWell(
+                  key: const Key('noteSave'),
+                  borderRadius: BorderRadius.circular(m.controlRadius),
+                  onTap: () => unawaited(flush()),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Space.s,
+                      vertical: Space.xs,
+                    ),
+                    child: Text(
+                      status,
+                      style: AppText.caption.style.copyWith(
+                        color: _session.lastError != null
+                            ? colors.danger
+                            : colors.text3,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              cmd(
+                context.t('快速切换（Ctrl K）', 'Quick switch (Ctrl+K)'),
+                AppIcons.search,
+                widget.onQuickSwitch,
+                key: const Key('noteQuickSwitch'),
+              ),
+              cmd(
+                context.t('撤销（Ctrl Z）', 'Undo (Ctrl+Z)'),
+                AppIcons.undo,
+                _session.doc.canUndo
+                    ? () {
+                        _session.doc.undo();
+                        _title.text = _session.doc.title;
+                        _structure();
+                      }
+                    : null,
+              ),
+              cmd(
+                context.t('重做（Ctrl Shift Z）', 'Redo (Ctrl+Shift+Z)'),
+                AppIcons.redo,
+                _session.doc.canRedo
+                    ? () {
+                        _session.doc.redo();
+                        _title.text = _session.doc.title;
+                        _structure();
+                      }
+                    : null,
+              ),
+              PopupMenuButton<String>(
+                key: const Key('noteMore'),
+                tooltip: context.t('更多', 'More'),
+                icon: Icon(
+                  AppIcons.more,
+                  size: m.icon + 2,
+                  color: colors.text2,
+                ),
+                onSelected: (value) {
+                  if (value == 'markdown') unawaited(_exportMarkdown());
+                  if (value == 'copy') unawaited(_copyMarkdown());
+                  if (value == 'find') _openFind();
+                  if (value == 'import') unawaited(_importMarkdown());
+                  if (value == 'template') unawaited(_saveTemplate());
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: 'find',
+                    height: m.rowOneLine,
+                    child: Text(context.t('在本页查找', 'Find in page')),
+                  ),
+                  PopupMenuItem(
+                    value: 'markdown',
+                    height: m.rowOneLine,
+                    child: Text(context.t('导出为 Markdown', 'Export Markdown')),
+                  ),
+                  PopupMenuItem(
+                    value: 'copy',
+                    height: m.rowOneLine,
+                    child: Text(context.t('复制为 Markdown', 'Copy as Markdown')),
+                  ),
+                  PopupMenuItem(
+                    value: 'import',
+                    height: m.rowOneLine,
+                    child: Text(context.t('导入 Markdown…', 'Import Markdown…')),
+                  ),
+                  if (_session.sync.items[_session.pageId]
+                      case final p? when !isTemplate(p))
+                    PopupMenuItem(
+                      value: 'template',
+                      height: m.rowOneLine,
+                      child: Text(context.t('另存为模板', 'Save as template')),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context, AppColors colors) {
+    final doc = _session.doc;
+    final m = Metrics.of(context);
+    final desktop = m == Metrics.desktop;
+    final leftAxis = desktop ? EditorType.gutterWidth : 28.0;
+    Widget quiet(String label, IconData icon, VoidCallback onTap, {Key? key}) =>
+        TextButton.icon(
+          key: key,
+          onPressed: onTap,
+          icon: Icon(icon, size: 15),
+          label: Text(label),
+          style: TextButton.styleFrom(
+            foregroundColor: colors.text3,
+            backgroundColor: Colors.transparent,
+            minimumSize: Size(0, desktop ? 26 : m.hitTarget),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            textStyle: AppText.caption.style,
+          ),
+        );
+
+    final showMetaControls =
+        !desktop || _headerHovered || doc.coverColor != null;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _headerHovered = true),
+      onExit: (_) => setState(() => _headerHovered = false),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (doc.coverColor != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                leftAxis,
+                Space.l,
+                desktop ? Space.l : Space.m,
+                Space.s,
+              ),
+              child: _cover(colors, doc.coverColor!),
+            ),
+          Padding(
+            padding: EdgeInsets.only(
+              left: leftAxis,
+              right: desktop ? Space.l : Space.m,
+              top: doc.coverColor == null ? Space.xxl + 4 : Space.s,
+              bottom: Space.m,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (doc.icon != null)
+                  InkWell(
+                    key: const Key('pageIcon'),
+                    onTap: _pickEmoji,
+                    borderRadius: BorderRadius.circular(m.controlRadius),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: Space.s),
+                      child: Text(
+                        doc.icon!,
+                        style: const TextStyle(fontSize: 44, height: 1.15),
+                      ),
+                    ),
+                  ),
+                AnimatedOpacity(
+                  opacity: showMetaControls ? 1.0 : 0.0,
+                  duration: Motion.hover,
+                  child: Wrap(
+                    spacing: 2,
+                    children: [
+                      if (doc.icon == null)
+                        quiet(
+                          context.t('添加图标', 'Add icon'),
+                          Icons.sentiment_satisfied_outlined,
+                          _pickEmoji,
+                          key: const Key('pageIcon'),
+                        ),
+                      quiet(
+                        doc.coverColor == null
+                            ? context.t('添加封面', 'Add cover')
+                            : context.t('更换封面', 'Change cover'),
+                        Icons.panorama_outlined,
+                        _pickCover,
+                        key: const Key('pageCoverBtn'),
+                      ),
+                      if (doc.coverColor != null)
+                        quiet(
+                          context.t('移除封面', 'Remove cover'),
+                          Icons.close_rounded,
+                          () {
+                            doc.coverColor = null;
+                            _session.markPageDirty();
+                            setState(() {});
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextField(
+                  key: const Key('noteTitle'),
+                  controller: _title,
+                  focusNode: _titleFocus,
+                  style: EditorType.pageTitle.style.copyWith(color: colors.text),
+                  onSubmitted: (_) {
+                    final vis = _session.doc.visibleBlocks();
+                    if (vis.isNotEmpty) {
+                      _focusId = vis.first.id;
+                      _focusOffset = 0;
+                      _applyFocus();
+                    }
+                  },
+                  decoration: InputDecoration(
+                    hintText: context.t('无标题', 'Untitled'),
+                    hintStyle: EditorType.pageTitle.style.copyWith(
+                      color: colors.text3.withValues(alpha: 0.65),
+                    ),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1170,14 +1655,16 @@ class PageEditorState extends State<PageEditor> {
     final color = value == null ? colors.fill : Color(0xFF000000 | value);
     return Container(
       key: const Key('pageCover'),
-      height: 120,
-      margin: const EdgeInsets.only(bottom: Space.s),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.card)),
+      height: 128,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(Radii.card),
+      ),
     );
   }
 
-  Future<void> _pickEmoji() async {
-    final picked = await showOverlayCard<String>(
+  Future<String?> _showEmojiOverlay() {
+    return showOverlayCard<String>(
       context: context,
       builder: (context) => OverlayCard(
         child: Wrap(
@@ -1187,17 +1674,24 @@ class PageEditorState extends State<PageEditor> {
           children: [
             for (final e in _emojiPalette)
               InkWell(
+                borderRadius: BorderRadius.circular(8),
                 onTap: () => Navigator.pop(context, e),
                 child: SizedBox(
                   width: 40,
                   height: 40,
-                  child: Center(child: Text(e, style: const TextStyle(fontSize: 24))),
+                  child: Center(
+                    child: Text(e, style: const TextStyle(fontSize: 24)),
+                  ),
                 ),
               ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _pickEmoji() async {
+    final picked = await _showEmojiOverlay();
     if (picked == null) return;
     _session.doc.icon = picked;
     _session.markPageDirty();
@@ -1215,6 +1709,7 @@ class PageEditorState extends State<PageEditor> {
           children: [
             for (final hex in _coverPalette)
               InkWell(
+                borderRadius: BorderRadius.circular(Radii.extraSmall),
                 onTap: () => Navigator.pop(context, hex),
                 child: Container(
                   width: 44,

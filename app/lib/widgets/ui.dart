@@ -5,6 +5,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
@@ -69,7 +70,9 @@ class PageHeader extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: (compact ? AppText.headline : AppText.display).style.copyWith(color: colors.text),
+                        style: (compact ? AppText.title : const TypeStyle(18, 24, FontWeight.w600)).style.copyWith(
+                          color: colors.text,
+                        ),
                       ),
                     if (subtitle != null) ...[
                       if (title.isNotEmpty) const SizedBox(height: 2),
@@ -678,14 +681,25 @@ String relativeTime(DateTime t, {DateTime? now}) {
   final n = now ?? DateTime.now();
   final diff = n.difference(t);
   String two(int v) => v.toString().padLeft(2, '0');
-  if (diff.inSeconds < 60 && !diff.isNegative) return '刚刚';
-  if (diff.inMinutes < 60 && !diff.isNegative) return '${diff.inMinutes} 分钟前';
+  if (diff.inSeconds < 60 && !diff.isNegative) return tr('刚刚', 'Just now');
+  if (diff.inMinutes < 60 && !diff.isNegative) {
+    return tr('${diff.inMinutes} 分钟前', '${diff.inMinutes}m ago');
+  }
   final today = DateTime(n.year, n.month, n.day);
   final day = DateTime(t.year, t.month, t.day);
   final days = today.difference(day).inDays;
   if (days == 0) return '${two(t.hour)}:${two(t.minute)}';
-  if (days == 1) return '昨天';
-  if (days < 7 && days > 0) return const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][t.weekday - 1];
+  if (days == 1) return tr('昨天', 'Yesterday');
+  if (days < 7 && days > 0) {
+    return AppI18n.isEn
+        ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][t.weekday - 1]
+        : const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][t.weekday - 1];
+  }
+  if (AppI18n.isEn) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final m = months[t.month - 1];
+    return t.year == n.year ? '$m ${t.day}' : '$m ${t.day}, ${t.year}';
+  }
   if (t.year == n.year) return '${t.month}月${t.day}日';
   return '${t.year}年${t.month}月${t.day}日';
 }
@@ -705,11 +719,11 @@ DateBucket dateBucket(DateTime t, {DateTime? now}) {
 }
 
 String dateBucketLabel(DateBucket b) => switch (b) {
-  DateBucket.today => '今天',
-  DateBucket.yesterday => '昨天',
-  DateBucket.thisWeek => '本周',
-  DateBucket.thisMonth => '本月',
-  DateBucket.earlier => '更早',
+  DateBucket.today => tr('今天', 'Today'),
+  DateBucket.yesterday => tr('昨天', 'Yesterday'),
+  DateBucket.thisWeek => tr('本周', 'This week'),
+  DateBucket.thisMonth => tr('本月', 'This month'),
+  DateBucket.earlier => tr('更早', 'Earlier'),
 };
 
 /// Circular icon button on the base layer: subtle neutral wash, crisp active pill.
@@ -880,7 +894,7 @@ class CenteredHeader extends StatelessWidget {
             key: titleKey,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TypeStyle(21, 28, FontWeight.w600, -0.2).style.copyWith(color: colors.text),
+            style: AppText.title.style.copyWith(color: colors.text, letterSpacing: -0.1),
           ),
         if (showTitle) const SizedBox(height: 2),
         DefaultTextStyle.merge(

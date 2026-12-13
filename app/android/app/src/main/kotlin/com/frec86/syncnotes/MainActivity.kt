@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -38,16 +39,25 @@ class MainActivity : FlutterActivity() {
             }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "syncnotes/open").setMethodCallHandler { call, result ->
-            if (call.method == "open") {
-                val path = call.argument<String>("path")
-                val mime = call.argument<String>("mime")
-                if (path.isNullOrEmpty()) {
-                    result.success(false)
-                } else {
-                    result.success(openWithSystem(path, mime))
+            when (call.method) {
+                "open" -> {
+                    val path = call.argument<String>("path")
+                    val mime = call.argument<String>("mime")
+                    if (path.isNullOrEmpty()) {
+                        result.success(false)
+                    } else {
+                        result.success(openWithSystem(path, mime))
+                    }
                 }
-            } else {
-                result.notImplemented()
+                "installApk" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrEmpty()) {
+                        result.success("missing_path")
+                    } else {
+                        result.success(installApkPackage(path))
+                    }
+                }
+                else -> result.notImplemented()
             }
         }
         pending = readShare(intent)
@@ -69,6 +79,33 @@ class MainActivity : FlutterActivity() {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun installApkPackage(path: String): String {
+        return try {
+            val file = File(path)
+            if (!file.exists()) return "missing_file"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(permIntent)
+                return "permission_needed"
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val install = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(install)
+            "started"
+        } catch (_: Exception) {
+            "error"
         }
     }
 

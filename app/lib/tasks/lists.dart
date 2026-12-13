@@ -1,14 +1,15 @@
 import '../calendar/dates.dart';
+import '../l10n/strings.dart';
 import 'model.dart';
 import 'progress.dart';
 
 enum TaskSort { importance, due, title, created }
 
 String taskSortLabel(TaskSort s) => switch (s) {
-      TaskSort.importance => '重要程度',
-      TaskSort.due => '截止时间',
-      TaskSort.title => '标题',
-      TaskSort.created => '创建时间',
+      TaskSort.importance => tr('重要程度', 'Importance'),
+      TaskSort.due => tr('截止时间', 'Due date'),
+      TaskSort.title => tr('标题', 'Title'),
+      TaskSort.created => tr('创建时间', 'Created'),
     };
 
 class OverviewCounts {

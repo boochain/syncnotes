@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
 import '../sync/app_lock.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
@@ -51,7 +52,7 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _checking = false;
-      _error = ok ? null : 'PIN 不对';
+      _error = ok ? null : tr('PIN 不对', 'Incorrect PIN');
       if (ok) {
         _locked = false;
         _pin.clear();
@@ -80,7 +81,7 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                       children: [
                         Icon(Icons.lock_outline, size: 40, color: colors.text2),
                         const SizedBox(height: Space.m),
-                        Text('SyncNotes 已锁定', style: AppText.title.style.copyWith(color: colors.text)),
+                        Text(tr('SyncNotes 已锁定', 'SyncNotes Locked'), style: AppText.title.style.copyWith(color: colors.text)),
                         const SizedBox(height: Space.m),
                         TextField(
                           key: const Key('appLockPinField'),
@@ -91,7 +92,7 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                           textAlign: TextAlign.center,
                           decoration: InputDecoration(
-                            hintText: '输入 PIN',
+                            hintText: tr('输入 PIN', 'Enter PIN'),
                             errorText: _error,
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
                           ),
@@ -101,7 +102,7 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                         FilledButton(
                           key: const Key('appLockUnlock'),
                           onPressed: _checking ? null : _unlock,
-                          child: const Text('解锁'),
+                          child: Text(tr('解锁', 'Unlock')),
                         ),
                       ],
                     ),

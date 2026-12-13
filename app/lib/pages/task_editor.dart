@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../l10n/strings.dart';
 import '../sync/controller.dart';
 import '../sync/models.dart';
 import '../tasks/actions.dart';
@@ -140,7 +141,7 @@ class TaskEditorState extends State<TaskEditor> {
   }
 
   String _fmt(int? ms) {
-    if (ms == null) return '未设置';
+    if (ms == null) return tr('未设置', 'Not set');
     final t = DateTime.fromMillisecondsSinceEpoch(ms);
     final d = '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
     if (_task.allDay) return d;
@@ -176,14 +177,14 @@ class TaskEditorState extends State<TaskEditor> {
           children: [
             IconButton(
               key: const Key('taskBack'),
-              tooltip: '返回',
+              tooltip: tr('返回', 'Back'),
               onPressed: () => unawaited(close()),
               icon: const Icon(Icons.arrow_back),
             ),
             ProgressRing(value: progress, size: 28, showPercent: true),
             const SizedBox(width: Space.s),
             Expanded(
-              child: Text('任务', style: AppText.title.style.copyWith(color: colors.text)),
+              child: Text(tr('任务', 'Task'), style: AppText.title.style.copyWith(color: colors.text)),
             ),
             Text(healthLabel(health), style: AppText.caption.style.copyWith(color: colors.text2)),
             const SizedBox(width: Space.s),
@@ -198,7 +199,7 @@ class TaskEditorState extends State<TaskEditor> {
                 controller: _title,
                 style: AppText.headline.style.copyWith(color: colors.text),
                 decoration: InputDecoration(
-                  hintText: '任务标题',
+                  hintText: tr('任务标题', 'Task title'),
                   hintStyle: AppText.headline.style.copyWith(color: colors.text3),
                   border: InputBorder.none,
                 ),
@@ -209,7 +210,7 @@ class TaskEditorState extends State<TaskEditor> {
                 maxLines: null,
                 style: AppText.body.style.copyWith(color: colors.text),
                 decoration: InputDecoration(
-                  hintText: '备注',
+                  hintText: tr('备注', 'Notes'),
                   hintStyle: AppText.body.style.copyWith(color: colors.text3),
                   border: InputBorder.none,
                 ),
@@ -253,7 +254,7 @@ class TaskEditorState extends State<TaskEditor> {
                         _schedule();
                       },
                       child: Text(
-                        taskTags(_task).isEmpty ? '添加标签' : taskTags(_task).map((t) => '#$t').join(' '),
+                        taskTags(_task).isEmpty ? tr('添加标签', 'Add tags') : taskTags(_task).map((t) => '#$t').join(' '),
                       ),
                     ),
                   ],
@@ -292,7 +293,7 @@ class TaskEditorState extends State<TaskEditor> {
                     ),
                   FilterChip(
                     key: const Key('taskFlagged'),
-                    label: const Text('旗标'),
+                    label: Text(tr('旗标', 'Flagged')),
                     selected: _task.flagged,
                     onSelected: (v) {
                       _task.flagged = v;
@@ -301,7 +302,7 @@ class TaskEditorState extends State<TaskEditor> {
                   ),
                   FilterChip(
                     key: const Key('taskMilestone'),
-                    label: const Text('里程碑'),
+                    label: Text(tr('里程碑', 'Milestone')),
                     selected: _task.milestone,
                     onSelected: (v) {
                       _task.milestone = v;
@@ -314,26 +315,28 @@ class TaskEditorState extends State<TaskEditor> {
               SwitchListTile(
                 key: const Key('taskAllDay'),
                 contentPadding: EdgeInsets.zero,
-                title: Text('全天', style: AppText.body.style.copyWith(color: colors.text)),
+                title: Text(tr('全天', 'All day'), style: AppText.body.style.copyWith(color: colors.text)),
                 value: _task.allDay,
                 onChanged: (v) {
                   _task.allDay = v;
                   _schedule();
                 },
               ),
-              _dateTile(colors, '开始', _fmt(_task.startAt), () => _pickInstant(start: true, due: false, completed: false), onClear: () {
+              _dateTile(colors, '开始', tr('开始', 'Start'), _fmt(_task.startAt), () => _pickInstant(start: true, due: false, completed: false), hasValue: _task.startAt != null, onClear: () {
                 _task.startAt = null;
                 _schedule();
               }),
-              _dateTile(colors, '截止', _fmt(_task.dueAt), () => _pickInstant(start: false, due: true, completed: false), onClear: () {
+              _dateTile(colors, '截止', tr('截止', 'Due'), _fmt(_task.dueAt), () => _pickInstant(start: false, due: true, completed: false), hasValue: _task.dueAt != null, onClear: () {
                 _task.dueAt = null;
                 _schedule();
               }),
               _dateTile(
                 colors,
                 '完成',
+                tr('完成', 'Completed'),
                 _fmt(_task.completedAt),
                 _task.status == TaskStatus.done ? () => _pickInstant(start: false, due: false, completed: true) : null,
+                hasValue: _task.completedAt != null,
               ),
               if (warnings.isNotEmpty)
                 Padding(
@@ -345,7 +348,7 @@ class TaskEditorState extends State<TaskEditor> {
                   ),
                 ),
               const SizedBox(height: Space.l),
-              Text('进度', style: AppText.title.style.copyWith(color: colors.text)),
+              Text(tr('进度', 'Progress'), style: AppText.title.style.copyWith(color: colors.text)),
               const SizedBox(height: Space.s),
               Row(
                 children: [
@@ -388,30 +391,30 @@ class TaskEditorState extends State<TaskEditor> {
                   onChangeEnd: (_) => _schedule(),
                 ),
               const SizedBox(height: Space.m),
-              Text('进度组成', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+              Text(tr('进度组成', 'Checklist & Weights'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
               for (final item in _task.items) _itemRow(colors, item),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   key: const Key('taskAddProgressItem'),
                   onPressed: () {
-                    _task.items.add(ProgressItem(id: _uuid.v4(), title: '新进度项', weight: 1));
+                    _task.items.add(ProgressItem(id: _uuid.v4(), title: tr('新进度项', 'New item'), weight: 1));
                     _schedule();
                   },
                   icon: const Icon(Icons.add, size: 16),
-                  label: const Text('添加进度项'),
+                  label: Text(tr('添加进度项', 'Add checklist item')),
                 ),
               ),
               const SizedBox(height: Space.m),
-              Text('子任务', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+              Text(tr('子任务', 'Subtasks'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
               if (kids.isEmpty)
-                Text('还没有子任务。子任务最多 5 层，进度会滚入父任务；已取消的不计入分母。', style: AppText.caption.style.copyWith(color: colors.text3)),
+                Text(tr('还没有子任务。子任务最多 5 层，进度会滚入父任务；已取消的不计入分母。', 'No subtasks yet. Up to 5 nesting levels; progress rolls up to parent.'), style: AppText.caption.style.copyWith(color: colors.text3)),
               for (final child in kids)
                 ListTile(
                   key: Key('taskChild-${child.id}'),
                   contentPadding: EdgeInsets.zero,
                   leading: ProgressRing(value: taskProgress(child.id, byId), size: 22),
-                  title: Text(child.title.isEmpty ? '（无标题）' : child.title),
+                  title: Text(child.title.isEmpty ? tr('（无标题）', '(Untitled)') : child.title),
                   subtitle: Text(
                     '${statusLabel(child.status)} · ${(taskProgress(child.id, byId) * 100).round()}%',
                     style: AppText.caption.style.copyWith(color: colors.text3),
@@ -429,16 +432,16 @@ class TaskEditorState extends State<TaskEditor> {
                     key: const Key('taskAddSubtask'),
                     onPressed: () => unawaited(_addSubtask()),
                     icon: const Icon(Icons.add, size: 16),
-                    label: const Text('添加子任务'),
+                    label: Text(tr('添加子任务', 'Add subtask')),
                   ),
                 )
               else
-                Text('已到 5 层上限，不能再嵌套子任务。', style: AppText.caption.style.copyWith(color: colors.text3)),
+                Text(tr('已到 5 层上限，不能再嵌套子任务。', 'Maximum depth (5 levels) reached.'), style: AppText.caption.style.copyWith(color: colors.text3)),
               const SizedBox(height: Space.m),
               SwitchListTile(
                 key: const Key('taskAutoCompleteParent'),
                 contentPadding: EdgeInsets.zero,
-                title: Text('子项全部完成后自动完成此任务', style: AppText.body.style.copyWith(color: colors.text)),
+                title: Text(tr('子项全部完成后自动完成此任务', 'Auto-complete when all subtasks finish'), style: AppText.body.style.copyWith(color: colors.text)),
                 value: _task.autoCompleteParent,
                 onChanged: (v) {
                   _task.autoCompleteParent = v;
@@ -448,8 +451,8 @@ class TaskEditorState extends State<TaskEditor> {
               SwitchListTile(
                 key: const Key('taskAutoCompleteChildren'),
                 contentPadding: EdgeInsets.zero,
-                title: Text('完成此任务时勾选全部子任务', style: AppText.body.style.copyWith(color: colors.text)),
-                subtitle: Text('默认关闭，以免误伤未做完的子项', style: AppText.caption.style.copyWith(color: colors.text3)),
+                title: Text(tr('完成此任务时勾选全部子任务', 'Complete all subtasks when marking done'), style: AppText.body.style.copyWith(color: colors.text)),
+                subtitle: Text(tr('默认关闭，以免误伤未做完的子项', 'Off by default to protect unfinished subtasks'), style: AppText.caption.style.copyWith(color: colors.text3)),
                 value: _task.autoCompleteChildren,
                 onChanged: (v) {
                   _task.autoCompleteChildren = v;
@@ -461,7 +464,7 @@ class TaskEditorState extends State<TaskEditor> {
                   key: const Key('taskOpenSource'),
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.notes_outlined),
-                  title: const Text('打开所在页面的待办块'),
+                  title: Text(tr('打开所在页面的待办块', 'Open source to-do block')),
                   onTap: () {
                     final page = _pageOfBlock(source);
                     if (page != null) widget.onOpenSource?.call(page);
@@ -474,17 +477,17 @@ class TaskEditorState extends State<TaskEditor> {
     );
   }
 
-  Widget _dateTile(AppColors colors, String label, String value, VoidCallback? onTap, {VoidCallback? onClear}) {
+  Widget _dateTile(AppColors colors, String keyName, String label, String value, VoidCallback? onTap, {required bool hasValue, VoidCallback? onClear}) {
     return ListTile(
-      key: Key('taskDate-$label'),
+      key: Key('taskDate-$keyName'),
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: AppText.body.style.copyWith(color: colors.text)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(value, style: AppText.body.style.copyWith(color: colors.text2)),
-          if (onClear != null && value != '未设置')
-            IconButton(tooltip: '清除', onPressed: onClear, icon: const Icon(Icons.close, size: 16)),
+          if (onClear != null && hasValue)
+            IconButton(tooltip: tr('清除', 'Clear'), onPressed: onClear, icon: const Icon(Icons.close, size: 16)),
         ],
       ),
       onTap: onTap,

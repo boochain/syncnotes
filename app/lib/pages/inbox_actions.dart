@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
 import '../platform/share_out.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
@@ -27,14 +28,14 @@ List<ItemMenuEntry> itemMenuEntries({
     if (item.payload['conflict'] == true && item.payload['conflict_of'] is String) ...[
       ItemMenuEntry(
         key: 'actionKeepCopy',
-        label: '用这份冲突副本替换原条目',
+        label: tr('用这份冲突副本替换原条目', 'Replace original with this conflict copy'),
         icon: Icons.call_merge_rounded,
         group: 0,
         onSelected: () => sync.resolveConflict(item.id, keepCopy: true),
       ),
       ItemMenuEntry(
         key: 'actionKeepOriginal',
-        label: '保留原条目，丢弃这份冲突副本',
+        label: tr('保留原条目，丢弃这份冲突副本', 'Keep original, discard this copy'),
         icon: AppIcons.restore,
         group: 0,
         onSelected: () => sync.resolveConflict(item.id, keepCopy: false),
@@ -42,36 +43,49 @@ List<ItemMenuEntry> itemMenuEntries({
     ],
     ItemMenuEntry(
       key: 'actionOpen',
-      label: item.isFolder ? '打开文件夹' : '打开',
+      label: item.isFolder ? tr('打开文件夹', 'Open folder') : tr('打开', 'Open'),
       icon: AppIcons.open,
       group: 1,
       onSelected: () => onOpen(item),
     ),
+    if (item.isFile && item.payload['blob_id'] != null)
+      ItemMenuEntry(
+        key: 'actionSaveFile',
+        label: tr('下载另存为…', 'Save as…'),
+        icon: AppIcons.download,
+        group: 1,
+        onSelected: () async {
+          final res = await sync.saveFileToDevice(item);
+          if (context.mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(res.message)));
+          }
+        },
+      ),
     if (!item.isFolder)
       ItemMenuEntry(
         key: 'actionDone',
-        label: item.done ? '标为未完成' : '标为已完成',
+        label: item.done ? tr('标为未完成', 'Mark incomplete') : tr('标为已完成', 'Mark complete'),
         icon: item.done ? AppIcons.undo : AppIcons.check,
         group: 1,
         onSelected: () => toggleItemDone(context, sync, item),
       ),
     ItemMenuEntry(
       key: 'actionPin',
-      label: isPinned(item) ? '取消置顶' : '置顶',
+      label: isPinned(item) ? tr('取消置顶', 'Unpin') : tr('置顶', 'Pin'),
       icon: AppIcons.pin,
       group: 1,
       onSelected: () => sync.enqueueUpdate(item.id, payload: {'pinned': !isPinned(item)}),
     ),
     ItemMenuEntry(
       key: 'actionRead',
-      label: unread ? '标为已读' : '标为未读',
+      label: unread ? tr('标为已读', 'Mark as read') : tr('标为未读', 'Mark as unread'),
       icon: unread ? AppIcons.markRead : AppIcons.markUnread,
       group: 1,
       onSelected: () => sync.markItemRead(item, unread: !unread),
     ),
     ItemMenuEntry(
       key: 'actionPriority',
-      label: '优先级：${priorityLabel(item.priority)}',
+      label: '${tr('优先级', 'Priority')}：${priorityLabel(item.priority)}',
       icon: AppIcons.flag,
       group: 2,
       onSelected: () {
@@ -80,7 +94,7 @@ List<ItemMenuEntry> itemMenuEntries({
     ),
     ItemMenuEntry(
       key: 'actionTags',
-      label: '标签',
+      label: tr('标签', 'Tags'),
       icon: AppIcons.tag,
       group: 2,
       onSelected: () async {
@@ -91,7 +105,7 @@ List<ItemMenuEntry> itemMenuEntries({
     ),
     ItemMenuEntry(
       key: 'actionMove',
-      label: '移动到文件夹',
+      label: tr('移动到文件夹', 'Move to folder'),
       icon: AppIcons.moveFolder,
       group: 2,
       onSelected: () {
@@ -101,7 +115,7 @@ List<ItemMenuEntry> itemMenuEntries({
     if (item.isMessage)
       ItemMenuEntry(
         key: 'actionCopy',
-        label: '复制正文',
+        label: tr('复制正文', 'Copy text'),
         icon: AppIcons.copy,
         group: 3,
         overflow: true,
@@ -110,7 +124,7 @@ List<ItemMenuEntry> itemMenuEntries({
     if (item.isMessage || item.bodyText.trim().isNotEmpty)
       ItemMenuEntry(
         key: 'actionShare',
-        label: '分享',
+        label: tr('分享', 'Share'),
         icon: AppIcons.share,
         group: 3,
         overflow: true,
@@ -121,34 +135,38 @@ List<ItemMenuEntry> itemMenuEntries({
     if (item.type != 'folder')
       ItemMenuEntry(
         key: 'actionDuplicate',
-        label: '创建副本',
+        label: tr('创建副本', 'Duplicate'),
         icon: AppIcons.duplicate,
         group: 3,
         overflow: true,
         onSelected: () async {
           final copy = await sync.duplicateItem(item.id);
           if (copy != null && context.mounted) {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('已创建副本：${copy.displayTitle}')));
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text('${tr('已创建副本', 'Duplicated')}：${copy.displayTitle}')),
+            );
           }
         },
       ),
     if (isNoteType(item.type))
       ItemMenuEntry(
         key: 'actionSaveTemplate',
-        label: '另存为模板',
+        label: tr('另存为模板', 'Save as template'),
         icon: AppIcons.bookmarkAdd,
         group: 3,
         overflow: true,
         onSelected: () async {
           final t = await sync.saveAsTemplate(item.id);
           if (t != null && context.mounted) {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('已另存为模板，可在「新建 → 从模板新建」使用')));
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text(tr('已另存为模板，可在「新建 → 从模板新建」使用', 'Saved as template'))),
+            );
           }
         },
       ),
     ItemMenuEntry(
       key: 'actionTrash',
-      label: '移入回收站',
+      label: tr('移入回收站', 'Move to Trash'),
       icon: AppIcons.trash(),
       danger: true,
       group: 4,
@@ -170,10 +188,16 @@ Future<void> toggleItemDone(BuildContext context, SyncController sync, Item item
   messenger?.hideCurrentSnackBar();
   messenger?.showSnackBar(
     SnackBar(
-      content: Text(was ? '已标为未完成' : '已完成「${item.displayTitle}」', maxLines: 1, overflow: TextOverflow.ellipsis),
+      content: Text(
+        was
+            ? context.t('已标为未完成', 'Marked incomplete')
+            : context.t('已完成「${item.displayTitle}」', 'Completed "${item.displayTitle}"'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       action: SnackBarAction(
         key: const Key('undoDone'),
-        label: '撤销',
+        label: context.t('撤销', 'Undo'),
         onPressed: () => sync.enqueueUpdate(item.id, payload: {'done': was}),
       ),
     ),
@@ -213,7 +237,7 @@ Future<void> showPriorityPicker({
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('优先级', style: AppText.title.style.copyWith(color: colors.text)),
+            Text(context.t('优先级', 'Priority'), style: AppText.title.style.copyWith(color: colors.text)),
             const SizedBox(height: Space.s),
             for (final p in ItemPriority.values)
               Material(
@@ -273,13 +297,13 @@ Future<void> showMovePicker({required BuildContext context, required SyncControl
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('移动到', style: AppText.title.style.copyWith(color: colors.text)),
+              Text(context.t('移动到', 'Move to'), style: AppText.title.style.copyWith(color: colors.text)),
               const SizedBox(height: Space.s),
               ListTile(
                 key: const Key('moveToRoot'),
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(AppIcons.inbox()),
-                title: const Text('收件箱根目录'),
+                title: Text(context.t('收件箱根目录', 'Inbox root')),
                 onTap: () => Navigator.pop(context, ''),
               ),
               Flexible(
@@ -299,7 +323,7 @@ Future<void> showMovePicker({required BuildContext context, required SyncControl
               ),
               Align(
                 alignment: Alignment.centerRight,
-                child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+                child: TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
               ),
             ],
           ),
@@ -314,12 +338,14 @@ Future<void> showMovePicker({required BuildContext context, required SyncControl
 Future<String?> promptText({
   required BuildContext context,
   required String title,
-  String label = '名称',
-  String confirm = '创建',
+  String? label,
+  String? confirm,
   String initial = '',
   Key? fieldKey,
   Key? submitKey,
 }) async {
+  final resolvedLabel = label ?? tr('名称', 'Name');
+  final resolvedConfirm = confirm ?? tr('创建', 'Create');
   final controller = TextEditingController(text: initial);
   try {
     return await showOverlayCard<String>(
@@ -337,18 +363,18 @@ Future<String?> promptText({
                 key: fieldKey,
                 controller: controller,
                 autofocus: true,
-                decoration: InputDecoration(labelText: label),
+                decoration: InputDecoration(labelText: resolvedLabel),
                 onSubmitted: (v) => Navigator.pop(context, v.trim()),
               ),
               const SizedBox(height: Space.m),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+                  TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
                   FilledButton(
                     key: submitKey,
                     onPressed: () => Navigator.pop(context, controller.text.trim()),
-                    child: Text(confirm),
+                    child: Text(resolvedConfirm),
                   ),
                 ],
               ),
@@ -477,7 +503,7 @@ class _TagEditorState extends State<_TagEditor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('标签', style: AppText.title.style.copyWith(color: colors.text)),
+          Text(context.t('标签', 'Tags'), style: AppText.title.style.copyWith(color: colors.text)),
           const SizedBox(height: Space.m),
           if (_tags.isNotEmpty)
             Wrap(
@@ -503,7 +529,7 @@ class _TagEditorState extends State<_TagEditor> {
             controller: _field,
             autofocus: true,
             decoration: InputDecoration(
-              hintText: '输入标签，回车添加；逗号或空格可分隔',
+              hintText: context.t('输入标签，回车添加；逗号或空格可分隔', 'Type tags separated by spaces or commas, press Enter'),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
             ),
             onSubmitted: (v) => _add(v),
@@ -523,12 +549,12 @@ class _TagEditorState extends State<_TagEditor> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+              TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
               const SizedBox(width: Space.s),
               FilledButton(
                 key: const Key('tagSave'),
                 onPressed: () => Navigator.pop(context, normalizeTags([..._tags, _field.text])),
-                child: const Text('保存'),
+                child: Text(context.t('保存', 'Save')),
               ),
             ],
           ),

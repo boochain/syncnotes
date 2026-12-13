@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app.dart';
+import '../l10n/strings.dart';
 import '../sync/backup.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
@@ -26,8 +27,16 @@ void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String
   messenger?.showSnackBar(
     SnackBar(
       key: const Key('trashUndoBar'),
-      content: Text(list.length == 1 ? '已移入回收站' : '已将 ${list.length} 项移入回收站'),
-      action: SnackBarAction(key: const Key('trashUndoAction'), label: '撤销', onPressed: () => sync.restoreItems(list)),
+      content: Text(
+        list.length == 1
+            ? context.t('已移入回收站', 'Moved to Trash')
+            : context.t('已将 ${list.length} 项移入回收站', 'Moved ${list.length} items to Trash'),
+      ),
+      action: SnackBarAction(
+        key: const Key('trashUndoAction'),
+        label: context.t('撤销', 'Undo'),
+        onPressed: () => sync.restoreItems(list),
+      ),
     ),
   );
 }
@@ -101,7 +110,9 @@ class TrashPageState extends State<TrashPage> {
       _selected.removeAll(ids);
       if (_selected.isEmpty) _selecting = false;
     });
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('已恢复')));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(context.t('已恢复', 'Restored'))),
+    );
   }
 
   Future<void> _purge(SyncController sync, Iterable<String> ids, {Rect? anchor}) async {
@@ -110,9 +121,11 @@ class TrashPageState extends State<TrashPage> {
     final ok = await showConfirmCard(
       context: context,
       anchor: anchor,
-      title: '永久删除',
-      body: list.length == 1 ? '将永久删除这项，并留下墓碑，之后不能再恢复。' : '将永久删除这 ${list.length} 项，并留下墓碑，之后不能再恢复。',
-      confirmLabel: '永久删除',
+      title: context.t('永久删除', 'Delete permanently'),
+      body: list.length == 1
+          ? context.t('将永久删除这项，并留下墓碑，之后不能再恢复。', 'Permanently delete this item? This cannot be undone.')
+          : context.t('将永久删除这 ${list.length} 项，并留下墓碑，之后不能再恢复。', 'Permanently delete these ${list.length} items? This cannot be undone.'),
+      confirmLabel: context.t('永久删除', 'Delete'),
       danger: true,
       confirmKey: 'trashPurgeConfirm',
     );
@@ -131,9 +144,9 @@ class TrashPageState extends State<TrashPage> {
     final ok = await showConfirmCard(
       context: context,
       anchor: anchor,
-      title: '清空回收站',
-      body: '将永久删除回收站中的 $count 项，并留下墓碑，之后不能再恢复。',
-      confirmLabel: '清空',
+      title: context.t('清空回收站', 'Empty Trash'),
+      body: context.t('将永久删除回收站中的 $count 项，并留下墓碑，之后不能再恢复。', 'Permanently delete all $count items in Trash? This cannot be undone.'),
+      confirmLabel: context.t('清空', 'Empty Trash'),
       danger: true,
       confirmKey: 'trashEmptyConfirm',
     );
@@ -154,8 +167,12 @@ class TrashPageState extends State<TrashPage> {
     final items = selectTrashItems(items: sync?.items.values ?? const [], query: _search.text);
     final days = sync?.trashRetentionDays ?? 30;
     final gutter = wide ? PageInsets.desktop : PageInsets.mobile;
-    final statusLine = '${items.length} 项 · ${days == 0 ? '不自动清理' : '保留 $days 天'}';
-    final retention = days == 0 ? '服务端已关闭自动清理。条目会一直留在回收站，直到你永久删除。' : '服务端会保留 $days 天。到期后会写成墓碑并级联仍在回收站的子项，旧编号不能再恢复。';
+    final statusLine = context.isEn
+        ? '${items.length} items · ${days == 0 ? 'Never auto-purged' : 'Kept $days days'}'
+        : '${items.length} 项 · ${days == 0 ? '不自动清理' : '保留 $days 天'}';
+    final retention = days == 0
+        ? context.t('服务端已关闭自动清理。条目会一直留在回收站，直到你永久删除。', 'Auto-purge is disabled on the server. Items stay in Trash until you delete them.')
+        : context.t('服务端会保留 $days 天。到期后会写成墓碑并级联仍在回收站的子项，旧编号不能再恢复。', 'Items are kept for $days days on the server before permanent deletion.');
     final searchOpen = _searchOpen || _search.text.isNotEmpty;
 
     final shortcuts = <ShortcutActivator, VoidCallback>{
@@ -202,7 +219,7 @@ class TrashPageState extends State<TrashPage> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
                     child: CenteredHeader(
-                      title: '回收站',
+                      title: context.t('回收站', 'Trash'),
                       showTitle: wide,
                       status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
                       controls: _headerControls(context, sync, items, searchOpen),
@@ -226,8 +243,12 @@ class TrashPageState extends State<TrashPage> {
                               icon: _search.text.trim().isEmpty
                                   ? AppIcons.trash()
                                   : AppIcons.search,
-                              title: _search.text.trim().isEmpty ? '回收站是空的' : '没有匹配的条目',
-                              message: _search.text.trim().isEmpty ? '删除的内容会先放在这里，可以随时恢复。' : '换个关键词再试试。',
+                              title: _search.text.trim().isEmpty
+                                  ? context.t('回收站是空的', 'Trash is empty')
+                                  : context.t('没有匹配的条目', 'No matching items'),
+                              message: _search.text.trim().isEmpty
+                                  ? context.t('删除的内容会先放在这里，可以随时恢复。', 'Deleted items stay here so you can restore them anytime.')
+                                  : context.t('换个关键词再试试。', 'Try another keyword.'),
                               tint: 'folder',
                             ),
                           ),
@@ -271,7 +292,7 @@ class TrashPageState extends State<TrashPage> {
       controller: _search,
       focusNode: _searchFocus,
       decoration: InputDecoration(
-        hintText: '搜索已删除的条目…',
+        hintText: context.t('搜索已删除的条目…', 'Search deleted items…'),
         prefixIcon: Icon(AppIcons.search, size: m.icon),
         prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
         contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
@@ -287,17 +308,20 @@ class TrashPageState extends State<TrashPage> {
     final colors = AppColors.ofContext(context);
     if (_selecting || _selected.isNotEmpty) {
       return [
-        Text('已选 ${_selected.length} 项', style: AppText.bodyStrong.style.copyWith(color: colors.accent)),
+        Text(
+          context.t('已选 ${_selected.length} 项', '${_selected.length} selected'),
+          style: AppText.bodyStrong.style.copyWith(color: colors.accent),
+        ),
         FilledButton(
           key: const Key('trashRestoreSelected'),
           onPressed: _selected.isEmpty ? null : () => _restore(sync, List.of(_selected), anchor: globalRectOf(context)),
-          child: const Text('恢复'),
+          child: Text(context.t('恢复', 'Restore')),
         ),
         TextButton(
           style: TextButton.styleFrom(foregroundColor: colors.danger),
           key: const Key('trashPurgeSelected'),
           onPressed: _selected.isEmpty ? null : () => _purge(sync, List.of(_selected), anchor: globalRectOf(context)),
-          child: const Text('永久删除'),
+          child: Text(context.t('永久删除', 'Delete')),
         ),
         TextButton(
           key: const Key('trashClearSelection'),
@@ -305,7 +329,7 @@ class TrashPageState extends State<TrashPage> {
             _selected.clear();
             _selecting = false;
           }),
-          child: const Text('取消'),
+          child: Text(context.t('取消', 'Cancel')),
         ),
       ];
     }
@@ -313,21 +337,21 @@ class TrashPageState extends State<TrashPage> {
       RoundIconButton(
         buttonKey: const Key('trashSearchToggle'),
         icon: AppIcons.search,
-        tooltip: '搜索（Ctrl F）',
+        tooltip: context.t('搜索（Ctrl F）', 'Search (Ctrl+F)'),
         active: searchOpen,
         onTap: searchOpen ? _closeSearch : _openSearch,
       ),
       RoundIconButton(
         buttonKey: const Key('trashSelectToggle'),
         icon: AppIcons.selectMode,
-        tooltip: '选择',
+        tooltip: context.t('选择', 'Select'),
         onTap: items.isEmpty ? null : () => setState(() => _selecting = true),
       ),
       Builder(
         builder: (btnContext) => RoundIconButton(
           buttonKey: const Key('trashEmptyButton'),
           icon: AppIcons.emptyTrash,
-          tooltip: '清空回收站',
+          tooltip: context.t('清空回收站', 'Empty Trash'),
           onTap: items.isEmpty ? null : () => _empty(sync, anchor: globalRectOf(btnContext)),
         ),
       ),
@@ -339,13 +363,13 @@ class TrashPageState extends State<TrashPage> {
     return [
       ItemMenuEntry(
         key: 'trashRestore-${item.id}',
-        label: '恢复',
+        label: context.t('恢复', 'Restore'),
         icon: AppIcons.restore,
         onSelected: () => _restore(sync, [item.id], anchor: globalRectOf(context)),
       ),
       ItemMenuEntry(
         key: 'trashPurge-${item.id}',
-        label: '永久删除',
+        label: context.t('永久删除', 'Delete permanently'),
         icon: AppIcons.deleteForever,
         danger: true,
         group: 1,
@@ -360,7 +384,7 @@ class TrashPageState extends State<TrashPage> {
     final checked = _selected.contains(item.id);
     final ts = item.updatedAt != 0 ? item.updatedAt : item.createdAt;
     final when = ts > 0 ? relativeTime(DateTime.fromMillisecondsSinceEpoch(ts)) : '';
-    final secondaryText = [typeLabel(item.type), if (item.pending) '待同步'].join(' · ');
+    final secondaryText = [typeLabel(item.type), if (item.pending) context.t('待同步', 'Pending sync')].join(' · ');
 
     Widget buildContent(BuildContext rowCtx, bool hovered) {
       final Widget? trailingMeta = when.isEmpty && !hoverCapable

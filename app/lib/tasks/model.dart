@@ -1,3 +1,4 @@
+import '../l10n/strings.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 
@@ -42,11 +43,11 @@ int importanceWire(TaskImportance p) => switch (p) {
     };
 
 String importanceLabel(TaskImportance p) => switch (p) {
-      TaskImportance.urgent => '紧急',
-      TaskImportance.high => '高',
-      TaskImportance.medium => '中',
-      TaskImportance.low => '低',
-      TaskImportance.none => '无',
+      TaskImportance.urgent => tr('紧急', 'Urgent'),
+      TaskImportance.high => tr('高', 'High'),
+      TaskImportance.medium => tr('中', 'Medium'),
+      TaskImportance.low => tr('低', 'Low'),
+      TaskImportance.none => tr('无', 'None'),
     };
 
 TaskStatus statusFrom(Object? raw) => switch ((raw ?? '').toString()) {
@@ -64,10 +65,10 @@ String statusWire(TaskStatus s) => switch (s) {
     };
 
 String statusLabel(TaskStatus s) => switch (s) {
-      TaskStatus.todo => '待办',
-      TaskStatus.inProgress => '进行中',
-      TaskStatus.done => '已完成',
-      TaskStatus.cancelled => '已取消',
+      TaskStatus.todo => tr('待办', 'To-do'),
+      TaskStatus.inProgress => tr('进行中', 'In progress'),
+      TaskStatus.done => tr('已完成', 'Completed'),
+      TaskStatus.cancelled => tr('已取消', 'Cancelled'),
     };
 
 ProgressMode progressModeFrom(Object? raw) => switch ((raw ?? '').toString()) {
@@ -83,9 +84,9 @@ String progressModeWire(ProgressMode m) => switch (m) {
     };
 
 String progressModeLabel(ProgressMode m) => switch (m) {
-      ProgressMode.weighted => '加权',
-      ProgressMode.equal => '均分',
-      ProgressMode.manual => '手动',
+      ProgressMode.weighted => tr('加权', 'Weighted'),
+      ProgressMode.equal => tr('均分', 'Equal'),
+      ProgressMode.manual => tr('手动', 'Manual'),
     };
 
 ProgressItemKind itemKindFrom(Object? raw) => switch ((raw ?? '').toString()) {
@@ -101,25 +102,25 @@ String itemKindWire(ProgressItemKind k) => switch (k) {
     };
 
 String healthLabel(TaskHealth h) => switch (h) {
-      TaskHealth.done => '已完成',
-      TaskHealth.cancelled => '已取消',
-      TaskHealth.overdue => '逾期',
-      TaskHealth.atRisk => '有风险',
-      TaskHealth.onTrack => '进度正常',
-      TaskHealth.notStarted => '未开始',
-      TaskHealth.inProgress => '进行中',
+      TaskHealth.done => tr('已完成', 'Done'),
+      TaskHealth.cancelled => tr('已取消', 'Cancelled'),
+      TaskHealth.overdue => tr('逾期', 'Overdue'),
+      TaskHealth.atRisk => tr('有风险', 'At risk'),
+      TaskHealth.onTrack => tr('进度正常', 'On track'),
+      TaskHealth.notStarted => tr('未开始', 'Not started'),
+      TaskHealth.inProgress => tr('进行中', 'In progress'),
     };
 
 String smartListLabel(SmartList l) => switch (l) {
-      SmartList.overview => '总览',
-      SmartList.today => '今天',
-      SmartList.upcoming => '即将',
-      SmartList.overdue => '逾期',
-      SmartList.inProgress => '进行中',
-      SmartList.atRisk => '有风险',
-      SmartList.incomplete => '全部未完成',
-      SmartList.done => '已完成',
-      SmartList.milestone => '里程碑',
+      SmartList.overview => tr('总览', 'Overview'),
+      SmartList.today => tr('今天', 'Today'),
+      SmartList.upcoming => tr('即将', 'Upcoming'),
+      SmartList.overdue => tr('逾期', 'Overdue'),
+      SmartList.inProgress => tr('进行中', 'In progress'),
+      SmartList.atRisk => tr('有风险', 'At risk'),
+      SmartList.incomplete => tr('全部未完成', 'All open'),
+      SmartList.done => tr('已完成', 'Completed'),
+      SmartList.milestone => tr('里程碑', 'Milestones'),
     };
 
 /// A custom progress item on a task (checkbox, percentage, or linked subtask).

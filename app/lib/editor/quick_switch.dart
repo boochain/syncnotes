@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../tasks/model.dart';
@@ -84,9 +85,9 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
   }
 
   String _kindLabel(Item item) {
-    if (TaskRecord.isTaskItem(item)) return '任务';
-    if (isCalendarType(item.type)) return '日历';
-    return '页面';
+    if (TaskRecord.isTaskItem(item)) return tr('任务', 'Task');
+    if (isCalendarType(item.type)) return tr('日历', 'Calendar');
+    return tr('页面', 'Page');
   }
 
   @override
@@ -123,7 +124,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                       autofocus: true,
                       style: AppText.body.style.copyWith(color: colors.text, fontSize: 15),
                       decoration: InputDecoration(
-                        hintText: '跳转到页面、任务或日程…',
+                        hintText: context.t('跳转到页面、任务或日程…', 'Jump to page, task, or event…'),
                         hintStyle: AppText.body.style.copyWith(color: colors.text3, fontSize: 15),
                         filled: false,
                         border: InputBorder.none,
@@ -147,7 +148,10 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
               child: hits.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(Space.xl),
-                      child: Text('没有匹配的页面', style: AppText.body.style.copyWith(color: colors.text3)),
+                      child: Text(
+                        context.t('没有匹配的页面', 'No matching results'),
+                        style: AppText.body.style.copyWith(color: colors.text3),
+                      ),
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.all(Space.xs + 2),
@@ -205,7 +209,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                                             borderRadius: BorderRadius.circular(Radii.pill),
                                           ),
                                           child: Text(
-                                            '当前',
+                                            context.t('当前', 'Current'),
                                             style: AppText.caption.style.copyWith(
                                               color: colors.onAccentContainer,
                                               fontSize: 11,
@@ -235,11 +239,17 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                   children: [
                     const KeyCap('↑↓'),
                     const SizedBox(width: 5),
-                    Text('选择', style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5)),
+                    Text(
+                      context.t('选择', 'Navigate'),
+                      style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5),
+                    ),
                     const SizedBox(width: Space.m),
                     const KeyCap('Enter'),
                     const SizedBox(width: 5),
-                    Text('打开', style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5)),
+                    Text(
+                      context.t('打开', 'Open'),
+                      style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5),
+                    ),
                   ],
                 ),
               ),

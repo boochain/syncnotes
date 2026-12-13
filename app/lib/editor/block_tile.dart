@@ -1,14 +1,42 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
 import '../theme/colors.dart';
+import '../theme/motion.dart';
+import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import 'attributed.dart';
 import 'block.dart';
 import 'document.dart';
 
-typedef BlockKeyHandler = KeyEventResult Function(KeyEvent event, EditorBlock block, TextEditingController ctl);
+typedef BlockKeyHandler =
+    KeyEventResult Function(
+      KeyEvent event,
+      EditorBlock block,
+      TextEditingController ctl,
+    );
+
+const _codeLanguages = <String>[
+  'plain',
+  'dart',
+  'rust',
+  'python',
+  'javascript',
+  'typescript',
+  'json',
+  'bash',
+  'sql',
+  'markdown',
+  'yaml',
+  'html',
+  'css',
+  'go',
+  'c++',
+];
 
 class BlockTile extends StatefulWidget {
   const BlockTile({
@@ -25,11 +53,16 @@ class BlockTile extends StatefulWidget {
     required this.onAskLink,
     required this.onKeyExtra,
     required this.showNoteBodyKey,
+    this.isFocused = false,
+    this.isSoleEmptyBlock = false,
     this.childTitle,
     this.onChecked,
     this.onCollapsed,
     this.onOpenChild,
     this.onUrl,
+    this.onLanguageChanged,
+    this.onCalloutEmojiTap,
+    this.onInsertBelow,
     this.imageData,
     this.onPickImage,
     this.onRemoveImage,
@@ -44,7 +77,8 @@ class BlockTile extends StatefulWidget {
   final EditorDocument doc;
   final int depth;
   final FocusNode focusNode;
-  final void Function(String text, int replaceStart, int deleted, int inserted) onText;
+  final void Function(String text, int replaceStart, int deleted, int inserted)
+  onText;
   final void Function(int caret) onSplit;
   final VoidCallback onMerge;
   final void Function(int delta) onIndent;
@@ -52,11 +86,16 @@ class BlockTile extends StatefulWidget {
   final VoidCallback onAskLink;
   final BlockKeyHandler onKeyExtra;
   final bool showNoteBodyKey;
+  final bool isFocused;
+  final bool isSoleEmptyBlock;
   final String? childTitle;
   final ValueChanged<bool>? onChecked;
   final ValueChanged<bool>? onCollapsed;
   final VoidCallback? onOpenChild;
   final ValueChanged<String>? onUrl;
+  final ValueChanged<String>? onLanguageChanged;
+  final VoidCallback? onCalloutEmojiTap;
+  final VoidCallback? onInsertBelow;
 
   /// Bytes of the image block's attachment (null while loading).
   final Uint8List? imageData;
@@ -75,6 +114,10 @@ class BlockTile extends StatefulWidget {
 class _BlockTileState extends State<BlockTile> {
   late final AttributedController _ctl;
   late final TextEditingController _url;
+  bool _hovered = false;
+  bool _hasFocus = false;
+  bool _copied = false;
+  Timer? _copyTimer;
 
   EditorBlock get block => widget.block;
 
@@ -83,15 +126,17 @@ class _BlockTileState extends State<BlockTile> {
     super.initState();
     _ctl = AttributedController(text: block.text);
     _url = TextEditingController(text: block.url);
-    _attachKeys(widget.focusNode);
+    _hasFocus = widget.focusNode.hasFocus;
+    _attachFocus(widget.focusNode);
   }
 
   @override
   void didUpdateWidget(BlockTile old) {
     super.didUpdateWidget(old);
     if (old.focusNode != widget.focusNode) {
-      old.focusNode.onKeyEvent = null;
-      _attachKeys(widget.focusNode);
+      _detachFocus(old.focusNode);
+      _hasFocus = widget.focusNode.hasFocus;
+      _attachFocus(widget.focusNode);
     }
     if (_url.text != block.url && !_url.selection.isValid) {
       _url.text = block.url;
@@ -102,13 +147,27 @@ class _BlockTileState extends State<BlockTile> {
     }
   }
 
-  void _attachKeys(FocusNode node) {
+  void _onFocusChange() {
+    final now = widget.focusNode.hasFocus;
+    if (now != _hasFocus && mounted) {
+      setState(() => _hasFocus = now);
+    }
+  }
+
+  void _attachFocus(FocusNode node) {
     node.onKeyEvent = (n, event) => _onKey(event);
+    node.addListener(_onFocusChange);
+  }
+
+  void _detachFocus(FocusNode node) {
+    node.onKeyEvent = null;
+    node.removeListener(_onFocusChange);
   }
 
   @override
   void dispose() {
-    widget.focusNode.onKeyEvent = null;
+    _copyTimer?.cancel();
+    _detachFocus(widget.focusNode);
     _ctl.dispose();
     _url.dispose();
     super.dispose();
@@ -124,20 +183,31 @@ class _BlockTileState extends State<BlockTile> {
     };
     var style = type.style.copyWith(color: colors.text);
     if (block.type == BlockType.code) {
-      style = style.copyWith(fontFamily: FontTokens.mono, fontFamilyFallback: FontTokens.monoFallback);
+      style = style.copyWith(
+        fontFamily: FontTokens.mono,
+        fontFamilyFallback: FontTokens.monoFallback,
+      );
     }
     if (block.type == BlockType.todo && block.checked) {
-      style = style.copyWith(color: colors.text3, decoration: TextDecoration.lineThrough);
+      style = style.copyWith(
+        color: colors.text3,
+        decoration: TextDecoration.lineThrough,
+        decorationColor: colors.text3,
+      );
     }
     return style;
   }
 
   KeyEventResult _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
     final extra = widget.onKeyExtra(event, block, _ctl);
     if (extra != KeyEventResult.ignored) return extra;
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final isMeta = HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed;
+    final isMeta =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
     final isShift = HardwareKeyboard.instance.isShiftPressed;
     if (isMeta && event.logicalKey == LogicalKeyboardKey.keyB) {
       widget.onToggleMark('bold');
@@ -184,33 +254,434 @@ class _BlockTileState extends State<BlockTile> {
     var start = 0;
     var endOld = prev.length;
     var endNew = text.length;
-    while (start < prev.length && start < text.length && prev[start] == text[start]) {
+    while (start < prev.length &&
+        start < text.length &&
+        prev[start] == text[start]) {
       start++;
     }
-    while (endOld > start && endNew > start && prev[endOld - 1] == text[endNew - 1]) {
+    while (endOld > start &&
+        endNew > start &&
+        prev[endOld - 1] == text[endNew - 1]) {
       endOld--;
       endNew--;
     }
     widget.onText(text, start, endOld - start, endNew - start);
   }
 
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: block.text));
+    _copyTimer?.cancel();
+    if (mounted) setState(() => _copied = true);
+    _copyTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    final desktop = m == Metrics.desktop;
     _ctl.bind(block, baseStyle: _base(colors), colors: colors);
-    final leftPad = Space.xxl * (widget.depth + block.indent);
+    final indentPx = (desktop ? 24.0 : 20.0) * (widget.depth + block.indent);
+    final showControls = widget.readOnly
+        ? false
+        : (desktop ? _hovered : (_hasFocus || widget.isFocused));
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Padding(
+        key: Key('block-${block.id}'),
+        padding: EdgeInsets.only(
+          left: indentPx,
+          right: desktop ? Space.l : Space.m,
+          top: _topGap(),
+          bottom: _bottomGap(),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Notion-style hover-only left margin gutter (`[+][⋮⋮]`), keeping
+            // every block's left edge aligned on one strict vertical axis.
+            SizedBox(
+              width: desktop ? EditorType.gutterWidth : 28,
+              child: Padding(
+                padding: EdgeInsets.only(top: _handleTopOffset()),
+                child: AnimatedOpacity(
+                  opacity: showControls ? 1.0 : 0.0,
+                  duration: Motion.hover,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (desktop && widget.onInsertBelow != null)
+                        _GutterIconButton(
+                          tooltip: context.t('点击在下方插入块', 'Click to add below'),
+                          icon: Icons.add_rounded,
+                          onTap: widget.onInsertBelow,
+                        ),
+                      _Handle(
+                        blockId: block.id,
+                        index: widget.reorderIndex,
+                        onMenu: widget.onMenu,
+                      ),
+                      SizedBox(width: desktop ? 4 : 2),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _alignedContent(context, colors),
+                  if (widget.below != null) widget.below!,
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  double _handleTopOffset() => switch (block.type) {
+    BlockType.heading1 => 5,
+    BlockType.heading2 => 3,
+    BlockType.heading3 => 2,
+    BlockType.callout || BlockType.code => 8,
+    _ => 2,
+  };
+
+  double _topGap() => switch (block.type) {
+    BlockType.heading1 => Space.l + 2,
+    BlockType.heading2 => Space.m + 2,
+    BlockType.heading3 => Space.s + 2,
+    BlockType.callout || BlockType.code => Space.xs + 2,
+    BlockType.divider => Space.s,
+    _ => 2,
+  };
+
+  double _bottomGap() => switch (block.type) {
+    BlockType.heading1 => Space.xs + 2,
+    BlockType.heading2 => Space.xs,
+    BlockType.callout || BlockType.code => Space.xs + 2,
+    BlockType.divider => Space.s,
+    _ => 2,
+  };
+
+  /// Renders the block content starting directly on the unified left text axis.
+  Widget _alignedContent(BuildContext context, AppColors colors) {
+    switch (block.type) {
+      case BlockType.bulletedList:
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _listMarker(colors, '•'),
+            Expanded(
+              child: _field(
+                colors,
+                hint: context.t('列表项', 'List'),
+              ),
+            ),
+          ],
+        );
+      case BlockType.numberedList:
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _listMarker(colors, '${widget.doc.numberFor(block)}.'),
+            Expanded(
+              child: _field(
+                colors,
+                hint: context.t('列表项', 'List'),
+              ),
+            ),
+          ],
+        );
+      case BlockType.todo:
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 5, right: Space.s),
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: Checkbox(
+                  key: Key('blockTodo-${block.id}'),
+                  value: block.checked,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: widget.onChecked == null
+                      ? null
+                      : (v) => widget.onChecked!(v == true),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _field(
+                colors,
+                hint: context.t('待办事项', 'To-do'),
+              ),
+            ),
+          ],
+        );
+      case BlockType.toggle:
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 4),
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: IconButton(
+                  key: Key('blockToggle-${block.id}'),
+                  tooltip: block.collapsed
+                      ? context.t('展开', 'Expand')
+                      : context.t('折叠', 'Collapse'),
+                  padding: EdgeInsets.zero,
+                  iconSize: 17,
+                  onPressed: widget.onCollapsed == null
+                      ? null
+                      : () => widget.onCollapsed!(!block.collapsed),
+                  icon: Icon(
+                    block.collapsed
+                        ? Icons.arrow_right_rounded
+                        : Icons.arrow_drop_down_rounded,
+                    color: colors.text2,
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _field(
+                colors,
+                hint: context.t('折叠列表', 'Toggle'),
+              ),
+            ),
+          ],
+        );
+      case BlockType.quote:
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: 3,
+                margin: const EdgeInsets.symmetric(vertical: 3),
+                decoration: BoxDecoration(
+                  color: colors.isDark
+                      ? colors.text2.withValues(alpha: 0.7)
+                      : colors.text.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: Space.m + 2),
+              Expanded(
+                child: _field(
+                  colors,
+                  hint: context.t('输入引文…', 'Empty quote'),
+                ),
+              ),
+            ],
+          ),
+        );
+      case BlockType.divider:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.s + 2),
+          child: Divider(height: 1, thickness: 1, color: colors.separator),
+        );
+      case BlockType.image:
+        return _image(context, colors);
+      case BlockType.childPage:
+        return _childPage(context, colors);
+      case BlockType.code:
+        return _code(context, colors);
+      case BlockType.callout:
+        return _callout(context, colors);
+      case BlockType.heading1:
+        return _field(colors, hint: context.t('标题 1', 'Heading 1'));
+      case BlockType.heading2:
+        return _field(colors, hint: context.t('标题 2', 'Heading 2'));
+      case BlockType.heading3:
+        return _field(colors, hint: context.t('标题 3', 'Heading 3'));
+      default:
+        final showPlaceholder =
+            _hasFocus || widget.isFocused || widget.isSoleEmptyBlock;
+        return _field(
+          colors,
+          hint: showPlaceholder
+              ? context.t("输入 '/' 唤出块命令…", "Type '/' for commands…")
+              : '',
+        );
+    }
+  }
+
+  Widget _listMarker(AppColors colors, String label) {
     return Padding(
-      key: Key('block-${block.id}'),
-      padding: EdgeInsets.only(left: leftPad, top: _topGap(), bottom: _bottomGap()),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.only(top: 3, right: 6),
+      child: SizedBox(
+        width: 20,
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: EditorType.body.style.copyWith(
+            color: colors.text2,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _field(AppColors colors, {required String hint}) {
+    final style = _base(colors);
+    return TextField(
+      key: widget.showNoteBodyKey
+          ? const Key('noteBody')
+          : Key('blockText-${block.id}'),
+      controller: _ctl,
+      focusNode: widget.focusNode,
+      readOnly: widget.readOnly,
+      style: style,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      textInputAction: block.type == BlockType.code
+          ? TextInputAction.newline
+          : TextInputAction.none,
+      cursorColor: colors.accent,
+      decoration: InputDecoration(
+        hintText: hint.isEmpty ? null : hint,
+        hintStyle: style.copyWith(
+          color: colors.text3.withValues(alpha: 0.75),
+          fontWeight: style.fontWeight,
+        ),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 3),
+      ),
+      onChanged: _onChanged,
+    );
+  }
+
+  Widget _code(BuildContext context, AppColors colors) {
+    final lang = block.language.trim().isEmpty ? 'plain' : block.language.trim();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.isDark ? const Color(0xFF1A1C22) : const Color(0xFFF7F7F9),
+        borderRadius: BorderRadius.circular(Radii.medium),
+        border: Border.all(color: cardStroke(colors.isDark)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Handle(blockId: block.id, index: widget.reorderIndex, onMenu: widget.onMenu),
-          _gutter(colors),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [_body(colors), if (widget.below != null) widget.below!],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.m, 6, Space.s, 4),
+            child: Row(
+              children: [
+                if (widget.onLanguageChanged != null && !widget.readOnly)
+                  PopupMenuButton<String>(
+                    tooltip: context.t('切换代码语言', 'Select language'),
+                    onSelected: widget.onLanguageChanged,
+                    itemBuilder: (context) => [
+                      for (final l in _codeLanguages)
+                        PopupMenuItem<String>(
+                          value: l,
+                          height: 32,
+                          child: Text(
+                            l,
+                            style: AppText.caption.style.copyWith(
+                              fontFamily: FontTokens.mono,
+                              color: l == lang ? colors.accent : colors.text,
+                              fontWeight: l == lang
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            lang,
+                            style: AppText.caption.style.copyWith(
+                              color: colors.text2,
+                              fontFamily: FontTokens.mono,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 14,
+                            color: colors.text3,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    lang,
+                    style: AppText.caption.style.copyWith(
+                      color: colors.text3,
+                      fontFamily: FontTokens.mono,
+                    ),
+                  ),
+                const Spacer(),
+                InkWell(
+                  key: Key('codeCopy-${block.id}'),
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: _copyCode,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _copied
+                              ? Icons.check_rounded
+                              : Icons.content_copy_rounded,
+                          size: 13,
+                          color: _copied ? colors.success : colors.text3,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _copied
+                              ? context.t('已复制', 'Copied')
+                              : context.t('复制', 'Copy'),
+                          style: AppText.caption.style.copyWith(
+                            color: _copied ? colors.success : colors.text2,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: colors.separator),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.m),
+            child: _field(
+              colors,
+              hint: context.t('输入代码…', 'Write code…'),
             ),
           ),
         ],
@@ -218,179 +689,70 @@ class _BlockTileState extends State<BlockTile> {
     );
   }
 
-  double _topGap() => switch (block.type) {
-    BlockType.heading1 => Space.l,
-    BlockType.heading2 => Space.m,
-    BlockType.heading3 => Space.s,
-    BlockType.divider => Space.s,
-    _ => 2,
-  };
-
-  double _bottomGap() => switch (block.type) {
-    BlockType.heading1 => Space.s,
-    BlockType.divider => Space.s,
-    _ => 2,
-  };
-
-  Widget _gutter(AppColors colors) {
-    final type = block.type;
-    if (type == BlockType.bulletedList) {
-      return _prefix(colors, '•');
-    }
-    if (type == BlockType.numberedList) {
-      return _prefix(colors, '${widget.doc.numberFor(block)}.');
-    }
-    if (type == BlockType.todo) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 2, right: Space.s),
-        child: SizedBox(
-          width: 28,
-          height: 28,
-          child: Checkbox(
-            key: Key('blockTodo-${block.id}'),
-            value: block.checked,
-            visualDensity: VisualDensity.compact,
-            onChanged: widget.onChecked == null ? null : (v) => widget.onChecked!(v == true),
-          ),
-        ),
-      );
-    }
-    if (type == BlockType.toggle) {
-      return IconButton(
-        key: Key('blockToggle-${block.id}'),
-        tooltip: block.collapsed ? '展开' : '折叠',
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-        iconSize: 16,
-        onPressed: widget.onCollapsed == null ? null : () => widget.onCollapsed!(!block.collapsed),
-        icon: Icon(block.collapsed ? Icons.chevron_right : Icons.expand_more, color: colors.text2),
-      );
-    }
-    if (type == BlockType.quote) {
-      return Container(
-        width: 3,
-        height: 24,
-        margin: const EdgeInsets.only(top: 4, right: Space.s),
-        color: colors.text3,
-      );
-    }
-    if (type == BlockType.callout) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 4, right: Space.s),
-        child: Text(block.emoji, style: const TextStyle(fontSize: 18)),
-      );
-    }
-    return const SizedBox(width: 4);
-  }
-
-  Widget _prefix(AppColors colors, String label) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 4, right: Space.s),
-      child: SizedBox(
-        width: 28,
-        child: Text(label, style: EditorType.body.style.copyWith(color: colors.text2)),
-      ),
-    );
-  }
-
-  Widget _body(AppColors colors) {
-    switch (block.type) {
-      case BlockType.divider:
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: Space.s),
-          child: Divider(height: 1, color: colors.separator),
-        );
-      case BlockType.image:
-        return _image(colors);
-      case BlockType.childPage:
-        return _childPage(colors);
-      case BlockType.code:
-        return _code(colors);
-      case BlockType.callout:
-        return _callout(colors);
-      case BlockType.quote:
-        return _field(colors, hint: '引用');
-      case BlockType.heading1:
-        return _field(colors, hint: '标题 1');
-      case BlockType.heading2:
-        return _field(colors, hint: '标题 2');
-      case BlockType.heading3:
-        return _field(colors, hint: '标题 3');
-      case BlockType.todo:
-        return _field(colors, hint: '待办');
-      case BlockType.toggle:
-        return _field(colors, hint: '折叠块');
-      default:
-        return _field(colors, hint: '输入 / 插入块，或直接写正文');
-    }
-  }
-
-  Widget _field(AppColors colors, {required String hint}) {
-    final style = _base(colors);
-    return TextField(
-      key: widget.showNoteBodyKey ? const Key('noteBody') : Key('blockText-${block.id}'),
-      controller: _ctl,
-      focusNode: widget.focusNode,
-      readOnly: widget.readOnly,
-      style: style,
-      maxLines: null,
-      keyboardType: TextInputType.multiline,
-      textInputAction: block.type == BlockType.code ? TextInputAction.newline : TextInputAction.none,
-      cursorColor: colors.accent,
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: style.copyWith(color: colors.text3, fontWeight: FontWeight.w400),
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        filled: false,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(vertical: 4),
-      ),
-      onChanged: _onChanged,
-    );
-  }
-
-  Widget _code(AppColors colors) {
-    return DecoratedBox(
-      decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(Radii.small)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(block.language, style: AppText.caption.style.copyWith(color: colors.text3)),
-            ),
-            _field(colors, hint: '代码'),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _callout(AppColors colors) {
+  Widget _callout(BuildContext context, AppColors colors) {
     final tone = switch (block.tone) {
       'warning' => colors.warning,
       'danger' => colors.danger,
       'success' => colors.success,
       _ => colors.accent,
     };
+    final bg = tone.withValues(alpha: colors.isDark ? 0.11 : 0.07);
+    final border = tone.withValues(alpha: colors.isDark ? 0.28 : 0.18);
+    final emojiText = block.emoji.trim().isEmpty ? '💡' : block.emoji.trim();
+    final vectorIcon = switch (emojiText) {
+      '💡' => Icons.lightbulb_outline_rounded,
+      'ℹ️' || 'ℹ' => Icons.info_outline_rounded,
+      '⚠️' || '⚠' => Icons.warning_amber_rounded,
+      '✅' => Icons.check_circle_outline_rounded,
+      '🔥' => Icons.local_fire_department_outlined,
+      '📌' => Icons.push_pin_outlined,
+      '🎯' => Icons.track_changes_rounded,
+      '⭐' => Icons.star_border_rounded,
+      '📝' || '📄' => Icons.sticky_note_2_outlined,
+      _ => null,
+    };
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.fill,
-        borderRadius: BorderRadius.circular(Radii.small),
-        border: Border(left: BorderSide(color: tone, width: 3)),
+        color: bg,
+        borderRadius: BorderRadius.circular(Radii.medium),
+        border: Border.all(color: border),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.m, Space.s, Space.m, Space.s),
-        child: _field(colors, hint: '提示'),
+        padding: const EdgeInsets.fromLTRB(Space.m, 10, Space.m, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              key: Key('calloutIcon-${block.id}'),
+              onTap: widget.readOnly ? null : widget.onCalloutEmojiTap,
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 3, right: 10),
+                child: vectorIcon != null
+                    ? Icon(vectorIcon, size: 19, color: tone)
+                    : Text(
+                        emojiText,
+                        style: AppText.body.style.copyWith(
+                          fontSize: 17,
+                          height: 1.25,
+                          color: tone,
+                        ),
+                      ),
+              ),
+            ),
+            Expanded(
+              child: _field(
+                colors,
+                hint: context.t('输入重点提示…', 'Callout text…'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _image(AppColors colors) {
+  Widget _image(BuildContext context, AppColors colors) {
     final blobId = block.imageBlobId;
     final data = widget.imageData;
     final canPick = widget.onPickImage != null && !widget.readOnly;
@@ -400,7 +762,7 @@ class _BlockTileState extends State<BlockTile> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(Radii.small),
+            borderRadius: BorderRadius.circular(Radii.medium),
             child: data == null || data.isEmpty
                 ? Container(
                     key: Key('imageBlobPending-${block.id}'),
@@ -408,7 +770,9 @@ class _BlockTileState extends State<BlockTile> {
                     alignment: Alignment.center,
                     color: colors.fill,
                     child: Text(
-                      data == null ? '正在载入图片…' : '图片暂时无法载入',
+                      data == null
+                          ? context.t('正在载入图片…', 'Loading image…')
+                          : context.t('图片暂时无法载入', 'Image unavailable'),
                       style: AppText.caption.style.copyWith(color: colors.text3),
                     ),
                   )
@@ -420,7 +784,10 @@ class _BlockTileState extends State<BlockTile> {
                       height: 80,
                       alignment: Alignment.center,
                       color: colors.fill,
-                      child: Text('这不是可显示的图片格式', style: AppText.caption.style.copyWith(color: colors.text3)),
+                      child: Text(
+                        context.t('这不是可显示的图片格式', 'Unsupported image format'),
+                        style: AppText.caption.style.copyWith(color: colors.text3),
+                      ),
                     ),
                   ),
           ),
@@ -428,7 +795,9 @@ class _BlockTileState extends State<BlockTile> {
             children: [
               Expanded(
                 child: Text(
-                  (block.extra['filename'] ?? '已存为附件').toString(),
+                  (block.extra['filename'] ??
+                          context.t('已存为附件', 'Saved attachment'))
+                      .toString(),
                   style: caption,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -437,98 +806,160 @@ class _BlockTileState extends State<BlockTile> {
                 TextButton(
                   key: Key('imageReplace-${block.id}'),
                   onPressed: widget.onPickImage,
-                  child: const Text('更换图片'),
+                  child: Text(context.t('更换图片', 'Replace')),
                 ),
               if (widget.onRemoveImage != null && !widget.readOnly)
                 TextButton(
                   key: Key('imageRemove-${block.id}'),
                   onPressed: widget.onRemoveImage,
-                  child: const Text('移除图片'),
+                  child: Text(context.t('移除图片', 'Remove')),
                 ),
             ],
           ),
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (block.url.isNotEmpty)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Radii.small),
-            child: Image.network(
-              block.url,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stack) => Container(
-                height: 80,
-                alignment: Alignment.center,
-                color: colors.fill,
-                child: Text('无法加载图片，请检查链接', style: AppText.caption.style.copyWith(color: colors.text3)),
-              ),
-            ),
-          ),
-        Row(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.fill,
+        borderRadius: BorderRadius.circular(Radii.medium),
+        border: Border.all(color: cardStroke(colors.isDark)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(Space.m),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (canPick)
-              OutlinedButton.icon(
-                key: Key('imagePick-${block.id}'),
-                onPressed: widget.onPickImage,
-                icon: const Icon(Icons.image_outlined, size: 18),
-                label: const Text('选择图片'),
-              ),
-            if (canPick) const SizedBox(width: Space.s),
-            Expanded(
-              child: TextField(
-                key: Key('imageUrl-${block.id}'),
-                controller: _url,
-                style: caption,
-                decoration: InputDecoration(
-                  hintText: canPick ? '或粘贴图片链接（https://…）' : '图片链接（https://…）',
-                  hintStyle: AppText.caption.style.copyWith(color: colors.text3),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  filled: false,
-                  isDense: true,
+            if (block.url.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.s),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(Radii.small),
+                  child: Image.network(
+                    block.url,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) => Container(
+                      height: 80,
+                      alignment: Alignment.center,
+                      color: colors.canvas,
+                      child: Text(
+                        context.t('无法加载图片，请检查链接', 'Could not load image URL'),
+                        style: AppText.caption.style.copyWith(color: colors.text3),
+                      ),
+                    ),
+                  ),
                 ),
-                onChanged: widget.onUrl,
               ),
+            Row(
+              children: [
+                if (canPick)
+                  OutlinedButton.icon(
+                    key: Key('imagePick-${block.id}'),
+                    onPressed: widget.onPickImage,
+                    icon: const Icon(Icons.image_outlined, size: 17),
+                    label: Text(context.t('选择图片', 'Upload image')),
+                  ),
+                if (canPick) const SizedBox(width: Space.s),
+                Expanded(
+                  child: TextField(
+                    key: Key('imageUrl-${block.id}'),
+                    controller: _url,
+                    style: caption,
+                    decoration: InputDecoration(
+                      hintText: canPick
+                          ? context.t(
+                              '或粘贴图片链接（https://…）',
+                              'Or paste image URL (https://…)',
+                            )
+                          : context.t('图片链接（https://…）', 'Image URL (https://…)'),
+                      hintStyle: AppText.caption.style.copyWith(color: colors.text3),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
+                      isDense: true,
+                    ),
+                    onChanged: widget.onUrl,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 
-  Widget _childPage(AppColors colors) {
-    final title = widget.childTitle ?? '未命名页面';
+  Widget _childPage(BuildContext context, AppColors colors) {
+    final title = widget.childTitle ?? context.t('未命名页面', 'Untitled page');
     return Material(
-      color: colors.fill,
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(Radii.small),
       child: InkWell(
         key: Key('childPage-${block.id}'),
         borderRadius: BorderRadius.circular(Radii.small),
+        hoverColor: colors.hover,
         onTap: widget.onOpenChild,
-        child: SizedBox(
-          height: Sizes.input,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.m),
-            child: Row(
-              children: [
-                Icon(Icons.description_outlined, size: 16, color: colors.text2),
-                const SizedBox(width: Space.s),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.bodyStrong.style.copyWith(color: colors.text),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.small),
+            border: Border.all(color: cardStroke(colors.isDark)),
+          ),
+          child: SizedBox(
+            height: 38,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.m),
+              child: Row(
+                children: [
+                  Icon(Icons.article_outlined, size: 17, color: colors.text2),
+                  const SizedBox(width: Space.s),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodyStrong.style.copyWith(
+                        color: colors.text,
+                        decoration: TextDecoration.underline,
+                        decorationColor: colors.separator,
+                      ),
+                    ),
                   ),
-                ),
-                Icon(Icons.chevron_right, size: 16, color: colors.text3),
-              ],
+                  Icon(Icons.chevron_right_rounded, size: 17, color: colors.text3),
+                ],
+              ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GutterIconButton extends StatelessWidget {
+  const _GutterIconButton({
+    required this.tooltip,
+    required this.icon,
+    this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(5),
+        hoverColor: colors.hover,
+        child: SizedBox(
+          width: 22,
+          height: 24,
+          child: Icon(icon, size: 15, color: colors.text3),
         ),
       ),
     );
@@ -548,14 +979,23 @@ class _Handle extends StatelessWidget {
       index: index,
       child: GestureDetector(
         onLongPress: onMenu,
-        child: IconButton(
-          key: Key('blockHandle-$blockId'),
-          tooltip: '拖动排序，长按打开菜单',
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-          iconSize: 16,
-          onPressed: onMenu,
-          icon: Icon(Icons.drag_indicator, color: colors.text3),
+        child: Tooltip(
+          message: context.t('拖动排序，点击打开块菜单', 'Drag to move · Click for menu'),
+          child: InkWell(
+            key: Key('blockHandle-$blockId'),
+            onTap: onMenu,
+            borderRadius: BorderRadius.circular(5),
+            hoverColor: colors.hover,
+            child: SizedBox(
+              width: 22,
+              height: 24,
+              child: Icon(
+                Icons.drag_indicator_rounded,
+                size: 15,
+                color: colors.text3,
+              ),
+            ),
+          ),
         ),
       ),
     );

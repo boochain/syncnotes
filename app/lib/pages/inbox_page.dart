@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../editor/quick_switch.dart';
+import '../l10n/strings.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -215,7 +217,9 @@ class InboxPageState extends State<InboxPage> {
       Clipboard.setData(ClipboardData(text: item.bodyText));
       final messenger = ScaffoldMessenger.maybeOf(context);
       messenger?.hideCurrentSnackBar();
-      messenger?.showSnackBar(const SnackBar(content: Text('已复制到剪贴板')));
+      messenger?.showSnackBar(
+        SnackBar(content: Text(context.t('已复制到剪贴板', 'Copied to clipboard'))),
+      );
       return;
     }
     if (item.isFile) {
@@ -232,6 +236,7 @@ class InboxPageState extends State<InboxPage> {
   Future<void> _showFileInfo(Item item) async {
     final colors = AppColors.ofContext(context);
     final size = formatFileSize(item.fileSize);
+    final hasBlob = item.payload['blob_id'] is String && (item.payload['blob_id'] as String).isNotEmpty;
     await showOverlayCard<void>(
       context: context,
       builder: (context) => OverlayCard(
@@ -241,41 +246,75 @@ class InboxPageState extends State<InboxPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text)),
-            if (item.payload['blob_id'] is String && _isPreviewableImage(item)) ...[
+            if (hasBlob && _isPreviewableImage(item)) ...[
               const SizedBox(height: Space.s),
               _BlobImagePreview(sync: AppScope.maybeOf(context), blobId: item.payload['blob_id'] as String),
             ],
             const SizedBox(height: Space.s),
             Text(
               [
-                '类型：文件',
-                if (size.isNotEmpty) '大小：$size',
+                context.t('类型：文件', 'Type: File'),
+                if (size.isNotEmpty) '${context.t('大小', 'Size')}：$size',
                 if (item.payload['mime'] != null) 'MIME：${item.payload['mime']}',
-                if (item.payload['blob_id'] != null) '文件内容已同步，可以用系统程序打开。' else '还没有文件内容。',
+                if (hasBlob)
+                  context.t('文件内容已就绪，可下载另存为或用系统程序打开。', 'Attachment ready to download or open.')
+                else
+                  context.t('此条目尚未包含文件内容（仅元数据），点击「补充文件」即可上传。', 'Metadata-only record. Click "Attach file" to upload content.'),
               ].join('\n'),
               style: AppText.body.style.copyWith(color: colors.text2),
             ),
             const SizedBox(height: Space.m),
             Align(
               alignment: Alignment.centerRight,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+              child: Wrap(
+                spacing: Space.xs,
                 children: [
-                  if (item.payload['blob_id'] != null)
+                  if (hasBlob) ...[
                     TextButton(
-                      key: const Key('fileOpenButton'),
+                      key: const Key('fileSaveAsButton'),
                       onPressed: () async {
                         final sync = AppScope.maybeOf(context);
-                        final message = sync == null ? '未登录' : await sync.openSavedFile(item);
+                        if (sync == null) return;
+                        final res = await sync.saveFileToDevice(item);
                         if (!context.mounted) return;
                         Navigator.pop(context);
-                        if (message != null) {
-                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(res.message)));
+                      },
+                      child: Text(context.t('下载另存为', 'Save as…')),
+                    ),
+                    if (!kIsWeb)
+                      TextButton(
+                        key: const Key('fileOpenButton'),
+                        onPressed: () async {
+                          final sync = AppScope.maybeOf(context);
+                          final message = sync == null ? tr('未登录', 'Signed out') : await sync.openSavedFile(item);
+                          if (!context.mounted) return;
+                          Navigator.pop(context);
+                          if (message != null) {
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+                          }
+                        },
+                        child: Text(context.t('用系统程序打开', 'Open with app')),
+                      ),
+                  ] else
+                    TextButton(
+                      key: const Key('fileAttachButton'),
+                      onPressed: () async {
+                        final sync = AppScope.maybeOf(context);
+                        if (sync == null) return;
+                        final msg = await sync.reattachFileBytes(item);
+                        if (!context.mounted) return;
+                        Navigator.pop(context);
+                        if (msg != null) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
                         }
                       },
-                      child: const Text('用系统程序打开'),
+                      child: Text(context.t('补充文件内容', 'Attach file')),
                     ),
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(context.t('关闭', 'Close')),
+                  ),
                 ],
               ),
             ),
@@ -293,8 +332,8 @@ class InboxPageState extends State<InboxPage> {
   Future<void> _createNote(SyncController sync) async {
     final name = await promptText(
       context: context,
-      title: '新建页面',
-      label: '标题',
+      title: context.t('新建页面', 'New page'),
+      label: context.t('标题', 'Title'),
       fieldKey: const Key('noteTitleField'),
       submitKey: const Key('noteCreateSubmit'),
     );
@@ -323,8 +362,8 @@ class InboxPageState extends State<InboxPage> {
   Future<void> _createFolder(SyncController sync) async {
     final name = await promptText(
       context: context,
-      title: '新建文件夹',
-      label: '名称',
+      title: context.t('新建文件夹', 'New folder'),
+      label: context.t('名称', 'Name'),
       fieldKey: const Key('folderNameField'),
       submitKey: const Key('folderCreateSubmit'),
     );
@@ -333,9 +372,10 @@ class InboxPageState extends State<InboxPage> {
   }
 
   Future<void> _createFile(SyncController sync) async {
-    final meta = await promptFileMeta(context);
-    if (meta == null) return;
-    await sync.createFile(name: meta.name, size: meta.size, parentId: _folderId);
+    final msg = await sync.pickAndUploadFiles(parentId: _folderId);
+    if (msg != null && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 
   @override
@@ -383,8 +423,8 @@ class InboxPageState extends State<InboxPage> {
           selected: _view,
           onChanged: (v) => setState(() => _view = v),
           segments: [
-            Segment(value: InboxView.list, label: '列表', icon: AppIcons.viewList, key: const Key('inboxViewList')),
-            Segment(value: InboxView.canvas, label: '画布', icon: AppIcons.viewCanvas, key: const Key('inboxViewCanvas')),
+            Segment(value: InboxView.list, label: context.t('列表', 'List'), icon: AppIcons.viewList, key: const Key('inboxViewList')),
+            Segment(value: InboxView.canvas, label: context.t('画布', 'Canvas'), icon: AppIcons.viewCanvas, key: const Key('inboxViewCanvas')),
           ],
         );
         final filters = PillSegmented<InboxFilter>(
@@ -432,7 +472,7 @@ class InboxPageState extends State<InboxPage> {
           padding: EdgeInsets.fromLTRB(gutter, wide ? Space.l + 2 : Space.xs + 2, gutter, Space.m - 2),
           child: wrapHeader(
             CenteredHeader(
-              title: '收件箱',
+              title: context.t('收件箱', 'Inbox'),
               showTitle: wide,
               status: _StatusLine(sync: sync, total: rows.length, compact: !wide),
               action: wide ? create : null,
@@ -442,7 +482,7 @@ class InboxPageState extends State<InboxPage> {
                   RoundIconButton(
                     buttonKey: const Key('inboxSearchToggle'),
                     icon: AppIcons.search,
-                    tooltip: '搜索（Ctrl F）',
+                    tooltip: context.t('搜索（Ctrl F）', 'Search (Ctrl+F)'),
                     active: searchOpen,
                     onTap: searchOpen ? _closeSearch : _openSearch,
                   ),
@@ -653,13 +693,13 @@ class InboxPageState extends State<InboxPage> {
         style: AppText.body.style.copyWith(color: colors.text),
         textAlignVertical: TextAlignVertical.center,
         decoration: InputDecoration(
-          hintText: '搜索标题、正文或文件名…',
+          hintText: context.t('搜索标题、正文或文件名…', 'Search titles, content, or files…'),
           fillColor: paneFill(context, colors),
           prefixIcon: Icon(AppIcons.search, size: 17),
           prefixIconConstraints: const BoxConstraints(minWidth: 36),
           suffixIcon: _query.isNotEmpty
               ? IconButton(
-                  tooltip: '清除',
+                  tooltip: context.t('清除', 'Clear'),
                   icon: Icon(AppIcons.close, size: 16),
                   onPressed: () => setState(() {
                     _search.clear();
@@ -681,16 +721,20 @@ class InboxPageState extends State<InboxPage> {
     if (searching) {
       return EmptyState(
         icon: Icons.search_off_rounded,
-        title: '没有找到“${_query.trim()}”',
-        message: '换个关键词，或切换到“全部”再试试。',
+        title: context.t('没有找到“${_query.trim()}”', 'No results for "${_query.trim()}"'),
+        message: context.t('换个关键词，或切换到“全部”再试试。', 'Try another keyword or switch filter to All.'),
         tint: 'link',
       );
     }
     final (icon, title, tint) = switch (_filter) {
-      InboxFilter.all => (AppIcons.inbox(), _folderId == null ? '收件箱是空的' : '这个文件夹是空的', 'message'),
-      InboxFilter.messages => (AppIcons.message, '还没有消息', 'message'),
-      InboxFilter.notes => (AppIcons.page, '还没有笔记和页面', 'page'),
-      InboxFilter.files => (AppIcons.folder, '还没有文件', 'folder'),
+      InboxFilter.all => (
+        AppIcons.inbox(),
+        _folderId == null ? context.t('收件箱是空的', 'Inbox is empty') : context.t('这个文件夹是空的', 'This folder is empty'),
+        'message',
+      ),
+      InboxFilter.messages => (AppIcons.message, context.t('还没有消息', 'No messages yet'), 'message'),
+      InboxFilter.notes => (AppIcons.page, context.t('还没有笔记和页面', 'No notes or pages yet'), 'page'),
+      InboxFilter.files => (AppIcons.folder, context.t('还没有文件', 'No files yet'), 'folder'),
     };
     final Widget? action = sync == null
         ? null
@@ -698,12 +742,12 @@ class InboxPageState extends State<InboxPage> {
             InboxFilter.notes => FilledButton.icon(
               onPressed: () => _createNote(sync),
               icon: Icon(AppIcons.add, size: 18),
-              label: const Text('新建页面'),
+              label: Text(context.t('新建页面', 'New page')),
             ),
             InboxFilter.files => FilledButton.icon(
               onPressed: () => _createFile(sync),
               icon: Icon(AppIcons.attach, size: 18),
-              label: const Text('添加文件'),
+              label: Text(context.t('上传文件', 'Upload files')),
             ),
             _ => null,
           };
@@ -720,12 +764,12 @@ class InboxPageState extends State<InboxPage> {
   Widget _createMenu(AppColors colors, SyncController sync, {bool compact = false}) {
     return PopupMenuButton<String>(
       key: const Key('inboxCreate'),
-      tooltip: '新建',
+      tooltip: context.t('新建', 'New'),
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
       onSelected: (value) => _onCreate(sync, value),
       itemBuilder: (context) => createMenuEntries(),
-      child: PrimaryActionChip(label: '新建', compact: compact, menu: true),
+      child: PrimaryActionChip(label: context.t('新建', 'New'), compact: compact, menu: true),
     );
   }
 
@@ -768,17 +812,17 @@ class InboxPageState extends State<InboxPage> {
   }
 
   String _label(InboxFilter f) => switch (f) {
-    InboxFilter.all => '全部',
-    InboxFilter.messages => '消息',
-    InboxFilter.notes => '笔记',
-    InboxFilter.files => '文件',
+    InboxFilter.all => tr('全部', 'All'),
+    InboxFilter.messages => tr('消息', 'Messages'),
+    InboxFilter.notes => tr('笔记', 'Notes'),
+    InboxFilter.files => tr('文件', 'Files'),
   };
 
   String _hint(InboxFilter f) => switch (f) {
-    InboxFilter.all => '将显示消息、笔记（含页面）与文件（含文件夹）。',
-    InboxFilter.messages => '快速消息将显示在这里。',
-    InboxFilter.notes => 'Markdown 笔记与 Notion 式页面将显示在这里。',
-    InboxFilter.files => '文件与文件夹将显示在这里。',
+    InboxFilter.all => tr('将显示消息、笔记（含页面）与文件（含文件夹）。', 'Messages, notes, pages, and files appear here.'),
+    InboxFilter.messages => tr('快速消息将显示在这里。', 'Quick messages sent across your devices appear here.'),
+    InboxFilter.notes => tr('Markdown 笔记与 Notion 式页面将显示在这里。', 'Markdown notes and Notion-style pages appear here.'),
+    InboxFilter.files => tr('文件与文件夹将显示在这里。', 'Uploaded files and folders appear here.'),
   };
 }
 
@@ -843,7 +887,7 @@ class _ComposerState extends State<_Composer> {
         children: [
           PopupMenuButton<String>(
             key: const Key('inboxComposerAttach'),
-            tooltip: '新建或添加',
+            tooltip: context.t('新建或添加', 'New or upload'),
             position: PopupMenuPosition.over,
             offset: const Offset(0, -(4 * 44.0 + 16 + 8)),
             onSelected: widget.onCreate,
@@ -866,7 +910,7 @@ class _ComposerState extends State<_Composer> {
               textInputAction: TextInputAction.send,
               style: AppText.body.style.copyWith(color: colors.text, fontSize: 14.5),
               decoration: InputDecoration(
-                hintText: '快速发送消息…',
+                hintText: context.t('快速发送消息…', 'Send a quick message…'),
                 hintStyle: AppText.body.style.copyWith(color: colors.text3, fontSize: 14.5),
                 filled: false,
                 isDense: true,
@@ -882,7 +926,7 @@ class _ComposerState extends State<_Composer> {
           ),
           const SizedBox(width: Space.s),
           Tooltip(
-            message: '发送 (Enter)',
+            message: context.t('发送 (Enter)', 'Send (Enter)'),
             child: Material(
               color: ready ? colors.accentFill : baseWash(colors),
               shape: const CircleBorder(),
@@ -945,7 +989,7 @@ class _Breadcrumb extends StatelessWidget {
       spacing: 0,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        crumb(const Key('inboxCrumbRoot'), '全部', folderId == null ? null : onRoot, icon: AppIcons.home),
+        crumb(const Key('inboxCrumbRoot'), context.t('全部', 'All'), folderId == null ? null : onRoot, icon: AppIcons.home),
         for (final folder in crumbs) ...[
           Icon(AppIcons.chevronRight, size: 16, color: colors.text3),
           crumb(
@@ -971,17 +1015,24 @@ class _StatusLine extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final sync = this.sync;
     if (sync == null) {
-      return Text('消息、笔记与文件在同一收件箱里快速捕捉与筛选。', style: AppText.caption.style.copyWith(color: colors.text2));
+      return Text(
+        context.t('消息、笔记与文件在同一收件箱里快速捕捉与筛选。', 'Messages, notes, and files in one unified inbox.'),
+        style: AppText.caption.style.copyWith(color: colors.text2),
+      );
     }
-    final unread = sync.items.values.where((i) => i.lifecycle == Lifecycle.active && sync.itemAppearsUnread(i)).length;
-    final detailRestates = !compact && (sync.statusDetail?.startsWith(syncStatusLabel(sync.status)) ?? false);
+    final unread = sync.items.values
+        .where((i) => i.lifecycle == Lifecycle.active && i.type != 'profile' && sync.itemAppearsUnread(i))
+        .length;
+    final detail = syncStatusDetailLabel(sync.statusDetail);
+    final statusLbl = syncStatusLabel(sync.status);
+    final detailRestates = !compact && (detail?.startsWith(statusLbl) ?? false);
     final parts = <String>[
-      detailRestates ? sync.statusDetail! : syncStatusLabel(sync.status),
-      if (sync.statusDetail != null && !compact && !sync.statusDetail!.startsWith(syncStatusLabel(sync.status)))
-        sync.statusDetail!,
-      '$total 项',
-      if (unread > 0) '$unread 未读',
-      if (sync.outbox.isNotEmpty) '待发送 ${sync.outbox.length}',
+      detailRestates ? detail! : statusLbl,
+      if (detail != null && !compact && !detail.startsWith(statusLbl))
+        detail,
+      context.isEn ? '$total items' : '$total 项',
+      if (unread > 0) context.isEn ? '$unread unread' : '$unread 未读',
+      if (sync.outbox.isNotEmpty) context.isEn ? '${sync.outbox.length} pending' : '待发送 ${sync.outbox.length}',
     ];
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1123,13 +1174,13 @@ class _ItemList extends StatelessWidget {
             padding: padding,
             sliver: SliverMainAxisGroup(
               slivers: [
-                if (pinned.isNotEmpty) section('置顶', pinned),
-                if (folders.isNotEmpty) section('文件夹', folders),
+                if (pinned.isNotEmpty) section(context.t('置顶', 'Pinned'), pinned),
+                if (folders.isNotEmpty) section(context.t('文件夹', 'Folders'), folders),
                 for (final b in DateBucket.values)
                   if (groups[b] != null) section(dateBucketLabel(b), groups[b]!),
                 if (completed.isNotEmpty)
                   section(
-                    '已完成',
+                    context.t('已完成', 'Completed'),
                     completed,
                     collapsible: true,
                     collapsed: doneCollapsed,
@@ -1300,12 +1351,12 @@ class _InboxRow extends StatelessWidget {
     final meta = <String>[
       if (item.priority != ItemPriority.standard && !urgent) priorityLabel(item.priority),
       ?domain,
-      if (item.isFolder) '$childCount 项',
+      if (item.isFolder) context.isEn ? '$childCount items' : '$childCount 项',
       if (item.isFolder && time.isNotEmpty) time,
       if (item.isFile && ext.isNotEmpty && ext.length <= 5) ext,
       if (item.isFile && item.fileSize != null) formatFileSize(item.fileSize),
-      if (item.isFile && item.payload['blob_id'] == null) '仅元数据',
-      if (item.pending) '待同步',
+      if (item.isFile && item.payload['blob_id'] == null) context.t('仅元数据', 'Metadata only'),
+      if (item.pending) context.t('待同步', 'Pending sync'),
       for (final tag in itemTags(item)) '#$tag',
       if (path != null && path.isNotEmpty) path,
     ].take(3).toList();
@@ -1364,14 +1415,14 @@ class _InboxRow extends StatelessWidget {
           final actions = <Widget>[
             if (sync != null && !item.isFolder)
               quickBtn(
-                tip: item.done ? '标为未完成' : '标为已完成',
+                tip: item.done ? context.t('标为未完成', 'Mark incomplete') : context.t('标为已完成', 'Mark complete'),
                 glyph: item.done ? AppIcons.undo : AppIcons.check,
                 color: item.done ? colors.text2 : colors.success,
                 onTap: () => toggleItemDone(context, sync!, item),
               ),
             if (sync != null && !item.isFolder)
               quickBtn(
-                tip: pinned ? '取消置顶' : '置顶',
+                tip: pinned ? context.t('取消置顶', 'Unpin') : context.t('置顶', 'Pin'),
                 glyph: AppIcons.pin,
                 color: pinned ? colors.accentFill : colors.text2,
                 onTap: () => sync!.enqueueUpdate(item.id, payload: {'pinned': !pinned}),
@@ -1379,7 +1430,7 @@ class _InboxRow extends StatelessWidget {
             Builder(
               builder: (btnCtx) => quickBtn(
                 key: Key('inboxMore-${item.id}'),
-                tip: '更多操作',
+                tip: context.t('更多操作', 'More actions'),
                 glyph: AppIcons.more,
                 onTap: () {
                   final r = globalRectOfContext(btnCtx);
@@ -1606,12 +1657,12 @@ List<PopupMenuEntry<String>> createMenuEntries({bool fileFirst = false}) {
       ],
     ),
   );
-  final file = item('file', 'inboxCreateFile', AppIcons.attach, '添加文件');
+  final file = item('file', 'inboxCreateFile', AppIcons.attach, tr('添加文件', 'Upload files'));
   return [
     if (fileFirst) file,
-    item('note', 'inboxCreateNote', AppIcons.page, '新建页面'),
-    item('template', 'inboxCreateTemplate', AppIcons.duplicate, '从模板新建'),
-    item('folder', 'inboxCreateFolder', AppIcons.folderAdd, '新建文件夹'),
+    item('note', 'inboxCreateNote', AppIcons.page, tr('新建页面', 'New page')),
+    item('template', 'inboxCreateTemplate', AppIcons.duplicate, tr('从模板新建', 'From template')),
+    item('folder', 'inboxCreateFolder', AppIcons.folderAdd, tr('新建文件夹', 'New folder')),
     if (!fileFirst) file,
   ];
 }

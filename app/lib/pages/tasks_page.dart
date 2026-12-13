@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app.dart';
+import '../l10n/strings.dart';
 import '../sync/controller.dart';
 import '../sync/models.dart';
 import '../tasks/actions.dart';
@@ -20,6 +21,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/item_card.dart';
 import '../widgets/list_motion.dart';
+import '../widgets/page_motion.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
@@ -50,6 +52,7 @@ class TasksPageState extends State<TasksPage> {
   bool _searchOpen = false;
   final _motion = KeyedListMotion<TaskRecord>((t) => t.id);
   final _stack = <String>[];
+  Rect? _openOrigin;
   final _editor = GlobalKey<TaskEditorState>();
 
   String? get openTaskId => _stack.isEmpty ? null : _stack.last;
@@ -80,10 +83,12 @@ class TasksPageState extends State<TasksPage> {
     setState(() {
       if (push) {
         if (_stack.isEmpty || _stack.last != item.id) _stack.add(item.id);
+        _openOrigin = null;
       } else {
         _stack
           ..clear()
           ..add(item.id);
+        _openOrigin = OpenOrigin.take();
       }
     });
   }
@@ -132,16 +137,21 @@ class TasksPageState extends State<TasksPage> {
       child: Focus(
         child: PageFrame(
           pageKey: const Key('pageTasks'),
-          child: openItem != null && sync != null
-              ? TaskEditor(
-                  key: _editor,
-                  sync: sync,
-                  item: openItem,
-                  onClose: () => setState(() => _stack.clear()),
-                  onOpenTask: (task) => openTask(task, push: true),
-                  onOpenSource: widget.onOpenSourcePage,
-                )
-              : _dashboard(context, colors, sync),
+          child: OpenFromOrigin(
+            open: openItem != null && sync != null,
+            origin: _openOrigin,
+            background: _dashboard(context, colors, sync),
+            foreground: openItem != null && sync != null
+                ? TaskEditor(
+                    key: _editor,
+                    sync: sync,
+                    item: openItem,
+                    onClose: () => setState(() => _stack.clear()),
+                    onOpenTask: (task) => openTask(task, push: true),
+                    onOpenSource: widget.onOpenSourcePage,
+                  )
+                : null,
+          ),
         ),
       ),
     );
@@ -240,7 +250,10 @@ class TasksPageState extends State<TasksPage> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
-                      child: Text('智能列表', style: AppText.label.style.copyWith(color: colors.text3)),
+                      child: Text(
+                        context.t('智能列表', 'Smart Lists'),
+                        style: AppText.label.style.copyWith(color: colors.text3),
+                      ),
                     ),
                     for (final list in SmartList.values) ...[
                       if (list == SmartList.incomplete) const SizedBox(height: Space.m),
@@ -258,7 +271,10 @@ class TasksPageState extends State<TasksPage> {
                       const SizedBox(height: Space.l),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
-                        child: Text('标签', style: AppText.label.style.copyWith(color: colors.text3)),
+                        child: Text(
+                          context.t('标签', 'Tags'),
+                          style: AppText.label.style.copyWith(color: colors.text3),
+                        ),
                       ),
                       if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
                         _RailItem(
@@ -332,7 +348,7 @@ class TasksPageState extends State<TasksPage> {
       controller: _search,
       focusNode: _searchFocus,
       decoration: InputDecoration(
-        hintText: '搜索任务…',
+        hintText: context.t('搜索任务…', 'Search tasks…'),
         isDense: true,
         prefixIcon: Icon(AppIcons.search, size: m.icon),
         prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
@@ -343,15 +359,23 @@ class TasksPageState extends State<TasksPage> {
     );
     final sort = PopupMenuButton<TaskSort>(
       key: const Key('taskSort'),
-      tooltip: '排序：${taskSortLabel(_sort)}',
+      tooltip: '${context.t('排序', 'Sort')}：${taskSortLabel(_sort)}',
       initialValue: _sort,
       onSelected: (v) => setState(() => _sort = v),
       itemBuilder: (context) => [
         for (final s in TaskSort.values)
-          PopupMenuItem(value: s, height: m.rowOneLine, child: Text('按${taskSortLabel(s)}')),
+          PopupMenuItem(
+            value: s,
+            height: m.rowOneLine,
+            child: Text(context.isEn ? 'By ${taskSortLabel(s)}' : '按${taskSortLabel(s)}'),
+          ),
       ],
       child: IgnorePointer(
-        child: RoundIconButton(icon: AppIcons.sort, tooltip: '排序：${taskSortLabel(_sort)}', onTap: () {}),
+        child: RoundIconButton(
+          icon: AppIcons.sort,
+          tooltip: '${context.t('排序', 'Sort')}：${taskSortLabel(_sort)}',
+          onTap: () {},
+        ),
       ),
     );
     final board = PillSegmented<String>(
@@ -359,9 +383,9 @@ class TasksPageState extends State<TasksPage> {
       iconOnly: !rail,
       onChanged: (v) => setState(() => _board = v),
       segments: [
-        Segment(key: const Key('taskBoard-list'), value: 'list', label: '列表', icon: AppIcons.viewList),
-        Segment(key: const Key('taskBoard-gantt'), value: 'gantt', label: '甘特', icon: AppIcons.viewTimeline),
-        Segment(key: const Key('taskBoard-burndown'), value: 'burndown', label: '燃尽', icon: AppIcons.viewBurndown),
+        Segment(key: const Key('taskBoard-list'), value: 'list', label: context.t('列表', 'List'), icon: AppIcons.viewList),
+        Segment(key: const Key('taskBoard-gantt'), value: 'gantt', label: context.t('甘特', 'Gantt'), icon: AppIcons.viewTimeline),
+        Segment(key: const Key('taskBoard-burndown'), value: 'burndown', label: context.t('燃尽', 'Burndown'), icon: AppIcons.viewBurndown),
       ],
     );
     final create = sync == null
@@ -370,7 +394,7 @@ class TasksPageState extends State<TasksPage> {
             key: const Key('taskCreate'),
             borderRadius: BorderRadius.circular(Radii.pill),
             onTap: () => unawaited(_create(sync)),
-            child: PrimaryActionChip(label: '新建任务', compact: !wide),
+            child: PrimaryActionChip(label: context.t('新建任务', 'New task'), compact: !wide),
           );
     final searchOpen = _searchOpen || _query.isNotEmpty;
 
@@ -378,8 +402,14 @@ class TasksPageState extends State<TasksPage> {
         ? EmptyState(
             key: const Key('taskEmpty'),
             icon: sync == null ? AppIcons.lock : AppIcons.checkCircleOutline,
-            title: sync == null ? '登录后即可建立任务' : (_query.isNotEmpty ? '没有匹配的任务' : '${smartListLabel(_list)}里没有任务'),
-            message: sync == null ? null : '还没有符合条件的任务。点「新建任务」添加一项，或把页面里的待办块加入任务仪表盘。',
+            title: sync == null
+                ? context.t('登录后即可建立任务', 'Sign in to manage tasks')
+                : (_query.isNotEmpty
+                      ? context.t('没有匹配的任务', 'No matching tasks')
+                      : context.t('${smartListLabel(_list)}里没有任务', 'No tasks in ${smartListLabel(_list)}')),
+            message: sync == null
+                ? null
+                : context.t('还没有符合条件的任务。点「新建任务」添加一项，或把页面里的待办块加入任务仪表盘。', 'Click "New task" to create one, or track a page to-do block here.'),
             tint: 'task',
           )
         : Builder(
@@ -424,8 +454,10 @@ class TasksPageState extends State<TasksPage> {
               showTitle: wide,
               status: Text(
                 sync == null
-                    ? '智能列表、加权进度、子任务与健康状态同步管理。'
-                    : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}${_tag != null ? ' · #$_tag' : ''}',
+                    ? context.t('智能列表、加权进度、子任务与健康状态同步管理。', 'Smart lists, weighted progress, subtasks, and health tracking.')
+                    : (context.isEn
+                          ? '$open open${counts.overdue > 0 ? ' · ${counts.overdue} overdue' : ''}${_tag != null ? ' · #$_tag' : ''}'
+                          : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}${_tag != null ? ' · #$_tag' : ''}'),
                 key: const Key('taskStatus'),
               ),
               action: create,
@@ -436,7 +468,7 @@ class TasksPageState extends State<TasksPage> {
                       RoundIconButton(
                         buttonKey: const Key('taskSearchToggle'),
                         icon: AppIcons.search,
-                        tooltip: '搜索（Ctrl F）',
+                        tooltip: context.t('搜索（Ctrl F）', 'Search (Ctrl+F)'),
                         active: searchOpen,
                         onTap: searchOpen ? _closeSearch : _openSearch,
                       ),
@@ -517,20 +549,22 @@ class TasksPageState extends State<TasksPage> {
     }
 
     final stats = [
-      stat('taskCard-overdue', '逾期', c.overdue, SmartList.overdue, danger: true),
-      stat('taskCard-today', '今天', c.today, SmartList.today),
-      stat('taskCard-inProgress', '进行中', c.inProgress, SmartList.inProgress),
-      stat('taskCard-atRisk', '有风险', c.atRisk, SmartList.atRisk, warn: true),
-      stat('taskCard-weekDone', '本周完成', c.completedThisWeek, SmartList.done),
+      stat('taskCard-overdue', context.t('逾期', 'Overdue'), c.overdue, SmartList.overdue, danger: true),
+      stat('taskCard-today', context.t('今天', 'Today'), c.today, SmartList.today),
+      stat('taskCard-inProgress', context.t('进行中', 'In progress'), c.inProgress, SmartList.inProgress),
+      stat('taskCard-atRisk', context.t('有风险', 'At risk'), c.atRisk, SmartList.atRisk, warn: true),
+      stat('taskCard-weekDone', context.t('本周完成', 'Done this week'), c.completedThisWeek, SmartList.done),
     ];
     final summaryText = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('总进度', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+        Text(context.t('总进度', 'Progress'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
         const SizedBox(height: 2),
         Text(
-          c.totalActive == 0 ? '还没有任务' : '${c.doneCount}/${c.totalActive} 已完成',
+          c.totalActive == 0
+              ? context.t('还没有任务', 'No tasks yet')
+              : context.t('${c.doneCount}/${c.totalActive} 已完成', '${c.doneCount}/${c.totalActive} done'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppText.caption.style.copyWith(color: colors.text2),
@@ -587,13 +621,18 @@ class TasksPageState extends State<TasksPage> {
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
-          was ? '已标为未完成' : '已完成「${task.title.isEmpty ? '（无标题）' : task.title}」',
+          was
+              ? context.t('已标为未完成', 'Marked incomplete')
+              : context.t(
+                  '已完成「${task.title.isEmpty ? '（无标题）' : task.title}」',
+                  'Completed "${task.title.isEmpty ? '(Untitled)' : task.title}"',
+                ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         action: SnackBarAction(
           key: const Key('undoDone'),
-          label: '撤销',
+          label: context.t('撤销', 'Undo'),
           onPressed: () => applyTaskStatus(sync, task.id, was ? TaskStatus.done : TaskStatus.todo),
         ),
       ),
@@ -603,7 +642,7 @@ class TasksPageState extends State<TasksPage> {
   List<ItemMenuEntry> _taskMenu(SyncController sync, TaskRecord task) => [
     ItemMenuEntry(
       key: 'taskActionOpen',
-      label: '打开',
+      label: tr('打开', 'Open'),
       icon: AppIcons.open,
       onSelected: () {
         final item = sync.items[task.id];
@@ -612,13 +651,13 @@ class TasksPageState extends State<TasksPage> {
     ),
     ItemMenuEntry(
       key: 'taskActionDone',
-      label: task.isDone ? '标为未完成' : '标为已完成',
+      label: task.isDone ? tr('标为未完成', 'Mark incomplete') : tr('标为已完成', 'Mark complete'),
       icon: task.isDone ? AppIcons.undo : AppIcons.check,
       onSelected: () => _toggleDone(sync, task),
     ),
     ItemMenuEntry(
       key: 'taskActionTags',
-      label: '标签',
+      label: tr('标签', 'Tags'),
       icon: AppIcons.tag,
       onSelected: () async {
         if (!mounted) return;
@@ -628,7 +667,7 @@ class TasksPageState extends State<TasksPage> {
     ),
     ItemMenuEntry(
       key: 'taskActionTrash',
-      label: '移入回收站',
+      label: tr('移入回收站', 'Move to Trash'),
       icon: AppIcons.trash(),
       danger: true,
       group: 1,
@@ -656,8 +695,9 @@ class TasksPageState extends State<TasksPage> {
     final meta = <String>[
       if (task.dueAt != null) _dueLabel(task, now),
       if (task.importance != TaskImportance.none && !closed && !urgent) importanceLabel(task.importance),
-      if (task.items.isNotEmpty) '子任务 ${task.items.where((i) => i.done).length}/${task.items.length}',
-      if (task.milestone) '里程碑',
+      if (task.items.isNotEmpty)
+        tr('子任务 ${task.items.where((i) => i.done).length}/${task.items.length}', 'Subtasks ${task.items.where((i) => i.done).length}/${task.items.length}'),
+      if (task.milestone) tr('里程碑', 'Milestone'),
       if (health == TaskHealth.atRisk) healthLabel(health),
       for (final t in taskTags(task)) '#$t',
     ].take(3).toList();
@@ -666,7 +706,7 @@ class TasksPageState extends State<TasksPage> {
       TaskHealth.overdue => colors.danger,
       _ => colors.accentFill,
     };
-    final title = task.title.isEmpty ? '（无标题）' : task.title;
+    final title = task.title.isEmpty ? tr('（无标题）', '(Untitled)') : task.title;
 
     return Padding(
       padding: EdgeInsets.only(bottom: m.cardGap),
@@ -798,7 +838,7 @@ class TasksPageState extends State<TasksPage> {
                   : Padding(
                       padding: const EdgeInsets.only(top: 3),
                       child: Text(
-                        closed ? '已完成' : meta.join(' · '),
+                        closed ? context.t('已完成', 'Completed') : meta.join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: RowText.secondary(
@@ -817,10 +857,12 @@ class TasksPageState extends State<TasksPage> {
     final due = DateTime.fromMillisecondsSinceEpoch(task.dueAt!);
     final days = DateUtils.dateOnly(due).difference(DateUtils.dateOnly(now)).inDays;
     final day = switch (days) {
-      0 => '今天',
-      1 => '明天',
-      -1 => '昨天',
-      _ => due.year == now.year ? '${due.month}月${due.day}日' : '${due.year}/${due.month}/${due.day}',
+      0 => tr('今天', 'Today'),
+      1 => tr('明天', 'Tomorrow'),
+      -1 => tr('昨天', 'Yesterday'),
+      _ => AppI18n.isEn
+          ? (due.year == now.year ? '${due.month}/${due.day}' : '${due.year}/${due.month}/${due.day}')
+          : (due.year == now.year ? '${due.month}月${due.day}日' : '${due.year}/${due.month}/${due.day}'),
     };
     if (task.allDay) return day;
     String two(int n) => n.toString().padLeft(2, '0');

@@ -276,7 +276,7 @@ String? _optionalString(Archive archive, String name) {
 
 List<Item> selectTrashItems({required Iterable<Item> items, String query = ''}) {
   final q = query.trim().toLowerCase();
-  final list = items.where((i) => i.lifecycle == Lifecycle.trashed).toList();
+  final list = items.where((i) => i.lifecycle == Lifecycle.trashed && i.type != 'profile').toList();
   final filtered = q.isEmpty
       ? list
       : list.where((i) {

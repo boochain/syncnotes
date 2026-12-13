@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../l10n/strings.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -8,12 +12,159 @@ import '../sync/transfers.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
+import '../theme/typography.dart';
 import '../widgets/item_card.dart';
+import '../widgets/overlay_card.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
 
-class TransfersPage extends StatelessWidget {
+class TransfersPage extends StatefulWidget {
   const TransfersPage({super.key});
+
+  @override
+  State<TransfersPage> createState() => _TransfersPageState();
+}
+
+class _TransfersPageState extends State<TransfersPage> {
+  bool _checking = false;
+
+  Future<void> _uploadFiles(SyncController sync) async {
+    final msg = await sync.pickAndUploadFiles();
+    if (msg != null && mounted) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  Future<void> _runDiagnostics(SyncController sync) async {
+    setState(() => _checking = true);
+    List<String> issues = const [];
+    try {
+      issues = await sync.runTransferDiagnostics();
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+    if (!mounted) return;
+    final colors = AppColors.ofContext(context);
+    await showOverlayCard<void>(
+      context: context,
+      builder: (context) => OverlayCard(
+        width: 440,
+        child: Column(
+          key: const Key('transferDiagnosticsDialog'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  issues.isEmpty
+                      ? Icons.verified_outlined
+                      : Icons.warning_amber_rounded,
+                  size: 20,
+                  color: issues.isEmpty ? colors.success : colors.warning,
+                ),
+                const SizedBox(width: Space.s),
+                Expanded(
+                  child: Text(
+                    issues.isEmpty
+                        ? context.t('传输通道检查正常', 'Transfer pipeline healthy')
+                        : context.t(
+                            '发现 ${issues.length} 项传输问题',
+                            'Found ${issues.length} transfer issue(s)',
+                          ),
+                    style: AppText.title.style.copyWith(color: colors.text),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.m),
+            if (issues.isEmpty)
+              Text(
+                context.t(
+                  '• 服务器 /health 连通正常\n• 加密分片传输（4 MB 断点续传）就绪\n• 所有已登记文件均包含完整附件引用',
+                  '• Server /health reachable\n• Sealed 4 MB resumable chunk transport ready\n• All active file records have valid blob attachments',
+                ),
+                style: AppText.body.style.copyWith(color: colors.text2),
+              )
+            else
+              for (var i = 0; i < issues.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.s),
+                  child: Text(
+                    '${i + 1}. ${issues[i]}',
+                    style: AppText.body.style.copyWith(color: colors.text2),
+                  ),
+                ),
+            const SizedBox(height: Space.m),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (sync.transfers.jobs.any((j) => j.phase == TransferPhase.error))
+                  TextButton(
+                    onPressed: () {
+                      sync.retryAllTransfers();
+                      Navigator.pop(context);
+                    },
+                    child: Text(context.t('全部重试', 'Retry all')),
+                  ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(context.t('知道了', 'OK')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<String> _inlineIssues(SyncController? sync, List<TransferJob> active, List<Item> files) {
+    if (sync == null) return const [];
+    final issues = <String>[];
+    if (sync.pinChallenge != null) {
+      issues.add(
+        tr(
+          '服务器传输指纹已变更，上传和下载已暂停保护。请前往「设置 → 安全」确认新指纹。',
+          'Server transport fingerprint changed. Confirm the new pin in Settings → Security to resume.',
+        ),
+      );
+    }
+    final queued = active
+        .where((j) => j.phase == TransferPhase.queued || j.phase == TransferPhase.active)
+        .length;
+    if (sync.status == SyncStatus.offline && queued > 0) {
+      issues.add(
+        tr(
+          '当前处于离线状态：$queued 个文件已安全保存在本机队列，恢复连接后自动断点续传。',
+          'Offline: $queued transfer(s) are safely staged locally and will auto-resume when online.',
+        ),
+      );
+    }
+    final failed = active.where((j) => j.phase == TransferPhase.error).toList();
+    if (failed.isNotEmpty) {
+      issues.add(
+        tr(
+          '${failed.length} 个传输失败：${diagnoseTransferError(failed.first.error)}',
+          '${failed.length} failed transfer(s): ${diagnoseTransferError(failed.first.error)}',
+        ),
+      );
+    }
+    final metaOnly = files
+        .where((f) => f.payload['blob_id'] == null || '${f.payload['blob_id']}'.isEmpty)
+        .length;
+    if (metaOnly > 0) {
+      issues.add(
+        tr(
+          '$metaOnly 个条目仅有文件名而没有文件内容，可点击条目右侧「补充文件」上传内容。',
+          '$metaOnly file item(s) have metadata only; click "Attach file" on the row to upload bytes.',
+        ),
+      );
+    }
+    return issues;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -21,47 +172,105 @@ class TransfersPage extends StatelessWidget {
     final sync = AppScope.maybeOf(context);
     final jobs = sync?.transfers.jobs ?? const <TransferJob>[];
     final active = jobs.where((job) => job.phase != TransferPhase.done).toList();
-    final files =
-        (sync?.items.values ?? const <Item>[])
-            .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active)
-            .toList()
-          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final failedCount = active.where((j) => j.phase == TransferPhase.error).length;
+    final doneCount = jobs.where((j) => j.phase == TransferPhase.done).length;
+    final files = (sync?.items.values ?? const <Item>[])
+        .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active)
+        .toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
     final hPad = wide ? PageInsets.desktop : PageInsets.mobile;
     final totalBytes = files.fold<int>(0, (sum, f) => sum + (f.fileSize ?? 0));
-    final statusLine =
-        '进行中 ${active.length} · 文件 ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}';
-    const transferFooter = '同时 1 个上传、2 个下载。分片 4 MB，可从上次成功的分片继续。';
+    final statusLine = context.isEn
+        ? 'Active ${active.length} · Files ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}'
+        : '进行中 ${active.length} · 文件 ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}';
+    final transferFooter = context.t(
+      '并发 2 路上传、3 路下载；4 MB 密封分片，网络中断后自动从断点续传。',
+      '2 concurrent uploads, 3 downloads; 4 MB sealed chunks with automatic breakpoint resume.',
+    );
+    final issues = _inlineIssues(sync, active, files);
+
     return PageFrame(
       pageKey: const Key('pageTransfers'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l + 2 : Space.xs + 2, hPad, Space.m),
+            padding: EdgeInsets.fromLTRB(
+              hPad,
+              wide ? Space.l + 2 : Space.xs + 2,
+              hPad,
+              Space.m,
+            ),
             child: Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
                 child: CenteredHeader(
-                  title: '传输',
+                  title: context.t('传输', 'Transfers'),
                   showTitle: wide,
-                  status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  controls: const [],
+                  status: Text(
+                    statusLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  controls: [
+                    if (sync != null) ...[
+                      if (failedCount > 0)
+                        OutlinedButton.icon(
+                          key: const Key('transfersRetryAll'),
+                          onPressed: sync.retryAllTransfers,
+                          icon: Icon(AppIcons.restore, size: 15),
+                          label: Text(context.t('全部重试', 'Retry all')),
+                        ),
+                      if (doneCount > 0)
+                        TextButton(
+                          key: const Key('transfersClearDone'),
+                          onPressed: sync.clearCompletedTransfers,
+                          child: Text(context.t('清理记录', 'Clear history')),
+                        ),
+                      OutlinedButton.icon(
+                        key: const Key('transfersDiagnose'),
+                        onPressed: _checking ? null : () => _runDiagnostics(sync),
+                        icon: const Icon(Icons.health_and_safety_outlined, size: 16),
+                        label: Text(
+                          _checking
+                              ? context.t('检查中…', 'Checking…')
+                              : context.t('检查问题', 'Check issues'),
+                        ),
+                      ),
+                    ],
+                  ],
+                  action: sync == null
+                      ? null
+                      : FilledButton.icon(
+                          key: const Key('transfersUpload'),
+                          onPressed: () => _uploadFiles(sync),
+                          icon: Icon(AppIcons.upload, size: 16),
+                          label: Text(context.t('上传文件', 'Upload')),
+                        ),
                 ),
               ),
             ),
           ),
           Expanded(
-            child: active.isEmpty && files.isEmpty
+            child: active.isEmpty && files.isEmpty && issues.isEmpty
                 ? EmptyState(
                     icon: AppIcons.transfers(),
-                    title: '没有传输',
-                    message: '还没有文件。可在收件箱里添加文件，或从其它应用分享进来。',
+                    title: context.t('没有传输', 'No transfers yet'),
+                    message: context.t(
+                      '点击右上角「上传文件」、直接把文件拖进窗口，或从手机系统分享发送到这里。',
+                      'Click "Upload", drag files anywhere into the window, or share from another app.',
+                    ),
                     tint: 'file',
                   )
                 : ListView(
-                    padding: EdgeInsets.fromLTRB(hPad, wide ? 0 : Space.s, hPad, Space.xxl),
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      wide ? 0 : Space.s,
+                      hPad,
+                      Space.xxl,
+                    ),
                     children: [
                       Align(
                         alignment: Alignment.topCenter,
@@ -70,18 +279,39 @@ class TransfersPage extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (issues.isNotEmpty)
+                                _IssueBanner(
+                                  issues: issues,
+                                  hasFailed: failedCount > 0,
+                                  isOffline: sync?.status == SyncStatus.offline,
+                                  onRetryAll: sync?.retryAllTransfers,
+                                  onReconnect: sync == null
+                                      ? null
+                                      : () => unawaited(sync.syncNow()),
+                                ),
                               if (active.isNotEmpty)
                                 SectionCard(
-                                  title: '进行中 · ${active.length}',
+                                  title: context.t(
+                                    '进行中 · ${active.length}',
+                                    'In progress · ${active.length}',
+                                  ),
                                   footer: files.isEmpty ? transferFooter : null,
-                                  children: [for (final job in active) _jobTile(context, colors, sync, job)],
+                                  children: [
+                                    for (final job in active)
+                                      _jobTile(context, colors, sync, job),
+                                  ],
                                 ),
                               if (files.isNotEmpty)
                                 SectionCard(
-                                  title:
-                                      '文件 · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
+                                  title: context.t(
+                                    '已同步文件 · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
+                                    'Files · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
+                                  ),
                                   footer: transferFooter,
-                                  children: [for (final file in files) _fileTile(context, colors, sync, file)],
+                                  children: [
+                                    for (final file in files)
+                                      _fileTile(context, colors, sync, file),
+                                  ],
                                 ),
                             ],
                           ),
@@ -95,20 +325,32 @@ class TransfersPage extends StatelessWidget {
     );
   }
 
-  Widget _jobTile(BuildContext context, AppColors colors, SyncController? sync, TransferJob job) {
+  Widget _jobTile(
+    BuildContext context,
+    AppColors colors,
+    SyncController? sync,
+    TransferJob job,
+  ) {
     final m = Metrics.of(context);
     final rate = formatRate(job.bytesPerSecond);
+    final eta = formatEta(job.etaSeconds);
+    final pct = job.total > 0 ? '${(job.fraction * 100).round()}%' : '';
     final label = switch (job.phase) {
-      TransferPhase.queued => '排队',
-      TransferPhase.active => job.direction == TransferDirection.upload ? '上传中' : '下载中',
-      TransferPhase.error => job.error ?? '失败',
-      TransferPhase.done => '完成',
+      TransferPhase.queued => context.t('排队等待', 'Queued'),
+      TransferPhase.active =>
+        job.direction == TransferDirection.upload
+            ? context.t('上传中', 'Uploading')
+            : context.t('下载中', 'Downloading'),
+      TransferPhase.error => diagnoseTransferError(job.error),
+      TransferPhase.done => context.t('已完成', 'Completed'),
     };
     return ItemRowContent(
       key: Key('transfer-job-${job.id}'),
       lead: Center(
         child: Icon(
-          job.direction == TransferDirection.upload ? AppIcons.upload : AppIcons.download,
+          job.direction == TransferDirection.upload
+              ? AppIcons.upload
+              : AppIcons.download,
           size: m.leadGlyph,
           color: job.phase == TransferPhase.error ? colors.danger : colors.text2,
         ),
@@ -121,13 +363,23 @@ class TransfersPage extends StatelessWidget {
       ),
       titleTrailing: [
         if (job.phase == TransferPhase.error) ...[
-          const SizedBox(width: Space.s),
+          const SizedBox(width: Space.xs),
           TextButton(
             key: Key('transfer-retry-${job.id}'),
             onPressed: sync == null ? null : () => sync.retryTransfer(job.id),
-            child: const Text('重试'),
+            child: Text(context.t('重试', 'Retry')),
           ),
         ],
+        if (sync != null)
+          IconButton(
+            key: Key('transfer-cancel-${job.id}'),
+            tooltip: context.t('取消此传输', 'Cancel transfer'),
+            iconSize: 16,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            padding: EdgeInsets.zero,
+            onPressed: () => sync.cancelTransfer(job.id),
+            icon: Icon(Icons.close_rounded, color: colors.text3),
+          ),
       ],
       secondary: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -137,7 +389,9 @@ class TransfersPage extends StatelessWidget {
             borderRadius: BorderRadius.circular(Radii.pill),
             child: LinearProgressIndicator(
               minHeight: 4,
-              value: job.total == 0 && job.phase == TransferPhase.active ? null : job.fraction,
+              value: job.total == 0 && job.phase == TransferPhase.active
+                  ? null
+                  : job.fraction,
               color: job.phase == TransferPhase.error ? colors.danger : null,
             ),
           ),
@@ -145,26 +399,49 @@ class TransfersPage extends StatelessWidget {
           Text(
             [
               label,
-              if (job.total > 0) '${formatFileSize(job.done)} / ${formatFileSize(job.total)}',
+              if (pct.isNotEmpty && job.phase == TransferPhase.active) pct,
+              if (job.total > 0)
+                '${formatFileSize(job.done)} / ${formatFileSize(job.total)}',
               if (rate.isNotEmpty) rate,
+              if (eta.isNotEmpty) eta,
             ].join(' · '),
             key: Key('transfer-rate-${job.id}'),
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: RowText.secondary(context).copyWith(color: colors.text2),
+            style: RowText.secondary(context).copyWith(
+              color: job.phase == TransferPhase.error
+                  ? colors.danger
+                  : colors.text2,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _fileTile(BuildContext context, AppColors colors, SyncController? sync, Item file) {
+  Widget _fileTile(
+    BuildContext context,
+    AppColors colors,
+    SyncController? sync,
+    Item file,
+  ) {
     final size = formatFileSize(file.fileSize);
-    final ready = file.payload['blob_id'] is String;
+    final blobRaw = file.payload['blob_id'];
+    final ready = blobRaw is String && blobRaw.isNotEmpty;
     final name = file.displayTitle;
     final dot = name.lastIndexOf('.');
-    final ext = dot > 0 && dot < name.length - 1 ? name.substring(dot + 1).toLowerCase() : '';
-    final image = const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'bmp'}.contains(ext);
+    final ext = dot > 0 && dot < name.length - 1
+        ? name.substring(dot + 1).toLowerCase()
+        : '';
+    final image = const {
+      'png',
+      'jpg',
+      'jpeg',
+      'gif',
+      'webp',
+      'heic',
+      'bmp',
+    }.contains(ext);
     return ItemRowContent(
       key: Key('transfer-${file.id}'),
       lead: LeadIcon(icon: image ? AppIcons.image : typeIcon('file')),
@@ -176,18 +453,69 @@ class TransfersPage extends StatelessWidget {
       ),
       titleTrailing: [
         if (ready) ...[
-          const SizedBox(width: Space.s),
-          OutlinedButton(
-            key: Key('transfer-open-${file.id}'),
+          const SizedBox(width: Space.xs),
+          TextButton.icon(
+            key: Key('transfer-save-${file.id}'),
             onPressed: sync == null
                 ? null
                 : () async {
-                    final message = await sync.openSavedFile(file);
-                    if (message != null && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+                    final res = await sync.saveFileToDevice(file);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(SnackBar(content: Text(res.message)));
                     }
                   },
-            child: const Text('打开'),
+            icon: Icon(AppIcons.download, size: 15),
+            label: Text(context.t('另存为', 'Save as')),
+          ),
+          if (!kIsWeb) ...[
+            const SizedBox(width: 4),
+            OutlinedButton(
+              key: Key('transfer-open-${file.id}'),
+              onPressed: sync == null
+                  ? null
+                  : () async {
+                      final message = await sync.openSavedFile(file);
+                      if (message != null && context.mounted) {
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text(message)));
+                      }
+                    },
+              child: Text(context.t('打开', 'Open')),
+            ),
+          ] else ...[
+            const SizedBox(width: 4),
+            OutlinedButton(
+              key: Key('transfer-open-${file.id}'),
+              onPressed: sync == null
+                  ? null
+                  : () async {
+                      final res = await sync.saveFileToDevice(file);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text(res.message)));
+                      }
+                    },
+              child: Text(context.t('下载', 'Download')),
+            ),
+          ],
+        ] else if (sync != null) ...[
+          const SizedBox(width: Space.xs),
+          OutlinedButton.icon(
+            key: Key('transfer-attach-${file.id}'),
+            onPressed: () async {
+              final msg = await sync.reattachFileBytes(file);
+              if (msg != null && context.mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(msg)));
+              }
+            },
+            icon: Icon(AppIcons.upload, size: 15),
+            label: Text(context.t('补充文件', 'Attach file')),
           ),
         ],
       ],
@@ -196,13 +524,90 @@ class TransfersPage extends StatelessWidget {
         child: Text(
           [
             if (size.isNotEmpty) size,
-            if (file.pending) '待同步',
+            if (file.pending) context.t('待同步', 'Pending sync'),
             if (ext.isNotEmpty) ext.toUpperCase(),
-            if (ready) '已有文件内容' else if (file.payload['local_only_bytes'] == true) '仅元数据',
+            if (ready)
+              context.t('已同步附件', 'Ready')
+            else
+              context.t('缺少文件内容（仅元数据）', 'Missing bytes (metadata only)'),
           ].join(' · '),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: RowText.secondary(context).copyWith(color: colors.text2),
+          style: RowText.secondary(context).copyWith(
+            color: ready ? colors.text2 : colors.warning,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IssueBanner extends StatelessWidget {
+  const _IssueBanner({
+    required this.issues,
+    required this.hasFailed,
+    required this.isOffline,
+    this.onRetryAll,
+    this.onReconnect,
+  });
+
+  final List<String> issues;
+  final bool hasFailed;
+  final bool isOffline;
+  final VoidCallback? onRetryAll;
+  final VoidCallback? onReconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final tone = hasFailed ? colors.danger : colors.warning;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.m),
+      child: DecoratedBox(
+        key: const Key('transferIssueBanner'),
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: colors.isDark ? 0.14 : 0.08),
+          borderRadius: BorderRadius.circular(Radii.card),
+          border: Border.all(color: tone.withValues(alpha: 0.30)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.error_outline_rounded, size: 18, color: tone),
+                  const SizedBox(width: Space.s),
+                  Expanded(
+                    child: Text(
+                      context.t('传输诊断提示', 'Transfer Diagnostics'),
+                      style: AppText.bodyStrong.style.copyWith(color: colors.text),
+                    ),
+                  ),
+                  if (isOffline && onReconnect != null)
+                    TextButton(
+                      onPressed: onReconnect,
+                      child: Text(context.t('立即重连', 'Reconnect')),
+                    ),
+                  if (hasFailed && onRetryAll != null)
+                    TextButton(
+                      onPressed: onRetryAll,
+                      child: Text(context.t('全部重试', 'Retry all')),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              for (final issue in issues)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '• $issue',
+                    style: AppText.caption.style.copyWith(color: colors.text2),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

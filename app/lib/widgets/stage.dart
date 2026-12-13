@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import 'wallpaper.dart';
 
 /// The content stage: a rounded card that floats on the shell layer, never
 /// touching the window edge. Over a wallpaper it becomes an ordinary frosted
@@ -19,12 +20,24 @@ class PageFrame extends StatelessWidget {
   static double wallpaperAlpha({required bool dark, required bool blurred}) =>
       blurred ? (dark ? 0.84 : 0.86) : (dark ? 0.92 : 0.93);
 
-  /// The page sits directly on the base layer: no outer card, border or
-  /// shadow (Windows 11 card pattern, 0.8.5 framework). Each page draws its
-  /// own content-layer cards and aligns them to [PageInsets].
+  /// The page sits directly on the base canvas layer (no outer card border or
+  /// shadow). Painting an opaque [AppColors.canvas] surface when no wallpaper
+  /// is active ensures page transitions move the entire page sheet cleanly
+  /// instead of cross-sliding disembodied transparent text layers.
   @override
   Widget build(BuildContext context) {
-    return Material(key: pageKey, type: MaterialType.transparency, child: child);
+    final colors = AppColors.ofContext(context);
+    final overWallpaper = WallpaperScope.of(context);
+    return ClipRect(
+      child: RepaintBoundary(
+        child: Material(
+          key: pageKey,
+          type: overWallpaper ? MaterialType.transparency : MaterialType.canvas,
+          color: overWallpaper ? Colors.transparent : colors.canvas,
+          child: child,
+        ),
+      ),
+    );
   }
 }
 

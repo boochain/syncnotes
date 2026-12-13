@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import '../tasks/quick_add.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
@@ -46,15 +47,15 @@ class _QuickTaskCardState extends State<_QuickTaskCard> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('新建任务', style: AppText.title.style.copyWith(color: colors.text)),
+          Text(tr('新建任务', 'New Task'), style: AppText.title.style.copyWith(color: colors.text)),
           const SizedBox(height: Space.m),
           TextField(
             key: const Key('taskTitleField'),
             controller: _ctl,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: '标题',
-              hintText: '例如：明天下午3点 交周报 p1',
+              labelText: tr('标题', 'Title'),
+              hintText: tr('例如：明天下午3点 交周报 p1', 'e.g. Tomorrow 3pm weekly report p1'),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
             ),
             onChanged: (_) => setState(() {}),
@@ -68,7 +69,10 @@ class _QuickTaskCardState extends State<_QuickTaskCard> {
             children: [
               if (preview.hints.isEmpty)
                 Text(
-                  '可写：今天 / 明天 / 下周五 / 3月5日、下午3点、p1–p4（紧急到低）、每天 / 每周 / 每月',
+                  tr(
+                    '可写：今天 / 明天 / 下周五 / 3月5日、下午3点、p1–p4（紧急到低）、每天 / 每周 / 每月',
+                    'Supports natural dates/times, priority p1–p4 (urgent to low), and daily / weekly / monthly repeats',
+                  ),
                   style: AppText.caption.style.copyWith(color: colors.text3),
                 )
               else
@@ -79,12 +83,12 @@ class _QuickTaskCardState extends State<_QuickTaskCard> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
+              TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('取消', 'Cancel'))),
               const SizedBox(width: Space.s),
               FilledButton(
                 key: const Key('taskCreateSubmit'),
                 onPressed: preview.title.isEmpty ? null : _submit,
-                child: const Text('创建'),
+                child: Text(tr('创建', 'Create')),
               ),
             ],
           ),

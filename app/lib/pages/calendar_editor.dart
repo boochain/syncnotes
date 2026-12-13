@@ -8,6 +8,7 @@ import '../calendar/colors.dart';
 import '../calendar/countdown.dart';
 import '../calendar/dates.dart';
 import '../calendar/model.dart';
+import '../l10n/strings.dart';
 import 'inbox_actions.dart';
 import 'trash_page.dart';
 import '../sync/controller.dart';
@@ -167,19 +168,19 @@ class CalendarEditorState extends State<CalendarEditor> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('删除此条目？', style: AppText.title.style),
+            Text(tr('删除此条目？', 'Delete this entry?'), style: AppText.title.style),
             const SizedBox(height: Space.s),
-            Text('将移入回收站，不会写入系统日历。', style: AppText.body.style),
+            Text(tr('将移入回收站，不会写入系统日历。', 'Moves to Trash. Never modifies OS calendar.'), style: AppText.body.style),
             const SizedBox(height: Space.l),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('取消', 'Cancel'))),
                 const SizedBox(width: Space.s),
                 FilledButton(
                   key: const Key('calendarDeleteConfirm'),
                   onPressed: () => Navigator.pop(context, true),
-                  child: const Text('删除'),
+                  child: Text(tr('删除', 'Delete')),
                 ),
               ],
             ),
@@ -278,7 +279,7 @@ class CalendarEditorState extends State<CalendarEditor> {
           children: [
             IconButton(
               key: const Key('calendarEditorBack'),
-              tooltip: '返回',
+              tooltip: tr('返回', 'Back'),
               onPressed: () => unawaited(close()),
               icon: const Icon(Icons.arrow_back),
               style: IconButton.styleFrom(minimumSize: Size(wide ? 36 : 44, wide ? 36 : 44)),
@@ -293,7 +294,7 @@ class CalendarEditorState extends State<CalendarEditor> {
             ),
             IconButton(
               key: const Key('calendarDelete'),
-              tooltip: '删除',
+              tooltip: tr('删除', 'Delete'),
               onPressed: () => unawaited(_delete()),
               icon: const Icon(Icons.delete_outline),
             ),
@@ -307,7 +308,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 key: const Key('calendarTitleField'),
                 controller: _title,
                 style: AppText.headline.style.copyWith(color: colors.text),
-                decoration: const InputDecoration(hintText: '标题', border: InputBorder.none),
+                decoration: InputDecoration(hintText: tr('标题', 'Title'), border: InputBorder.none),
               ),
               if (count != null) ...[
                 Text(
@@ -330,20 +331,20 @@ class CalendarEditorState extends State<CalendarEditor> {
               ],
               _toggle(
                 colors,
-                label: '全天',
+                label: tr('全天', 'All day'),
                 value: _entry.allDay,
                 onChanged: (v) {
                   setState(() => _entry = _entry.copyWith(allDay: v));
                   unawaited(flush());
                 },
               ),
-              _dateRow(colors, '开始', _entry.startDate, () => _pickDate(end: false)),
+              _dateRow(colors, tr('开始', 'Start'), _entry.startDate, () => _pickDate(end: false)),
               _dateRow(
                 colors,
-                '结束',
+                tr('结束', 'End'),
                 _entry.endDate,
                 () => _pickDate(end: true),
-                empty: _entry.role == CalendarRole.subscription ? '长期（无结束日）' : '与开始同一天',
+                empty: _entry.role == CalendarRole.subscription ? tr('长期（无结束日）', 'Ongoing (no end date)') : tr('与开始同一天', 'Same as start'),
                 onClear: _entry.role == CalendarRole.subscription && _entry.endDate != null
                     ? () {
                         setState(() => _entry = _entry.copyWith(clearEnd: true));
@@ -352,20 +353,20 @@ class CalendarEditorState extends State<CalendarEditor> {
                     : null,
               ),
               if (!_entry.allDay) ...[
-                _actionRow(colors, '开始时间', _entry.startTime ?? '未设置', () => _pickTime(end: false)),
-                _actionRow(colors, '结束时间', _entry.endTime ?? '未设置', () => _pickTime(end: true)),
+                _actionRow(colors, tr('开始时间', 'Start time'), _entry.startTime ?? tr('未设置', 'Not set'), () => _pickTime(end: false)),
+                _actionRow(colors, tr('结束时间', 'End time'), _entry.endTime ?? tr('未设置', 'Not set'), () => _pickTime(end: true)),
               ],
               const SizedBox(height: Space.s),
               TextField(
                 controller: _timezone,
-                decoration: const InputDecoration(labelText: '时区（IANA，全天日期不做时区换算）'),
+                decoration: InputDecoration(labelText: tr('时区（IANA，全天日期不做时区换算）', 'Timezone (IANA)')),
               ),
               TextField(
                 controller: _category,
-                decoration: const InputDecoration(labelText: '分类'),
+                decoration: InputDecoration(labelText: tr('分类', 'Category')),
               ),
               const SizedBox(height: Space.m),
-              Text('颜色', style: AppText.caption.style.copyWith(color: colors.text3)),
+              Text(tr('颜色', 'Color'), style: AppText.caption.style.copyWith(color: colors.text3)),
               const SizedBox(height: Space.xs),
               Wrap(
                 spacing: Space.s,
@@ -428,10 +429,10 @@ class CalendarEditorState extends State<CalendarEditor> {
                 controller: _notes,
                 minLines: 3,
                 maxLines: 8,
-                decoration: const InputDecoration(labelText: '备注'),
+                decoration: InputDecoration(labelText: tr('备注', 'Notes')),
               ),
               const SizedBox(height: Space.l),
-              Text('不申请日历权限', style: AppText.caption.style.copyWith(color: colors.text3)),
+              Text(tr('不申请日历权限', 'No OS calendar permissions required'), style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
           ),
         ),

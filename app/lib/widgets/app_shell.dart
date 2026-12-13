@@ -7,6 +7,7 @@ import '../app.dart';
 import '../calendar/notifications.dart';
 import '../calendar/scheduler.dart';
 import '../editor/page_tree.dart';
+import '../l10n/strings.dart';
 import '../pages/calendar_page.dart';
 import '../pages/inbox_page.dart';
 import '../pages/settings_page.dart';
@@ -27,14 +28,17 @@ import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../update/updater.dart';
 import 'back_scope.dart';
 import 'destination.dart';
 import 'file_drop.dart';
+import 'item_card.dart';
 import 'page_motion.dart';
 import 'shell_shortcuts.dart';
 import 'sidebar.dart';
 import 'sync_status.dart';
 import 'ui.dart';
+import 'user_avatar.dart';
 import 'wallpaper.dart';
 
 /// Navigation host for inbox, tasks, calendar, transfers, trash and settings,
@@ -93,6 +97,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       _sync = sync;
       _sync?.addListener(_onSync);
       unawaited(_rescheduleReminders());
+      if (sync != null) {
+        UpdateService.instance.maybeAutoCheck(
+          serverUrl: sync.session?.serverUrl,
+          enabled: sync.appSettings.autoUpdateCheck,
+        );
+      }
     }
   }
 
@@ -147,7 +157,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     if (!mounted || count == 0) return;
     select(ShellDestination.inbox);
     final files = payload.files.isNotEmpty;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(files ? '已保存分享的内容，文件正在排队上传。' : '已保存分享的内容')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          files
+              ? tr('已保存分享的内容，文件正在排队上传。', 'Saved shared items; files queued for upload.')
+              : tr('已保存分享的内容', 'Saved shared content'),
+        ),
+      ),
+    );
   }
 
   Future<void> _rescheduleReminders() async {
@@ -176,6 +194,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
   void select(ShellDestination dest) {
     if (dest == _dest && _wide) return;
+    OpenOrigin.last = null;
     setState(() => _dest = dest);
     _exit.reset();
     if (!_wide) _closeDrawer();
@@ -271,7 +290,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(const SnackBar(content: Text('再按一次退出')));
+    messenger.showSnackBar(
+      SnackBar(content: Text(context.t('再按一次退出', 'Press back again to exit'))),
+    );
   }
 
   void _quickSwitch() {
@@ -346,7 +367,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       overdueCount: sync == null ? 0 : overdueCount(sync.items),
       inboxUnread: sync == null ? 0 : _unreadCount(sync),
       username: sync?.session?.username,
-      statusLabel: sync == null ? '本地预览' : syncStatusLabel(sync.status),
+      avatarBytes: sync?.userAvatarBytes,
+      avatarColorHex: sync?.userAvatarColor,
+      onAvatarTap: sync == null ? null : () => unawaited(showAvatarPickerDialog(context, sync)),
+      statusLabel: sync == null ? context.t('本地预览', 'Local preview') : syncStatusLabel(sync.status),
       statusColor: sync == null ? null : syncStatusColor(sync.status, colors),
       onToggleTheme: _toggleTheme,
       overWallpaper: wallpaper,
@@ -362,6 +386,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
             child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
           ),
         ),
+        _HotUpdateStrip(onOpenSettings: () => select(ShellDestination.settings)),
         if (sync != null && _dest != ShellDestination.transfers)
           _TransferStrip(sync: sync, onOpenTransfers: () => select(ShellDestination.transfers)),
       ],
@@ -509,7 +534,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
                           _dest.label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TypeStyle(20, 26, FontWeight.w600).style.copyWith(color: colors.text),
+                          style: const TypeStyle(16.5, 22, FontWeight.w600).style.copyWith(color: colors.text),
                         ),
                         if (status != null) ...[
                           const SizedBox(height: 2),
@@ -535,7 +560,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
               child: IconButton(
                 key: const Key('openDrawer'),
                 iconSize: 24,
-                tooltip: '打开菜单',
+                tooltip: context.t('打开菜单', 'Open menu'),
                 icon: Icon(AppIcons.menu, color: colors.text),
                 onPressed: toggleSidebar,
               ),
@@ -548,7 +573,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
               child: IconButton(
                 key: const Key('narrowSearch'),
                 iconSize: 24,
-                tooltip: '搜索',
+                tooltip: context.t('搜索', 'Search'),
                 icon: Icon(AppIcons.search, color: colors.text),
                 onPressed: _quickSwitch,
               ),
@@ -565,6 +590,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
             item.lifecycle == Lifecycle.active &&
             !isCalendarType(item.type) &&
             item.type != 'block' &&
+            item.type != 'profile' &&
             sync.itemAppearsUnread(item),
       )
       .length;
@@ -618,8 +644,8 @@ class _TransferStrip extends StatelessWidget {
     final rate = formatRate(job.bytesPerSecond);
     final status = switch (job.phase) {
       TransferPhase.active => '${(job.fraction * 100).round()}%${rate.isEmpty ? '' : ' · $rate'}',
-      TransferPhase.queued => '排队中 (${active.length})',
-      TransferPhase.error => '传输失败 · 点按查看',
+      TransferPhase.queued => context.t('排队中 (${active.length})', 'Queued (${active.length})'),
+      TransferPhase.error => context.t('传输失败 · 点按查看', 'Failed · Tap to view'),
       TransferPhase.done => '',
     };
     return Material(
@@ -643,7 +669,9 @@ class _TransferStrip extends StatelessWidget {
                 const SizedBox(width: Space.s),
                 Expanded(
                   child: Text(
-                    active.length > 1 ? '${job.name} 等 ${active.length} 项' : job.name,
+                    active.length > 1
+                        ? context.t('${job.name} 等 ${active.length} 项', '${job.name} +${active.length - 1} more')
+                        : job.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppText.caption.style.copyWith(color: colors.text, fontWeight: FontWeight.w500),
@@ -695,6 +723,96 @@ class _BaseWash extends StatelessWidget {
     return ColoredBox(
       color: tint.withValues(alpha: alpha),
       child: child,
+    );
+  }
+}
+
+class _HotUpdateStrip extends StatelessWidget {
+  const _HotUpdateStrip({required this.onOpenSettings});
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final updater = UpdateService.instance;
+    return ListenableBuilder(
+      listenable: updater,
+      builder: (context, _) {
+        final target = updater.available;
+        if (target == null || updater.bannerDismissed) {
+          return const SizedBox.shrink();
+        }
+        final colors = AppColors.ofContext(context);
+        final downloading = updater.phase == UpdatePhase.downloading;
+        return Material(
+          key: const Key('shellHotUpdateStrip'),
+          color: colors.accentContainer,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: colors.separator)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Space.l,
+                vertical: Space.xs + 2,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.system_update_alt_rounded,
+                    size: 16,
+                    color: colors.accent,
+                  ),
+                  const SizedBox(width: Space.s),
+                  Expanded(
+                    child: Text(
+                      downloading
+                          ? context.t(
+                              '正在下载热更新 v${target.version}（${(updater.progress * 100).round()}%）',
+                              'Downloading update v${target.version} (${(updater.progress * 100).round()}%)',
+                            )
+                          : context.t(
+                              '发现新版本 v${target.version}，可一键热更新',
+                              'New version v${target.version} is ready to install',
+                            ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.style.copyWith(
+                        color: colors.onAccentContainer,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('shellHotUpdateApply'),
+                    onPressed: downloading
+                        ? onOpenSettings
+                        : () async {
+                            final res = await updater.applyUpdate();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                              SnackBar(content: Text(res.message)),
+                            );
+                          },
+                    child: Text(
+                      downloading
+                          ? context.t('查看进度', 'Details')
+                          : context.t('立即热更新', 'Update now'),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.t('稍后提醒', 'Dismiss'),
+                    iconSize: 16,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    padding: EdgeInsets.zero,
+                    onPressed: updater.dismissBanner,
+                    icon: Icon(Icons.close_rounded, color: colors.text2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'l10n/strings.dart';
 import 'pages/login_page.dart';
 import 'platform/android_service.dart';
 import 'platform/desktop.dart';
@@ -16,6 +17,7 @@ import 'sync/settings_prefs.dart';
 import 'theme/colors.dart';
 import 'theme/motion.dart';
 import 'theme/theme.dart';
+import 'theme/typography.dart';
 import 'widgets/app_lock_gate.dart';
 import 'widgets/app_shell.dart';
 
@@ -64,12 +66,17 @@ class SyncNotesApp extends StatefulWidget {
 
 class SyncNotesAppState extends State<SyncNotesApp> {
   late ThemeMode _mode = widget.themeMode ?? ThemeMode.system;
+  AppFontPreset _fontPreset = AppFontPreset.noto;
+  AppLocaleMode _localeMode = AppLocaleMode.zh;
   SyncController? controller;
   bool _booting = false;
   bool _fgsUp = false;
   bool? _signedIn;
 
   ThemeMode get themeMode => _mode;
+  AppFontPreset get fontPreset => _fontPreset;
+  AppLocaleMode get localeMode => _localeMode;
+  AppLang get activeLang => resolveAppLang(_localeMode);
 
   void setThemeMode(ThemeMode mode) {
     setState(() => _mode = mode);
@@ -79,17 +86,49 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     }
   }
 
+  void setFontPreset(AppFontPreset preset) {
+    FontTokens.activePreset = preset;
+    setState(() => _fontPreset = preset);
+    final prefs = widget.prefs ?? controller?.prefs;
+    if (prefs != null) {
+      AppSettings(prefs).setFontPreset(preset);
+    }
+  }
+
+  void setLocaleMode(AppLocaleMode mode) {
+    AppI18n.current = resolveAppLang(mode);
+    setState(() => _localeMode = mode);
+    final prefs = widget.prefs ?? controller?.prefs;
+    if (prefs != null) {
+      AppSettings(prefs).setLocaleMode(mode);
+    }
+  }
+
   void _loadTheme(SharedPreferences prefs) {
-    if (widget.themeMode != null) return;
-    _mode = AppSettings(prefs).themeMode();
+    final settings = AppSettings(prefs);
+    if (widget.themeMode == null) {
+      _mode = settings.themeMode();
+    }
+    _fontPreset = settings.fontPreset();
+    _localeMode = settings.localeMode();
+    FontTokens.activePreset = _fontPreset;
+    AppI18n.current = resolveAppLang(_localeMode);
   }
 
   @override
   void initState() {
     super.initState();
+    FontTokens.activePreset = AppFontPreset.noto;
+    AppI18n.current = AppLang.zh;
     if (widget.controller != null) {
       controller = widget.controller;
       _loadTheme(controller!.prefs);
+    } else if (widget.prefs != null) {
+      _loadTheme(widget.prefs!);
+      if (widget.requireAuth) {
+        _booting = true;
+        _boot();
+      }
     } else if (widget.requireAuth) {
       _booting = true;
       _boot();
@@ -150,36 +189,44 @@ class SyncNotesAppState extends State<SyncNotesApp> {
 
   @override
   Widget build(BuildContext context) {
+    FontTokens.activePreset = _fontPreset;
+    final lang = resolveAppLang(_localeMode);
+    AppI18n.current = lang;
     final home = _home();
     final wrapped = controller == null ? home : AppScope(controller: controller!, child: home);
     final lockPrefs = widget.prefs ?? controller?.prefs;
-    return MaterialApp(
-      title: 'SyncNotes',
-      debugShowCheckedModeBanner: false,
-      scrollBehavior: const AppScrollBehavior(),
-      theme: buildAppTheme(Brightness.light),
-      darkTheme: buildAppTheme(Brightness.dark),
-      themeMode: _mode,
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      builder: (context, child) {
-        final brightness = Theme.of(context).brightness;
-        if (isDesktop && !inFlutterTest) {
-          unawaited(DesktopShell.instance.syncWindowTheme(brightness));
-        }
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: systemOverlayFor(brightness, AppColors.of(brightness)),
-          child: lockPrefs == null
-              ? (child ?? const SizedBox.shrink())
-              : AppLockGate(lock: AppLock(lockPrefs), child: child ?? const SizedBox.shrink()),
-        );
-      },
-      home: wrapped,
+    return AppPreferencesScope(
+      lang: lang,
+      localeMode: _localeMode,
+      fontKey: fontPresetWire(_fontPreset),
+      child: MaterialApp(
+        title: 'SyncNotes',
+        debugShowCheckedModeBanner: false,
+        scrollBehavior: const AppScrollBehavior(),
+        theme: buildAppTheme(Brightness.light),
+        darkTheme: buildAppTheme(Brightness.dark),
+        themeMode: _mode,
+        locale: AppI18n.flutterLocale,
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        builder: (context, child) {
+          final brightness = Theme.of(context).brightness;
+          if (isDesktop && !inFlutterTest) {
+            unawaited(DesktopShell.instance.syncWindowTheme(brightness));
+          }
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: systemOverlayFor(brightness, AppColors.of(brightness)),
+            child: lockPrefs == null
+                ? (child ?? const SizedBox.shrink())
+                : AppLockGate(lock: AppLock(lockPrefs), child: child ?? const SizedBox.shrink()),
+          );
+        },
+        home: wrapped,
+      ),
     );
   }
 

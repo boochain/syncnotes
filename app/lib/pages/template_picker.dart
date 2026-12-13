@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -29,11 +30,11 @@ Future<String?> showTemplatePicker(BuildContext context, SyncController sync) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('从模板新建', style: AppText.title.style.copyWith(color: colors.text)),
+            Text(tr('从模板新建', 'New from Template'), style: AppText.title.style.copyWith(color: colors.text)),
             const SizedBox(height: Space.s),
             if (templates.isEmpty)
               Text(
-                '还没有模板。在页面的「更多」菜单或条目的操作里选「另存为模板」。',
+                tr('还没有模板。在页面的「更多」菜单或条目的操作里选「另存为模板」。', 'No templates yet. Choose "Save as template" from a page menu.'),
                 style: AppText.caption.style.copyWith(color: colors.text3),
               )
             else
@@ -54,13 +55,13 @@ Future<String?> showTemplatePicker(BuildContext context, SyncController sync) {
                           children: [
                             IconButton(
                               key: Key('templateOpen-${t.id}'),
-                              tooltip: '编辑模板',
+                              tooltip: tr('编辑模板', 'Edit template'),
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () => Navigator.of(context).pop('open:${t.id}'),
                             ),
                             IconButton(
                               key: Key('templateDelete-${t.id}'),
-                              tooltip: '删除模板',
+                              tooltip: tr('删除模板', 'Delete template'),
                               icon: const Icon(Icons.delete_outline, size: 18),
                               onPressed: () => Navigator.of(context).pop('delete:${t.id}'),
                             ),
@@ -72,7 +73,7 @@ Future<String?> showTemplatePicker(BuildContext context, SyncController sync) {
               ),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
+              child: TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('取消', 'Cancel'))),
             ),
           ],
         ),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -57,7 +58,7 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
       if (file == null) return;
       final bytes = await file.readAsBytes();
       if (bytes.length > 5 * 1024 * 1024) {
-        setState(() => _error = '文件超过 5 MB');
+        setState(() => _error = tr('文件超过 5 MB', 'File exceeds 5 MB'));
         return;
       }
       setState(() {
@@ -65,7 +66,7 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
         _error = null;
       });
     } catch (e) {
-      setState(() => _error = '读取失败：$e');
+      setState(() => _error = '${tr('读取失败', 'Read failed')}：$e');
     }
   }
 
@@ -76,10 +77,13 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('导入 Markdown', style: AppText.title.style.copyWith(color: colors.text)),
+        Text(context.t('导入 Markdown', 'Import Markdown'), style: AppText.title.style.copyWith(color: colors.text)),
         const SizedBox(height: Space.xs),
         Text(
-          '粘贴 Markdown，或选择 .md 文件。内容会追加到本页末尾，开头的一级标题作为本页标题（本页没有标题时）。',
+          context.t(
+            '粘贴 Markdown，或选择 .md 文件。内容会追加到本页末尾，开头的一级标题作为本页标题（本页没有标题时）。',
+            'Paste Markdown or pick a .md file. Blocks are appended to this page; a leading H1 sets an empty title.',
+          ),
           style: AppText.caption.style.copyWith(color: colors.text3),
         ),
         const SizedBox(height: Space.m),
@@ -89,7 +93,7 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
           minLines: 6,
           maxLines: 14,
           decoration: InputDecoration(
-            hintText: '# 标题\n- 列表\n- [ ] 待办',
+            hintText: context.t('# 标题\n- 列表\n- [ ] 待办', '# Heading\n- List item\n- [ ] To-do'),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
           ),
         ),
@@ -104,18 +108,18 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
               key: const Key('markdownImportFile'),
               onPressed: _pickFile,
               icon: const Icon(Icons.upload_file, size: 18),
-              label: const Text('选择文件'),
+              label: Text(context.t('选择文件', 'Choose file')),
             ),
             const Spacer(),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
+              child: Text(context.t('取消', 'Cancel')),
             ),
             const SizedBox(width: Space.s),
             FilledButton(
               key: const Key('markdownImportConfirm'),
               onPressed: _text.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_text.text),
-              child: const Text('导入'),
+              child: Text(context.t('导入', 'Import')),
             ),
           ],
         ),

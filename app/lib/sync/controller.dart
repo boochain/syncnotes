@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../l10n/strings.dart';
 import '../platform/open_path.dart';
+import '../platform/save_file.dart';
 
 import '../editor/block_tree.dart';
 import 'api.dart';
@@ -74,7 +77,7 @@ class SyncController extends ChangeNotifier {
   /// behavior deterministically.
   final bool liveUpdates;
   final _uuid = const Uuid();
-  final TransferQueue transfers = TransferQueue();
+  final TransferQueue transfers = TransferQueue(maxUploadSlots: 2, maxDownloadSlots: 3);
   BlobStore? _files;
   DateTime? _transferPaint;
 
@@ -107,9 +110,105 @@ class SyncController extends ChangeNotifier {
 
   String get deviceId => store.deviceId();
 
+  static const userProfileItemId = 'user_profile';
+  String? _cachedAvatarB64;
+  Uint8List? _cachedAvatarBytes;
+
+  /// Current account's custom avatar PNG bytes (from synced `user_profile` item
+  /// or local [AppSettings] cache for instant boot display).
+  Uint8List? get userAvatarBytes {
+    final profile = items[userProfileItemId];
+    String? b64;
+    if (profile != null && profile.lifecycle == Lifecycle.active) {
+      final raw = profile.payload['avatar_b64'];
+      if (raw is String && raw.isNotEmpty) b64 = raw;
+    }
+    final uid = session?.userId;
+    if (b64 == null && uid != null && uid.isNotEmpty) {
+      b64 = appSettings.avatarDataFor(uid);
+    }
+    if (b64 == null || b64.isEmpty) {
+      _cachedAvatarB64 = null;
+      _cachedAvatarBytes = null;
+      return null;
+    }
+    if (b64 == _cachedAvatarB64 && _cachedAvatarBytes != null) {
+      return _cachedAvatarBytes;
+    }
+    try {
+      _cachedAvatarBytes = base64Decode(b64);
+      _cachedAvatarB64 = b64;
+      return _cachedAvatarBytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Current account's avatar background color hex (e.g. `'0A84FF'`).
+  String? get userAvatarColor {
+    final profile = items[userProfileItemId];
+    if (profile != null && profile.lifecycle == Lifecycle.active) {
+      final c = profile.payload['avatar_color'];
+      if (c is String && c.isNotEmpty) return c;
+    }
+    final uid = session?.userId;
+    if (uid != null && uid.isNotEmpty) {
+      return appSettings.avatarColorFor(uid);
+    }
+    return null;
+  }
+
+  /// Persist and sync the user's custom avatar photo / color preset across devices.
+  Future<void> setUserAvatar({String? pngBase64, String? colorHex}) async {
+    final uid = session?.userId;
+    if (uid != null && uid.isNotEmpty) {
+      await appSettings.setAvatarDataFor(uid, pngBase64);
+      await appSettings.setAvatarColorFor(uid, colorHex);
+    }
+    _cachedAvatarB64 = null;
+    _cachedAvatarBytes = null;
+    final payload = <String, dynamic>{
+      'avatar_b64': pngBase64 ?? '',
+      'avatar_color': colorHex ?? '',
+      'updated_by': deviceId,
+    };
+    if (items.containsKey(userProfileItemId)) {
+      await enqueueUpdate(
+        userProfileItemId,
+        lifecycle: Lifecycle.active,
+        payload: payload,
+      );
+    } else {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final change = Change(
+        id: userProfileItemId,
+        type: 'profile',
+        baseRevision: 0,
+        clientMutationId: _uuid.v4(),
+        clientTime: now,
+        lifecycle: Lifecycle.active,
+        payload: payload,
+      );
+      items[userProfileItemId] = Item(
+        id: userProfileItemId,
+        type: 'profile',
+        revision: 0,
+        lifecycle: Lifecycle.active,
+        payload: payload,
+        updatedAt: now,
+        createdAt: now,
+        pending: true,
+      );
+      outbox.add(change);
+      await _persist();
+      notifyListeners();
+      unawaited(syncNow());
+    }
+  }
+
   List<Item> visible({String? type, InboxKind? kind}) {
     var list = items.values
-        .where((i) => i.lifecycle == Lifecycle.active)
+        .where((i) => i.lifecycle == Lifecycle.active && (type == 'profile' || i.type != 'profile'))
         .toList();
     if (type != null) {
       list = list.where((i) => i.type == type).toList();
@@ -556,19 +655,213 @@ class SyncController extends ChangeNotifier {
   Future<String?> openSavedFile(Item item) async {
     final blob = item.payload['blob_id'];
     if (blob is! String || blob.isEmpty) {
-      return '文件还在上传，或只有名称和大小';
+      return tr(
+        '该条目仅有文件名称，尚未附加文件内容。可点击「补充文件」重新上传。',
+        'This item has metadata only (no file bytes). Use "Attach file" to upload bytes.',
+      );
+    }
+    if (kIsWeb) {
+      final saved = await saveFileToDevice(item);
+      return saved.ok ? null : saved.message;
     }
     final store = await _fileStore();
     final size = item.fileSize ?? 0;
     if (!store.hasComplete(blob, size)) {
       _considerDownload(item);
-      return '已加入下载队列';
+      return tr('已加入下载队列，下载完成后即可打开', 'Added to download queue');
     }
     final path = store.filesystemPath(blob);
-    if (path == null) return '这个平台没有本地文件路径';
+    if (path == null) {
+      final saved = await saveFileToDevice(item);
+      return saved.ok ? null : saved.message;
+    }
     final mime = item.payload['mime'];
     final ok = await openLocalPath(path, mime: mime is String ? mime : null);
-    return ok ? null : '没有找到可以打开这个文件的程序';
+    return ok ? null : tr('没有找到可以打开这个文件的程序，可使用「另存为」导出', 'No app found to open this file. Try Save As.');
+  }
+
+  /// Cross-platform file download & Save-As (works on Web, Windows, Linux, macOS, Android).
+  Future<({bool ok, String message})> saveFileToDevice(Item item) async {
+    final blob = item.payload['blob_id'];
+    if (blob is! String || blob.isEmpty) {
+      return (
+        ok: false,
+        message: tr('该条目还没有上传文件内容（仅元数据）', 'File content has not been uploaded yet'),
+      );
+    }
+    final bytes = await blobBytes(blob);
+    if (bytes == null) {
+      return (
+        ok: false,
+        message: status == SyncStatus.offline
+            ? tr('当前处于离线状态且本机未缓存此文件，请联网后重试', 'Offline and file is not cached locally')
+            : tr('无法从服务器下载此文件，请在传输页检查错误详情', 'Could not download file from server; check Transfers'),
+      );
+    }
+    final suggested = item.fileName ?? item.displayTitle;
+    final mime = item.payload['mime'] is String ? item.payload['mime'] as String : 'application/octet-stream';
+    final where = await saveBytesAs(
+      suggestedName: suggested,
+      bytes: bytes,
+      mimeType: mime,
+      typeGroup: XTypeGroup(label: tr('所有文件', 'All files'), mimeTypes: [mime]),
+    );
+    if (where == null) {
+      return (ok: false, message: tr('已取消保存', 'Save cancelled'));
+    }
+    return (ok: true, message: '${tr('已保存', 'Saved')}: $where');
+  }
+
+  /// Opens native multi-file picker, performs pre-flight size/empty/network
+  /// validation, stages bytes, and queues resumable chunked uploads.
+  Future<String?> pickAndUploadFiles({String? parentId}) async {
+    final picked = FileUploadPickHook.debugPick != null
+        ? await FileUploadPickHook.debugPick!()
+        : await openFiles();
+    if (picked.isEmpty) return null;
+
+    var added = 0;
+    final warnings = <String>[];
+    for (final xfile in picked) {
+      try {
+        final len = await xfile.length();
+        if (len > maxFileBytes) {
+          warnings.add(
+            tr('${xfile.name} 超过 4 GB 上限，已跳过', '${xfile.name} exceeds 4 GB limit (skipped)'),
+          );
+          continue;
+        }
+        if (kIsWeb && len > 256 * 1024 * 1024) {
+          warnings.add(
+            tr(
+              '${xfile.name} 较大（${formatFileSize(len)}），网页端建议用桌面/手机客户端传输超大文件以防浏览器内存不足',
+              '${xfile.name} is large (${formatFileSize(len)}); desktop/mobile app is recommended for huge files',
+            ),
+          );
+        }
+        if (len == 0) {
+          warnings.add(tr('${xfile.name} 是 0 字节空文件', '${xfile.name} is an empty 0-byte file'));
+        }
+        if (kIsWeb || xfile.path.isEmpty) {
+          final bytes = await xfile.readAsBytes();
+          await ingestLocalFile(
+            name: xfile.name,
+            bytes: bytes,
+            size: bytes.length,
+            mime: xfile.mimeType,
+            parentId: parentId,
+          );
+        } else {
+          await ingestLocalFile(
+            name: xfile.name,
+            path: xfile.path,
+            size: len,
+            mime: xfile.mimeType,
+            parentId: parentId,
+          );
+        }
+        added++;
+      } catch (e) {
+        warnings.add('${xfile.name}: $e');
+      }
+    }
+
+    final parts = <String>[];
+    if (added > 0) {
+      if (status == SyncStatus.offline) {
+        parts.add(
+          tr(
+            '已暂存 $added 个文件到本地队列；当前离线，联网后将自动断点上传',
+            'Staged $added file(s) locally; upload will start automatically when online',
+          ),
+        );
+      } else {
+        parts.add(
+          tr('已开始上传 $added 个文件', 'Uploading $added file(s)'),
+        );
+      }
+    }
+    if (warnings.isNotEmpty) {
+      parts.add(warnings.join('；'));
+    }
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  /// Attaches real file bytes to a metadata-only file record (`blob_id == null`).
+  Future<String?> reattachFileBytes(Item item) async {
+    final xfile = FileUploadPickHook.debugPick != null
+        ? (await FileUploadPickHook.debugPick!()).firstOrNull
+        : await openFile();
+    if (xfile == null) return null;
+    final bytes = await xfile.readAsBytes();
+    if (bytes.length > maxFileBytes) {
+      return tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit');
+    }
+    final ok = await attachBlobToItem(
+      itemId: item.id,
+      bytes: bytes,
+      name: xfile.name,
+      mime: xfile.mimeType,
+    );
+    return ok
+        ? tr('已补充文件内容并加入上传队列', 'Attached file bytes and queued upload')
+        : tr('无法附加文件内容', 'Could not attach file bytes');
+  }
+
+  /// Proactive health check for uploads, downloads, proxy limits, and local cache.
+  Future<List<String>> runTransferDiagnostics() async {
+    final findings = <String>[];
+    if (pinChallenge != null) {
+      findings.add(
+        tr(
+          '服务器传输指纹已变更，所有上传与下载已暂停保护。请前往「设置 → 安全」确认新指纹。',
+          'Server transport fingerprint changed. Transfers are paused until you confirm the new pin in Settings → Security.',
+        ),
+      );
+    }
+    final activeOrQueued = transfers.jobs.where((j) => j.phase == TransferPhase.queued || j.phase == TransferPhase.active).toList();
+    if (status == SyncStatus.offline && activeOrQueued.isNotEmpty) {
+      findings.add(
+        tr(
+          '当前离线：有 ${activeOrQueued.length} 个传输任务正在等待网络连接恢复。',
+          'Currently offline: ${activeOrQueued.length} transfer(s) are waiting for network connection.',
+        ),
+      );
+    }
+    final failed = transfers.jobs.where((j) => j.phase == TransferPhase.error).toList();
+    for (final f in failed.take(3)) {
+      findings.add('${f.name}：${diagnoseTransferError(f.error)}');
+    }
+    final metaOnly = items.values
+        .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active && (i.payload['blob_id'] == null || '${i.payload['blob_id']}'.isEmpty))
+        .toList();
+    if (metaOnly.isNotEmpty) {
+      findings.add(
+        tr(
+          '发现 ${metaOnly.length} 个文件仅有名称记录、缺少文件内容（可点击条目右侧「补充文件」修复）。',
+          'Found ${metaOnly.length} metadata-only file record(s) without binary content (use "Attach file" to fix).',
+        ),
+      );
+    }
+    if (session != null && session!.serverUrl.isNotEmpty) {
+      try {
+        final healthUri = Uri.parse('${session!.serverUrl.replaceAll(RegExp(r"/+$"), "")}/health');
+        final res = await _http.get(healthUri).timeout(const Duration(seconds: 5));
+        if (res.statusCode != 200) {
+          findings.add(
+            tr(
+              '服务器健康检查返回 HTTP ${res.statusCode}，请检查反向代理或服务端进程。',
+              'Server /health returned HTTP ${res.statusCode}; check reverse proxy or server service.',
+            ),
+          );
+        }
+      } catch (e) {
+        findings.add(
+          tr('无法连通服务器 /health（$e）', 'Cannot reach server /health ($e)'),
+        );
+      }
+    }
+    return findings;
   }
 
   void retryTransfer(String id) {
@@ -576,6 +869,30 @@ class SyncController extends ChangeNotifier {
       unawaited(_saveUploads());
       notifyListeners();
       _kickTransfers();
+    }
+  }
+
+  int retryAllTransfers() {
+    final count = transfers.retryAllFailed();
+    if (count > 0) {
+      unawaited(_saveUploads());
+      notifyListeners();
+      _kickTransfers();
+    }
+    return count;
+  }
+
+  void cancelTransfer(String id) {
+    if (transfers.cancel(id)) {
+      unawaited(_saveUploads());
+      notifyListeners();
+      _kickTransfers();
+    }
+  }
+
+  void clearCompletedTransfers() {
+    if (transfers.clearFinished() > 0) {
+      notifyListeners();
     }
   }
 
@@ -720,9 +1037,13 @@ class SyncController extends ChangeNotifier {
       } else {
         await _download(job, store);
       }
-      transfers.succeed(job);
+      if (!job.cancelled) {
+        transfers.succeed(job);
+      }
     } catch (e) {
-      transfers.fail(job, e.toString());
+      if (!job.cancelled) {
+        transfers.fail(job, diagnoseTransferError(e.toString()));
+      }
     }
     if (job.direction == TransferDirection.upload && transfers.jobs.contains(job)) {
       await _saveUploads();
@@ -749,6 +1070,7 @@ class SyncController extends ChangeNotifier {
     };
     var offset = finished ? job.total : 0;
     while (offset < job.total) {
+      if (job.cancelled) return;
       final end = offset + blobChunkSize < job.total ? offset + blobChunkSize : job.total;
       final index = offset ~/ blobChunkSize;
       if (!have.contains(index)) {
@@ -790,6 +1112,7 @@ class SyncController extends ChangeNotifier {
       offset = 0;
     }
     while (true) {
+      if (job.cancelled) return;
       final end = offset + blobChunkSize - 1;
       final part = await _blobAuthed((access) => api.download(
             access: access,
@@ -1689,9 +2012,14 @@ enum InboxKind { all, messages, notes, files }
 
 extension InboxKindMatch on InboxKind {
   bool matches(String type) => switch (this) {
-    InboxKind.all => !isCalendarType(type),
+    InboxKind.all => !isCalendarType(type) && type != 'profile',
     InboxKind.messages => type == 'message',
     InboxKind.notes => isNoteType(type),
     InboxKind.files => isFileType(type),
   };
+}
+
+/// Test hook for file upload picker.
+class FileUploadPickHook {
+  static Future<List<XFile>> Function()? debugPick;
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app.dart';
+import '../l10n/strings.dart';
 import '../platform/discovery.dart';
 import '../sync/api.dart';
 import '../sync/controller.dart';
@@ -78,7 +80,7 @@ class _LoginPageState extends State<LoginPage> {
       final found = await (widget.discover ?? discoverLanServers)();
       if (!mounted) return;
       if (found.isEmpty) {
-        setState(() => _error = '局域网里没有找到 SyncNotes 服务器，仍可手动填写地址');
+        setState(() => _error = tr('局域网里没有找到 SyncNotes 服务器，仍可手动填写地址', 'No SyncNotes server found on LAN; enter URL manually'));
         return;
       }
       if (found.length == 1) {
@@ -94,7 +96,10 @@ class _LoginPageState extends State<LoginPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('局域网中的服务器', style: AppText.title.style.copyWith(color: colors.text)),
+                Text(
+                  context.t('局域网中的服务器', 'Servers on LAN'),
+                  style: AppText.title.style.copyWith(color: colors.text),
+                ),
                 const SizedBox(height: Space.s),
                 for (final server in found)
                   ListTile(
@@ -126,21 +131,30 @@ class _LoginPageState extends State<LoginPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('服务器公钥已变更', style: AppText.title.style.copyWith(color: colors.text)),
+              Text(
+                context.t('服务器公钥已变更', 'Server Public Key Changed'),
+                style: AppText.title.style.copyWith(color: colors.text),
+              ),
               const SizedBox(height: Space.s),
               Text(
-                '本地固定指纹：${e.pinned}\n当前指纹：${e.current}\n\n如果这是你刚重启的开发服务器，可以接受新指纹。生产环境请先确认服务器没有被替换。',
+                context.t(
+                  '本地固定指纹：${e.pinned}\n当前指纹：${e.current}\n\n如果这是你刚重启或升级的服务器，可以接受新指纹。生产环境请先确认服务器没有被替换。',
+                  'Pinned fingerprint: ${e.pinned}\nCurrent fingerprint: ${e.current}\n\nTrust the new key if you restarted or upgraded your server.',
+                ),
                 style: AppText.body.style.copyWith(color: colors.text2),
               ),
               const SizedBox(height: Space.m),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(context.t('取消', 'Cancel')),
+                  ),
                   FilledButton(
                     key: const Key('acceptNewPin'),
                     onPressed: () => Navigator.pop(context, true),
-                    child: const Text('接受新指纹'),
+                    child: Text(context.t('接受新指纹', 'Trust new key')),
                   ),
                 ],
               ),
@@ -249,14 +263,14 @@ class _LoginPageState extends State<LoginPage> {
             Text('SyncNotes', style: AppText.display.style.copyWith(color: onBrand)),
             const SizedBox(height: Space.s),
             Text(
-              '在这台设备上登录。消息、笔记和任务与你的服务器同步。',
+              context.t('在这台设备上登录。消息、笔记和任务与你的服务器同步。', 'Sign in on this device. Messages, notes, and tasks sync with your server.'),
               style: AppText.body.style.copyWith(color: onBrand.withValues(alpha: 0.9)),
             ),
             if (split) ...[
               const SizedBox(height: Space.l),
-              feature(AppIcons.inbox(), '消息、笔记和文件，一个收件箱'),
-              feature(AppIcons.sync, '自建服务器同步，离线可用'),
-              feature(AppIcons.page, 'Windows · Linux · Android · 网页'),
+              feature(AppIcons.inbox(), context.t('消息、笔记和文件，一个收件箱', 'Messages, notes & files in one inbox')),
+              feature(AppIcons.sync, context.t('自建服务器同步，离线可用', 'Self-hosted sync, offline-first')),
+              feature(AppIcons.page, context.t('Windows · Linux · Android · 网页', 'Windows · Linux · Android · Web')),
               const Spacer(),
               const SizedBox(height: Space.xl),
               Text('v$appVersion', style: AppText.caption.style.copyWith(color: onBrand.withValues(alpha: 0.75))),
@@ -268,17 +282,40 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _form(AppColors colors) {
+    final app = context.findAncestorStateOfType<SyncNotesAppState>();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.xxl, Space.xxl, Space.xxl, Space.xl),
+      padding: const EdgeInsets.fromLTRB(Space.xxl, Space.xl, Space.xxl, Space.xl),
       child: AutofillGroup(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(_recovering ? '重置密码' : '登录', style: AppText.headline.style.copyWith(color: colors.text)),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _recovering
+                        ? context.t('重置密码', 'Reset password')
+                        : context.t('登录', 'Sign in'),
+                    style: AppText.headline.style.copyWith(color: colors.text),
+                  ),
+                ),
+                if (app != null)
+                  TextButton.icon(
+                    key: const Key('loginLangToggle'),
+                    onPressed: () => app.setLocaleMode(
+                      context.isEn ? AppLocaleMode.zh : AppLocaleMode.en,
+                    ),
+                    icon: const Icon(Icons.translate_rounded, size: 15),
+                    label: Text(context.isEn ? '中文' : 'English'),
+                  ),
+              ],
+            ),
             const SizedBox(height: Space.xs),
             Text(
-              _recovering ? '输入注册时保存的恢复码，并设置新密码。' : '连接到你的 SyncNotes 服务器。',
+              _recovering
+                  ? context.t('输入注册时保存的恢复码，并设置新密码。', 'Enter your recovery code and choose a new password.')
+                  : context.t('连接到你的 SyncNotes 服务器（旧版 0.8 账号密码可直接登录）。', 'Connect to your SyncNotes server.'),
               style: AppText.caption.style.copyWith(color: colors.text2),
             ),
             const SizedBox(height: Space.xl),
@@ -287,12 +324,12 @@ class _LoginPageState extends State<LoginPage> {
               controller: _server,
               enabled: !_busy,
               decoration: InputDecoration(
-                labelText: '服务器',
+                labelText: context.t('服务器', 'Server URL'),
                 hintText: 'http://127.0.0.1:7700',
                 prefixIcon: const Icon(Icons.dns_outlined, size: 18),
                 suffixIcon: IconButton(
                   key: const Key('discoverLan'),
-                  tooltip: '在局域网中查找服务器',
+                  tooltip: context.t('在局域网中查找服务器', 'Discover LAN servers'),
                   onPressed: _busy ? null : _discover,
                   icon: const Icon(Icons.wifi_find_outlined),
                 ),
@@ -305,9 +342,9 @@ class _LoginPageState extends State<LoginPage> {
               key: const Key('loginUsername'),
               controller: _username,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '用户名',
-                prefixIcon: Icon(Icons.person_outline_rounded, size: 18),
+              decoration: InputDecoration(
+                labelText: context.t('用户名', 'Username'),
+                prefixIcon: const Icon(Icons.person_outline_rounded, size: 18),
               ),
               autofillHints: const [AutofillHints.username],
             ),
@@ -317,9 +354,9 @@ class _LoginPageState extends State<LoginPage> {
               controller: _password,
               enabled: !_busy,
               obscureText: true,
-              decoration: const InputDecoration(
-                labelText: '密码',
-                prefixIcon: Icon(Icons.lock_outline_rounded, size: 18),
+              decoration: InputDecoration(
+                labelText: context.t('密码', 'Password'),
+                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
               ),
               autofillHints: const [AutofillHints.password],
             ),
@@ -329,7 +366,10 @@ class _LoginPageState extends State<LoginPage> {
                 key: const Key('loginRecoveryCode'),
                 controller: _recovery,
                 enabled: !_busy,
-                decoration: const InputDecoration(labelText: '恢复码', prefixIcon: Icon(Icons.key_rounded, size: 18)),
+                decoration: InputDecoration(
+                  labelText: context.t('恢复码', 'Recovery code'),
+                  prefixIcon: const Icon(Icons.key_rounded, size: 18),
+                ),
               ),
               const SizedBox(height: Space.m),
               TextField(
@@ -337,9 +377,9 @@ class _LoginPageState extends State<LoginPage> {
                 controller: _newPassword,
                 enabled: !_busy,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '新密码',
-                  prefixIcon: Icon(Icons.lock_reset_rounded, size: 18),
+                decoration: InputDecoration(
+                  labelText: context.t('新密码', 'New password'),
+                  prefixIcon: const Icon(Icons.lock_reset_rounded, size: 18),
                 ),
               ),
             ],
@@ -369,7 +409,7 @@ class _LoginPageState extends State<LoginPage> {
                       acceptNewPin: acceptNewPin,
                     ),
                   ),
-                  child: const Text('登录'),
+                  child: Text(context.t('登录', 'Sign in')),
                 ),
               ),
               const SizedBox(height: Space.s),
@@ -385,7 +425,7 @@ class _LoginPageState extends State<LoginPage> {
                       acceptNewPin: acceptNewPin,
                     );
                   }),
-                  child: const Text('注册新账号'),
+                  child: Text(context.t('注册新账号', 'Create account')),
                 ),
               ),
               const SizedBox(height: Space.s),
@@ -393,7 +433,7 @@ class _LoginPageState extends State<LoginPage> {
                 child: TextButton(
                   key: const Key('showRecover'),
                   onPressed: () => setState(() => _recovering = true),
-                  child: const Text('忘记密码？用恢复码重置'),
+                  child: Text(context.t('忘记密码？用恢复码重置', 'Forgot password? Use recovery code')),
                 ),
               ),
             ],
@@ -410,9 +450,12 @@ class _LoginPageState extends State<LoginPage> {
                     acceptNewPin: acceptNewPin,
                   ),
                 ),
-                child: const Text('重置并登录'),
+                child: Text(context.t('重置并登录', 'Reset & sign in')),
               ),
-              TextButton(onPressed: () => setState(() => _recovering = false), child: const Text('返回登录')),
+              TextButton(
+                onPressed: () => setState(() => _recovering = false),
+                child: Text(context.t('返回登录', 'Back to sign in')),
+              ),
             ],
           ],
         ),
@@ -433,9 +476,15 @@ Future<void> showRecoveryCodeDialog(BuildContext context, String code) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('请立刻保存恢复码', style: AppText.title.style.copyWith(color: colors.text)),
+            Text(
+              context.t('请立刻保存恢复码', 'Save your recovery code now'),
+              style: AppText.title.style.copyWith(color: colors.text),
+            ),
             const SizedBox(height: Space.s),
-            Text('这是找回账号的唯一方式。只显示一次，请抄写或复制到安全的地方。', style: AppText.body.style.copyWith(color: colors.text2)),
+            Text(
+              context.t('这是找回账号的唯一方式。只显示一次，请抄写或复制到安全的地方。', 'This is the only way to recover your account. Shown only once.'),
+              style: AppText.body.style.copyWith(color: colors.text2),
+            ),
             const SizedBox(height: Space.m),
             SelectableText(
               key: const Key('recoveryCodeValue'),
@@ -450,12 +499,12 @@ Future<void> showRecoveryCodeDialog(BuildContext context, String code) {
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: code));
                   },
-                  child: const Text('复制'),
+                  child: Text(context.t('复制', 'Copy')),
                 ),
                 FilledButton(
                   key: const Key('ackRecoveryCode'),
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('已保存'),
+                  child: Text(context.t('已保存', 'I saved it')),
                 ),
               ],
             ),

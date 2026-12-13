@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/strings.dart';
+import '../theme/typography.dart';
 import 'models.dart';
 
 /// Persisted appearance and reading preferences. Not a liquid-glass toggle.
@@ -12,6 +14,46 @@ class AppSettings {
   static const wallpaperKey = 'settings.wallpaper';
   static const notificationsKey = 'settings.notifications';
   static const globalReadKey = 'settings.global_read';
+  static const fontPresetKey = 'settings.font_preset';
+  static const localeModeKey = 'settings.locale_mode';
+  static const autoUpdateCheckKey = 'settings.auto_update_check';
+
+  AppFontPreset fontPreset() => fontPresetFromWire(prefs.getString(fontPresetKey));
+
+  Future<void> setFontPreset(AppFontPreset preset) =>
+      prefs.setString(fontPresetKey, fontPresetWire(preset));
+
+  AppLocaleMode localeMode() => localeModeFromWire(prefs.getString(localeModeKey));
+
+  Future<void> setLocaleMode(AppLocaleMode mode) =>
+      prefs.setString(localeModeKey, localeModeWire(mode));
+
+  bool get autoUpdateCheck => prefs.getBool(autoUpdateCheckKey) ?? true;
+
+  Future<void> setAutoUpdateCheck(bool value) =>
+      prefs.setBool(autoUpdateCheckKey, value);
+
+  String? avatarDataFor(String userId) {
+    final v = prefs.getString('settings.avatar_data.$userId');
+    return v == null || v.isEmpty ? null : v;
+  }
+
+  Future<void> setAvatarDataFor(String userId, String? base64Png) {
+    final k = 'settings.avatar_data.$userId';
+    if (base64Png == null || base64Png.isEmpty) return prefs.remove(k);
+    return prefs.setString(k, base64Png);
+  }
+
+  String? avatarColorFor(String userId) {
+    final v = prefs.getString('settings.avatar_color.$userId');
+    return v == null || v.isEmpty ? null : v;
+  }
+
+  Future<void> setAvatarColorFor(String userId, String? hex) {
+    final k = 'settings.avatar_color.$userId';
+    if (hex == null || hex.isEmpty) return prefs.remove(k);
+    return prefs.setString(k, hex);
+  }
 
   ThemeMode themeMode() {
     return switch (prefs.getString(themeKey)) {

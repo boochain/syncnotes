@@ -2,24 +2,39 @@ import 'package:flutter/material.dart';
 
 import '../theme/colors.dart';
 import '../theme/motion.dart';
+import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import 'wallpaper.dart';
 
-/// Pixel offset for a shared-axis slide of [Motion.sharedAxisSlide] (12px).
+/// Pixel offset for a shared-axis slide of [Motion.sharedAxisSlide] (24px).
 ///
 /// [t] is the open amount, 0 at the start of the entrance and 1 when settled.
-/// Incoming content starts 12px along [axis] and moves to zero. Outgoing
-/// content moves 12px the other way. This is logical pixels, not a fraction
-/// of the child size.
-Offset sharedAxisSlideOffset({required Axis axis, required bool incoming, required double t, bool backward = false}) {
-  final signed = (incoming ? 1 : -1) * (backward ? -1 : 1) * Motion.sharedAxisSlide * (1 - t);
+/// Incoming content starts [Motion.sharedAxisSlide] along [axis] and moves to
+/// zero. Outgoing content moves the other way when queried directly.
+Offset sharedAxisSlideOffset({
+  required Axis axis,
+  required bool incoming,
+  required double t,
+  bool backward = false,
+}) {
+  final signed =
+      (incoming ? 1 : -1) * (backward ? -1 : 1) * Motion.sharedAxisSlide * (1 - t);
   return axis == Axis.horizontal ? Offset(signed, 0) : Offset(0, signed);
 }
 
-/// Shared-axis cross-fade: outgoing and incoming overlap, 12px slide, no scale.
-/// Exits play the entrance backwards. At least one layer stays visible.
+/// Cohesive page / surface switcher:
+/// - The outgoing layer stays anchored in place and exits quickly without
+///   reverse-sliding its text across the incoming layer.
+/// - The incoming layer slides [Motion.sharedAxisSlide] → 0 along [axis] while
+///   reaching full opacity early, so an opaque [PageFrame] or [SurfaceCard]
+///   glides in as a unified page without double-vision ghost text.
 class SharedAxisSwitcher extends StatelessWidget {
-  const SharedAxisSwitcher({super.key, required this.child, this.axis = Axis.horizontal, this.backward = false});
+  const SharedAxisSwitcher({
+    super.key,
+    required this.child,
+    this.axis = Axis.horizontal,
+    this.backward = false,
+  });
 
   final Widget child;
   final Axis axis;
@@ -34,29 +49,40 @@ class SharedAxisSwitcher extends StatelessWidget {
       duration: reduce ? Duration.zero : Motion.pageEnter,
       reverseDuration: reduce ? Duration.zero : Motion.pageExit,
       switchInCurve: MotionCurves.emphasizedDecelerate,
-      switchOutCurve: MotionCurves.emphasizedDecelerate,
-      layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+      switchOutCurve: Curves.linear,
+      layoutBuilder: (current, previous) =>
+          Stack(fit: StackFit.expand, children: [...previous, ?current]),
       transitionBuilder: (child, animation) {
-        // AnimatedBuilder listens. Reading animation.value once inside
-        // transitionBuilder would freeze the slide at the value from the
-        // frame the switcher built the transition (often 0).
-        return FadeTransition(
-          opacity: animation,
-          child: AnimatedBuilder(
-            animation: animation,
-            builder: (context, current) {
-              return Transform.translate(
+        return AnimatedBuilder(
+          animation: animation,
+          builder: (context, current) {
+            final isOutgoing = animation.status == AnimationStatus.reverse;
+            if (isOutgoing) {
+              // Outgoing fades cleanly in the first ~30% of wall-clock exit
+              // while remaining stationary so two text layers never shear
+              // semi-transparently across each other.
+              final outAlpha = ((animation.value - 0.70) / 0.30).clamp(0.0, 1.0);
+              return IgnorePointer(
+                child: Opacity(opacity: outAlpha, child: current),
+              );
+            }
+            // Incoming reaches solid opacity quickly while continuing its
+            // decelerated 24px → 0px glide, so the whole page slides in cleanly.
+            final inAlpha = (animation.value / 0.42).clamp(0.0, 1.0);
+            return Opacity(
+              opacity: inAlpha,
+              child: Transform.translate(
                 offset: sharedAxisSlideOffset(
                   axis: axis,
-                  incoming: animation.status != AnimationStatus.reverse,
+                  incoming: true,
                   t: animation.value,
                   backward: backward,
                 ),
                 child: current,
-              );
-            },
-            child: child,
-          ),
+              ),
+            );
+          },
+          child: child,
         );
       },
       child: child,
@@ -65,8 +91,9 @@ class SharedAxisSwitcher extends StatelessWidget {
 }
 
 /// Opens an opaque foreground from a trigger rect (container transform).
-/// When [origin] is missing (keyboard / deep link), falls back to a shared-axis
-/// slide from the trailing edge. Closing is the exact reverse.
+/// When [origin] is missing or off-screen (keyboard / sidebar / deep link),
+/// glides the full-width opaque foreground sheet in cleanly instead of clipping
+/// through a narrow sliver. Closing plays the exact reverse.
 class OpenFromOrigin extends StatefulWidget {
   const OpenFromOrigin({
     super.key,
@@ -85,7 +112,8 @@ class OpenFromOrigin extends StatefulWidget {
   State<OpenFromOrigin> createState() => _OpenFromOriginState();
 }
 
-class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProviderStateMixin {
+class _OpenFromOriginState extends State<OpenFromOrigin>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: Motion.pageEnter,
@@ -137,31 +165,42 @@ class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     final layer = _held;
+    final colors = AppColors.ofContext(context);
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) {
-        final t = MotionCurves.emphasizedDecelerate.transform(_c.value);
+        final raw = _c.value;
+        final t = MotionCurves.emphasizedDecelerate.transform(raw);
+        final fullyOpen = layer != null && raw >= 1;
         return Stack(
           fit: StackFit.expand,
           children: [
-            // Background stays put (opaque card already); fade only slightly so
-            // it never flashes blank, and is hidden when fully open.
-            // Fully covered: keep the list's state but take it offstage (no
-            // paint, no semantics, no tickers, invisible to focus).
+            // Keep background rows anchored and legible until covered; never
+            // fade uncovered rows to zero before the expanding sheet reaches them.
             Offstage(
-              offstage: layer != null && _c.value >= 1,
+              offstage: fullyOpen,
               child: TickerMode(
-                enabled: !(layer != null && _c.value >= 1),
+                enabled: !fullyOpen,
                 child: IgnorePointer(
-                  ignoring: _c.value > 0.99,
-                  child: Opacity(opacity: (1 - t).clamp(0.0, 1.0), child: widget.background),
+                  ignoring: raw > 0.05,
+                  child: widget.background,
                 ),
               ),
             ),
-            if (layer != null && _c.value > 0)
+            if (layer != null && raw > 0 && !fullyOpen)
+              IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black.withValues(
+                    alpha: (colors.isDark ? 0.24 : 0.07) * t,
+                  ),
+                ),
+              ),
+            if (layer != null && raw > 0)
               _expanding(
                 t: t,
-                child: IgnorePointer(ignoring: _c.value < 0.99, child: layer),
+                settled: raw >= 0.99,
+                colors: colors,
+                child: IgnorePointer(ignoring: raw < 0.99, child: layer),
               ),
           ],
         );
@@ -169,36 +208,57 @@ class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProvid
     );
   }
 
-  Widget _expanding({required double t, required Widget child}) {
+  Widget _expanding({
+    required double t,
+    required bool settled,
+    required AppColors colors,
+    required Widget child,
+  }) {
+    final surfaceColor =
+        WallpaperScope.of(context) ? colors.elevated : colors.background;
     return LayoutBuilder(
       builder: (context, box) {
         final dest = Offset.zero & Size(box.maxWidth, box.maxHeight);
-        final origin = _localOrigin(context, dest) ?? dest;
+        final origin = _localOrigin(dest);
+        if (origin == null) {
+          // Full-page cohesive sheet slide when opened without a card trigger.
+          final alpha = (t / 0.38).clamp(0.0, 1.0);
+          return Opacity(
+            opacity: alpha,
+            child: Transform.translate(
+              offset: Offset(Motion.sharedAxisSlide * (1 - t), 0),
+              child: ClipRect(
+                child: Material(color: surfaceColor, child: child),
+              ),
+            ),
+          );
+        }
         final rect = Rect.lerp(origin, dest, t)!;
-        // Fade the new page in as it grows so text never appears clipped mid-jump.
-        final fade = t < 0.4 ? 0.0 : ((t - 0.4) / 0.6).clamp(0.0, 1.0);
+        final fade = t < 0.24 ? 0.0 : ((t - 0.24) / 0.76).clamp(0.0, 1.0);
+        final radius = Metrics.of(context).cardRadius * (1 - t);
         return Stack(
           children: [
             Positioned.fromRect(
               rect: rect,
-              // The container itself is visible from frame one (an opaque
-              // surface whose corners relax from the card radius to square),
-              // so the transform never shows a blank frame or pops in.
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(Metrics.of(context).cardRadius * (1 - t)),
-                child: Material(
-                  color: WallpaperScope.of(context)
-                      ? AppColors.ofContext(context).elevated
-                      : AppColors.ofContext(context).background,
-                  child: Opacity(
-                    opacity: fade,
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      minWidth: dest.width,
-                      maxWidth: dest.width,
-                      minHeight: dest.height,
-                      maxHeight: dest.height,
-                      child: child,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  boxShadow: settled ? null : floatingShadow(colors.isDark),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: Material(
+                    color: surfaceColor,
+                    child: Opacity(
+                      opacity: fade,
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: dest.width,
+                        maxWidth: dest.width,
+                        minHeight: dest.height,
+                        maxHeight: dest.height,
+                        child: child,
+                      ),
                     ),
                   ),
                 ),
@@ -210,19 +270,17 @@ class _OpenFromOriginState extends State<OpenFromOrigin> with SingleTickerProvid
     );
   }
 
-  Rect? _localOrigin(BuildContext context, Rect dest) {
+  Rect? _localOrigin(Rect dest) {
     final global = _heldOrigin;
-    if (global == null) {
-      // No recorded trigger: enter from the trailing 12px edge, not the screen center.
-      return Rect.fromLTWH(dest.width - Motion.sharedAxisSlide, 0, Motion.sharedAxisSlide, dest.height);
-    }
-    // Measure against the host (laid out since before the open), not the new
-    // LayoutBuilder, which has no size on its first frame and would flash full
-    // screen before shrinking to the origin.
-    final box = this.context.findRenderObject() as RenderBox?;
+    if (global == null) return null;
+    final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
     final topLeft = box.globalToLocal(global.topLeft);
     final bottomRight = box.globalToLocal(global.bottomRight);
-    return Rect.fromPoints(topLeft, bottomRight);
+    final local = Rect.fromPoints(topLeft, bottomRight);
+    if (local.width < 16 || local.height < 16 || !local.overlaps(dest)) {
+      return null;
+    }
+    return local;
   }
 }

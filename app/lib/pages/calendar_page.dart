@@ -23,6 +23,7 @@ import '../calendar/occurrences.dart';
 import '../calendar/reminders.dart';
 import '../calendar/scheduler.dart';
 import '../calendar/spans.dart';
+import '../l10n/strings.dart';
 import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
@@ -46,12 +47,12 @@ enum CalendarViewKind { month, week, year, agenda, subscriptions, countdowns }
 const _lunarPref = 'calendar.show_lunar';
 
 String calendarViewLabel(CalendarViewKind view) => switch (view) {
-  CalendarViewKind.month => '月',
-  CalendarViewKind.week => '周',
-  CalendarViewKind.year => '年',
-  CalendarViewKind.agenda => '议程',
-  CalendarViewKind.subscriptions => '订阅',
-  CalendarViewKind.countdowns => '倒数',
+  CalendarViewKind.month => tr('月', 'Month'),
+  CalendarViewKind.week => tr('周', 'Week'),
+  CalendarViewKind.year => tr('年', 'Year'),
+  CalendarViewKind.agenda => tr('议程', 'Agenda'),
+  CalendarViewKind.subscriptions => tr('订阅', 'Subs'),
+  CalendarViewKind.countdowns => tr('倒数', 'Days'),
 };
 
 class CalendarPage extends StatefulWidget {
@@ -213,9 +214,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('新建', style: AppText.title.style.copyWith(color: colors.text)),
+                  Text(tr('新建', 'New'), style: AppText.title.style.copyWith(color: colors.text)),
                   const SizedBox(height: Space.s),
-                  Text('选择类型。任务请到任务页创建，不会出现在日历的新建里。', style: AppText.body.style.copyWith(color: colors.text2)),
+                  Text(tr('选择类型。任务请到任务页创建，不会出现在日历的新建里。', 'Choose an entry type. Create tasks on the Tasks tab.'), style: AppText.body.style.copyWith(color: colors.text2)),
                   const SizedBox(height: Space.m),
                   for (final r in CalendarRole.values)
                     _MenuRow(
@@ -226,7 +227,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                     ),
                   _MenuRow(
                     key: const Key('calendarNatural'),
-                    title: '用一句话新建',
+                    title: tr('用一句话新建', 'Quick natural entry'),
                     onTap: () {
                       Navigator.pop(context);
                       unawaited(_createFromSentence(day: day));
@@ -234,7 +235,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                   ),
                   _MenuRow(
                     key: const Key('calendarImportIcs'),
-                    title: '导入 ICS',
+                    title: tr('导入 ICS', 'Import ICS'),
                     onTap: () {
                       Navigator.pop(context);
                       unawaited(_importIcs());
@@ -242,7 +243,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                   ),
                   _MenuRow(
                     key: const Key('calendarExportIcs'),
-                    title: '导出 ICS',
+                    title: tr('导出 ICS', 'Export ICS'),
                     onTap: () {
                       Navigator.pop(context);
                       unawaited(_exportIcs());
@@ -256,10 +257,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     if (chosen == null || !mounted) return;
     final start = dateOnly(day ?? _selected);
     final title = switch (chosen) {
-      CalendarRole.event => '新的日程',
-      CalendarRole.subscription => '新的订阅',
-      CalendarRole.important => '新的重要日期',
-      CalendarRole.countdown => '新的倒数日',
+      CalendarRole.event => tr('新的日程', 'New event'),
+      CalendarRole.subscription => tr('新的订阅', 'New subscription'),
+      CalendarRole.important => tr('新的重要日期', 'New important date'),
+      CalendarRole.countdown => tr('新的倒数日', 'New countdown'),
     };
     final payload = <String, dynamic>{
       'start_date': formatIsoDate(start),
@@ -303,13 +304,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('用一句话新建', style: AppText.title.style.copyWith(color: colors.text)),
+              Text(tr('用一句话新建', 'Quick natural entry'), style: AppText.title.style.copyWith(color: colors.text)),
               const SizedBox(height: Space.s),
               TextField(
                 key: const Key('calendarSentence'),
                 controller: text,
                 autofocus: true,
-                decoration: const InputDecoration(hintText: '下周五网飞续费'),
+                decoration: InputDecoration(hintText: tr('下周五网飞续费', '明天下午3点开会 / 下周五网飞续费')),
                 onSubmitted: (value) => Navigator.pop(context, value.trim()),
               ),
               const SizedBox(height: Space.m),
@@ -318,7 +319,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 child: FilledButton(
                   key: const Key('calendarSentenceSubmit'),
                   onPressed: () => Navigator.pop(context, text.text.trim()),
-                  child: const Text('创建'),
+                  child: Text(tr('创建', 'Create')),
                 ),
               ),
             ],
@@ -508,9 +509,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   String get _title => switch (_view) {
     CalendarViewKind.month || CalendarViewKind.week => monthTitle(_focus),
     CalendarViewKind.year => yearTitle(_focus),
-    CalendarViewKind.agenda => '议程',
-    CalendarViewKind.subscriptions => '订阅',
-    CalendarViewKind.countdowns => '倒数',
+    CalendarViewKind.agenda => tr('议程', 'Agenda'),
+    CalendarViewKind.subscriptions => tr('订阅', 'Subscriptions'),
+    CalendarViewKind.countdowns => tr('倒数', 'Countdowns'),
   };
 
   @override
@@ -597,11 +598,18 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
   }
 
-  static const _permissionNote = '不申请日历权限 · 提醒使用应用内本地通知，不写入系统日历';
+  static String get _permissionNote => tr(
+    '不申请日历权限 · 提醒使用应用内本地通知，不写入系统日历',
+    'No OS calendar permissions · Uses local in-app notifications only',
+  );
 
   /// Context line under the title: today's date, weekday and lunar day.
   String get _todayLine {
     final now = DateTime.now();
+    if (AppI18n.isEn) {
+      const weekEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+      return 'Today · ${shortMonthLabel(now.month)} ${now.day}, ${weekEn[now.weekday - 1]}';
+    }
     const week = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
     final lunar = lunarCellLabel(now);
     return '今天 ${now.month}月${now.day}日 ${week[now.weekday - 1]}${lunar == null ? '' : ' · 农历$lunar'}';
@@ -618,18 +626,18 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _navArrow(colors, AppIcons.chevronLeft, '上一段', _shiftPrev),
+          _navArrow(colors, AppIcons.chevronLeft, tr('上一段', 'Previous'), _shiftPrev),
           InkWell(
             key: const Key('calendarToday'),
             onTap: _goToday,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.m),
               child: Center(
-                child: Text('今天', style: AppText.bodyStrong.style.copyWith(color: colors.text, fontSize: 13.5)),
+                child: Text(tr('今天', 'Today'), style: AppText.bodyStrong.style.copyWith(color: colors.text, fontSize: 13.5)),
               ),
             ),
           ),
-          _navArrow(colors, AppIcons.chevronRight, '下一段', _shiftNext),
+          _navArrow(colors, AppIcons.chevronRight, tr('下一段', 'Next'), _shiftNext),
         ],
       ),
     );
@@ -641,7 +649,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               key: const Key('calendarCreate'),
               borderRadius: BorderRadius.circular(m.controlRadius),
               onTap: () => unawaited(_create(anchor: anchor)),
-              child: PrimaryActionChip(label: '新建', compact: !wide),
+              child: PrimaryActionChip(label: tr('新建', 'New'), compact: !wide),
             ),
           );
     // One centered header (inbox / tasks pattern). Secondary settings (lunar,
@@ -651,7 +659,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       builder: (context) => RoundIconButton(
         buttonKey: const Key('calendarViewMenu'),
         icon: wide ? AppIcons.options : AppIcons.viewGrid,
-        tooltip: wide ? '视图选项' : '视图',
+        tooltip: wide ? tr('视图选项', 'View options') : tr('视图', 'Views'),
         onTap: () => unawaited(_pickView(includeViews: !wide)),
       ),
     );
@@ -708,7 +716,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(includeViews ? '视图' : '视图选项', style: AppText.title.style.copyWith(color: colors.text)),
+              Text(includeViews ? tr('视图', 'Views') : tr('视图选项', 'View options'), style: AppText.title.style.copyWith(color: colors.text)),
               const SizedBox(height: Space.s),
               if (includeViews) ...[
                 for (final v in CalendarViewKind.values)
@@ -724,7 +732,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               SwitchListTile.adaptive(
                 key: const Key('calendarLunarToggle'),
                 contentPadding: EdgeInsets.zero,
-                title: Text('显示农历', style: AppText.body.style.copyWith(color: colors.text)),
+                title: Text(tr('显示农历', 'Show lunar calendar'), style: AppText.body.style.copyWith(color: colors.text)),
                 value: _showLunar,
                 onChanged: (v) {
                   unawaited(_setLunar(v));
@@ -748,7 +756,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       key: const Key('calendarUpcoming'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _panelHeading(colors, '即将到来'),
+        _panelHeading(colors, tr('即将到来', 'Upcoming')),
         for (final o in strip.take(5))
           _EventRow(
             height: 40,
@@ -768,7 +776,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       key: const Key('calendarReminders'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _panelHeading(colors, '即将提醒'),
+        _panelHeading(colors, tr('即将提醒', 'Reminders')),
         for (final r in reminders.take(4))
           _EventRow(
             height: 36,
@@ -791,9 +799,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   String _shortDate(DateTime d) {
     final days = daysBetween(dateOnly(DateTime.now()), dateOnly(d));
-    if (days == 0) return '今天';
-    if (days == 1) return '明天';
-    if (days > 1 && days < 7) return '$days 天后';
+    if (days == 0) return tr('今天', 'Today');
+    if (days == 1) return tr('明天', 'Tomorrow');
+    if (days > 1 && days < 7) return tr('$days 天后', 'In $days d');
     return '${d.month}/${d.day}';
   }
 
@@ -936,6 +944,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   Widget _selectedPanel(AppColors colors, List<CalendarOccurrence> items) {
     const week = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+    const weekEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    final weekName = AppI18n.isEn ? weekEn[_selected.weekday - 1] : week[_selected.weekday - 1];
     final isToday = sameDay(_selected, DateTime.now());
     final lunar = lunarCellLabel(_selected);
     final all = AppScope.maybeOf(context)?.items.values ?? const <Item>[];
@@ -960,7 +970,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${_selected.month}月',
+                shortMonthLabel(_selected.month),
                 style: AppText.caption.style.copyWith(
                   color: isToday ? colors.onAccent.withValues(alpha: 0.85) : colors.text2,
                   fontSize: 10.5,
@@ -984,12 +994,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                isToday ? '今天 · ${week[_selected.weekday - 1]}' : week[_selected.weekday - 1],
+                isToday ? '${tr('今天', 'Today')} · $weekName' : weekName,
                 key: const Key('calendarPanelTitle'),
                 style: AppText.title.style.copyWith(color: colors.text),
               ),
               Text(
-                [formatIsoDate(_selected), if (_showLunar && lunar != null) '农历$lunar'].join(' · '),
+                [formatIsoDate(_selected), if (_showLunar && !AppI18n.isEn && lunar != null) '农历$lunar'].join(' · '),
                 // Keep the date + lunar on one line; it used to wrap "初二"
                 // so the last character dropped to its own line.
                 maxLines: 1,
@@ -1002,7 +1012,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         ),
         if (AppScope.maybeOf(context) != null)
           IconButton(
-            tooltip: '在这天新建',
+            tooltip: tr('在这天新建', 'Create on this day'),
             onPressed: () => unawaited(_create(day: _selected)),
             icon: Icon(AppIcons.add, size: 18),
             style: IconButton.styleFrom(
@@ -1024,7 +1034,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 const SizedBox(width: Space.s),
                 Expanded(
                   child: Text(
-                    _desktop ? '这天没有安排。右键日期或点「+」新建。' : '这天没有安排。长按日期可新建。',
+                    _desktop
+                        ? tr('这天没有安排。右键日期或点「+」新建。', 'No plans for this day. Right-click a date or tap +.')
+                        : tr('这天没有安排。长按日期可新建。', 'No plans for this day. Long-press a date to create.'),
                     style: AppText.caption.style.copyWith(color: colors.text2),
                   ),
                 ),
@@ -1040,7 +1052,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           Padding(
             padding: const EdgeInsets.fromLTRB(0, Space.l, 0, Space.xs),
             child: Text(
-              items.isEmpty ? '当天安排' : '当天安排 · ${items.length}',
+              items.isEmpty ? tr('当天安排', 'Schedule') : '${tr('当天安排', 'Schedule')} · ${items.length}',
               style: AppText.label.style.copyWith(color: colors.text3),
             ),
           ),
@@ -1065,7 +1077,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             Expanded(
               child: Center(
                 child: Text(
-                  '周${weekDayLabels[i]}',
+                  localizedWeekHeaderLabel(i),
                   style: AppText.label.style.copyWith(color: i >= 5 ? colors.text3 : colors.text2),
                 ),
               ),
@@ -1303,7 +1315,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                             child: Padding(
                               padding: const EdgeInsets.only(left: 2),
                               child: Text(
-                                '还有 ${dots.length - shown} 项',
+                                tr('还有 ${dots.length - shown} 项', '+${dots.length - shown} more'),
                                 textScaler: TextScaler.noScaling,
                                 style: AppText.caption.style.copyWith(color: colors.text2, fontSize: 10.5, height: 1.2),
                               ),
@@ -1381,7 +1393,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           entry,
           day,
           day,
-          subtitle: [sp.muted ? '已停止续费' : '订阅中', if (sp.subtitle != null) sp.subtitle!].join(' · '),
+          subtitle: [sp.muted ? tr('已停止续费', 'Not renewing') : tr('订阅中', 'Active sub'), if (sp.subtitle != null) sp.subtitle!].join(' · '),
         ),
       );
     }
@@ -1517,7 +1529,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('${month.month}月', style: AppText.title.style.copyWith(color: colors.text)),
+                  child: Text(shortMonthLabel(month.month), style: AppText.title.style.copyWith(color: colors.text)),
                 ),
                 _weekHeader(colors),
                 const SizedBox(height: Space.xs),
@@ -1566,7 +1578,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final keys = groups.keys.toList()..sort();
     if (keys.isEmpty) {
       return Center(
-        child: Text('这段时间没有日程、订阅或任务。', style: AppText.body.style.copyWith(color: colors.text2)),
+        child: Text(tr('这段时间没有日程、订阅或任务。', 'No events, subscriptions, or tasks in this range.'), style: AppText.body.style.copyWith(color: colors.text2)),
       );
     }
     return ListView.builder(
@@ -1612,7 +1624,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (totals.isEmpty)
-          Text('暂无计入合计的订阅。已暂停、已取消或已到期的订阅不计入。', style: AppText.body.style.copyWith(color: colors.text2))
+          Text(tr('暂无计入合计的订阅。已暂停、已取消或已到期的订阅不计入。', 'No active subscriptions to total. Paused, cancelled, or expired ones are excluded.'), style: AppText.body.style.copyWith(color: colors.text2))
         else
           Wrap(
             spacing: Space.l,
@@ -1624,7 +1636,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
                     child: Text(
-                      '${t.currency}  本月应付 ${formatMoney(t.thisMonthDue, t.currency)}  ·  月均 ${formatMoney(t.monthlyAverage, t.currency)}  ·  年均 ${formatMoney(t.yearlyAverage, t.currency)}',
+                      tr(
+                        '${t.currency}  本月应付 ${formatMoney(t.thisMonthDue, t.currency)}  ·  月均 ${formatMoney(t.monthlyAverage, t.currency)}  ·  年均 ${formatMoney(t.yearlyAverage, t.currency)}',
+                        '${t.currency}  Due this month ${formatMoney(t.thisMonthDue, t.currency)}  ·  Monthly avg ${formatMoney(t.monthlyAverage, t.currency)}  ·  Yearly avg ${formatMoney(t.yearlyAverage, t.currency)}',
+                      ),
                       style: AppText.body.style.copyWith(color: colors.text),
                     ),
                   ),
@@ -1650,7 +1665,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 title: e.title,
                 subtitle: [
                   billingStatusLabel(status),
-                  if (next != null) '下次 ${formatIsoDate(next)}',
+                  if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
                   if (amount != null) formatMoney(amount, e.billing?.currency ?? '—'),
                   billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
                 ].join(' · '),
@@ -1720,7 +1735,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         child: Padding(
           padding: const EdgeInsets.only(top: Space.s),
           child: Text(
-            _desktop ? '这一天还没有日程或任务。右键或点击「新建」。' : '这一天还没有日程或任务。长按日期可新建。',
+            _desktop
+                ? tr('这一天还没有日程或任务。右键或点击「新建」。', 'No events or tasks on this day. Right-click or tap New.')
+                : tr('这一天还没有日程或任务。长按日期可新建。', 'No events or tasks on this day. Long-press to create.'),
             style: AppText.caption.style.copyWith(color: colors.text3),
           ),
         ),
@@ -1734,7 +1751,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       itemBuilder: (context, i) {
         final o = items[i];
         final color = _occurrenceColor(o, colors);
-        final time = o.allDay ? (o.isTask ? '任务' : '全天') : (o.startTime ?? (o.isTask ? '任务' : ''));
+        final time = o.allDay ? (o.isTask ? tr('任务', 'Task') : tr('全天', 'All day')) : (o.startTime ?? (o.isTask ? tr('任务', 'Task') : ''));
         final row = _EventRow(
           height: compact ? Sizes.compact + 8 : _hit,
           leading: o.isTask
@@ -1744,7 +1761,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           subtitle: [
             if (time.isNotEmpty) time,
             if (o.subtitle != null) o.subtitle!,
-            if (o.isTask) '只读，点开任务编辑页',
+            if (o.isTask) tr('只读，点开任务编辑页', 'Read-only, tap to open task'),
           ].join(' · '),
           compact: compact,
           onTap: () => openItemId(o.itemId, from: context),

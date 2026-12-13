@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
 import '../sync/app_lock.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
@@ -52,12 +53,12 @@ class _AppLockFormState extends State<_AppLockForm> {
     });
     String? error;
     if (_needsCurrent && !await widget.lock.verify(_current.text)) {
-      error = '当前 PIN 不对';
+      error = tr('当前 PIN 不对', 'Incorrect current PIN');
     } else if (widget.action != AppLockAction.remove) {
       if (!AppLock.validPin(_pin.text)) {
-        error = 'PIN 需要 4–12 位数字';
+        error = tr('PIN 需要 4–12 位数字', 'PIN must be 4–12 digits');
       } else if (_pin.text != _again.text) {
-        error = '两次输入的 PIN 不一样';
+        error = tr('两次输入的 PIN 不一样', 'PINs do not match');
       }
     }
     if (error == null) {
@@ -95,9 +96,9 @@ class _AppLockFormState extends State<_AppLockForm> {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final title = switch (widget.action) {
-      AppLockAction.set => '设置应用锁 PIN',
-      AppLockAction.change => '修改应用锁 PIN',
-      AppLockAction.remove => '关闭应用锁',
+      AppLockAction.set => tr('设置应用锁 PIN', 'Set App Lock PIN'),
+      AppLockAction.change => tr('修改应用锁 PIN', 'Change App Lock PIN'),
+      AppLockAction.remove => tr('关闭应用锁', 'Disable App Lock'),
     };
     return Padding(
       padding: const EdgeInsets.all(Space.l),
@@ -108,14 +109,17 @@ class _AppLockFormState extends State<_AppLockForm> {
           Text(title, style: AppText.title.style.copyWith(color: colors.text)),
           const SizedBox(height: Space.s),
           Text(
-            '只锁住这台设备上的界面，不加密本地数据。忘了 PIN 只能清除本应用数据后重新登录。',
+            tr(
+              '只锁住这台设备上的界面，不加密本地数据。忘了 PIN 只能清除本应用数据后重新登录。',
+              'Locks the UI on this device only. If you forget the PIN, clear app data and sign in again.',
+            ),
             style: AppText.caption.style.copyWith(color: colors.text3),
           ),
           const SizedBox(height: Space.m),
-          if (_needsCurrent) _field('appLockCurrent', _current, '当前 PIN', submit: widget.action == AppLockAction.remove),
+          if (_needsCurrent) _field('appLockCurrent', _current, tr('当前 PIN', 'Current PIN'), submit: widget.action == AppLockAction.remove),
           if (widget.action != AppLockAction.remove) ...[
-            _field('appLockNew', _pin, '新 PIN（4–12 位数字）'),
-            _field('appLockAgain', _again, '再输入一次', submit: true),
+            _field('appLockNew', _pin, tr('新 PIN（4–12 位数字）', 'New PIN (4–12 digits)')),
+            _field('appLockAgain', _again, tr('再输入一次', 'Confirm new PIN'), submit: true),
           ],
           if (_error != null)
             Text(_error!, key: const Key('appLockError'), style: AppText.caption.style.copyWith(color: colors.danger)),
@@ -123,12 +127,12 @@ class _AppLockFormState extends State<_AppLockForm> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
+              TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('取消', 'Cancel'))),
               const SizedBox(width: Space.s),
               FilledButton(
                 key: const Key('appLockSave'),
                 onPressed: _busy ? null : _submit,
-                child: Text(widget.action == AppLockAction.remove ? '关闭' : '保存'),
+                child: Text(widget.action == AppLockAction.remove ? tr('关闭', 'Disable') : tr('保存', 'Save')),
               ),
             ],
           ),
