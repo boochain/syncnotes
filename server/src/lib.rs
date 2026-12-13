@@ -13,12 +13,14 @@ pub mod health;
 pub mod http;
 pub mod import_v08;
 pub mod mdns;
+pub mod migrate_v08;
 pub mod protocol;
 pub mod rate_limit;
 pub mod state;
 pub mod storage;
 pub mod sync;
 pub mod transport;
+pub mod updates;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::header::HeaderName;
@@ -37,6 +39,8 @@ pub fn build_router(state: AppState) -> Router {
         .layer(DefaultBodyLimit::max(blobs::MAX_REQUEST_BODY));
     Router::new()
         .route("/health", get(health::health))
+        .route("/v1/updates", get(updates::list))
+        .route("/v1/updates/:filename", get(updates::download))
         .route("/v1/open", post(http::open))
         .route("/v1/call", post(http::call))
         .route("/v1/sync", get(sync::ws_handler))

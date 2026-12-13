@@ -62,6 +62,40 @@ impl AppState {
             .map_err(|e| format!("无法加载传输密钥: {e}"))?;
         let db = Storage::open(&data_dir.join("syncnotes.db"))
             .map_err(|e| format!("无法打开数据库: {e}"))?;
+        if let Some(explicit_v08) = config.migrate_v08_dir.as_deref() {
+            let sum = crate::migrate_v08::migrate_from_dir(&db, &data_dir, explicit_v08)?;
+            if sum.migrated_users > 0 {
+                tracing::info!(
+                    "已从 {} 自动迁移 {} 个 v0.8 账号、{} 条数据、{} 个附件（跳过已迁移 {} 个）",
+                    sum.source_dir.display(),
+                    sum.migrated_users,
+                    sum.migrated_items,
+                    sum.migrated_blobs,
+                    sum.skipped_users
+                );
+            }
+        } else if config.auto_migrate_v08 {
+            if let Some(discovered) = crate::migrate_v08::discover_v08_dir(&data_dir) {
+                match crate::migrate_v08::migrate_from_dir(&db, &data_dir, &discovered) {
+                    Ok(sum) if sum.migrated_users > 0 => {
+                        tracing::info!(
+                            "已自动发现并迁移旧版 v0.8 数据目录 {}：{} 个账号、{} 条数据、{} 个附件",
+                            sum.source_dir.display(),
+                            sum.migrated_users,
+                            sum.migrated_items,
+                            sum.migrated_blobs
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        tracing::warn!(
+                            "跳过旧目录 {} 的 v0.8 自动迁移: {e}",
+                            discovered.display()
+                        );
+                    }
+                }
+            }
+        }
         Ok(Self {
             inner: Arc::new(AppStateInner {
                 config,

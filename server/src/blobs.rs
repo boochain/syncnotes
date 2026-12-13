@@ -682,6 +682,87 @@ pub fn store_complete(
     Ok(())
 }
 
+/// Stream a finished blob from a local file path (used by v0.8 data-dir migration)
+/// without buffering the entire file in memory.
+pub fn store_complete_from_file(
+    db: &Storage,
+    data_dir: &Path,
+    user_id: &str,
+    blob_id: &str,
+    filename: &str,
+    content_type: &str,
+    src_path: &Path,
+) -> Result<u64, ApiError> {
+    if !valid_id(blob_id) || !valid_id(user_id) {
+        return Err(ApiError::bad("blob id 无效"));
+    }
+    let meta = fs::metadata(src_path).map_err(|e| ApiError::internal(e.to_string()))?;
+    if !meta.is_file() {
+        return Err(ApiError::bad("源附件不是普通文件"));
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(ApiError::bad("文件超过 4 GB 上限"));
+    }
+    if let Some(existing) = db.blob(blob_id)? {
+        if existing.user_id != user_id {
+            return Err(ApiError::forbidden("blob id 属于其它账号"));
+        }
+        if existing.complete && existing.size == meta.len() as i64 {
+            let existing_data = data_file(&blob_root(data_dir, user_id, blob_id));
+            if existing_data.is_file() {
+                return Ok(meta.len());
+            }
+        }
+    }
+    let dir = blob_root(data_dir, user_id, blob_id);
+    fs::create_dir_all(&dir).map_err(|e| ApiError::internal(e.to_string()))?;
+    let dest = data_file(&dir);
+    let tmp = dest.with_extension("partial");
+    let mut reader = File::open(src_path).map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut writer = File::create(&tmp).map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut hasher = Sha256::new();
+    let mut copied: u64 = 0;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| ApiError::internal(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        copied += n as u64;
+        if copied > MAX_FILE_BYTES {
+            let _ = fs::remove_file(&tmp);
+            return Err(ApiError::bad("文件超过 4 GB 上限"));
+        }
+        hasher.update(&buf[..n]);
+        writer.write_all(&buf[..n]).map_err(|e| ApiError::internal(e.to_string()))?;
+    }
+    writer.flush().map_err(|e| ApiError::internal(e.to_string()))?;
+    drop(writer);
+    fs::rename(&tmp, &dest).map_err(|e| ApiError::internal(e.to_string()))?;
+    let _ = fs::remove_dir_all(dir.join("chunks"));
+    let sha = hex::encode(hasher.finalize());
+    let now = now_ms();
+    let filename = clean_filename(filename).unwrap_or_else(|_| blob_id.to_string());
+    let content_type = clean_type(content_type);
+    if db.blob(blob_id)?.is_some() {
+        db.delete_blob_record(blob_id)?;
+    }
+    db.insert_blob(&BlobRow {
+        id: blob_id.to_string(),
+        user_id: user_id.to_string(),
+        filename,
+        content_type,
+        size: copied as i64,
+        chunk_size: CHUNK_SIZE as i64,
+        complete: true,
+        sha256: Some(sha.clone()),
+        created_at: now,
+        updated_at: now,
+    })?;
+    db.mark_blob_complete(blob_id, &sha, now)?;
+    Ok(copied)
+}
+
 pub fn read_completed(data_dir: &Path, user_id: &str, blob_id: &str) -> Option<Vec<u8>> {
     if !valid_id(blob_id) || !valid_id(user_id) {
         return None;

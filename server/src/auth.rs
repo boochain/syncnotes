@@ -129,6 +129,19 @@ pub fn normalize_recovery(code: &str) -> String {
     }
 }
 
+/// Legacy v0.8 recovery code normalization (20-char base32 without hyphens, 0/1/8 mapped to O/I/B).
+pub fn normalize_recovery_v08(code: &str) -> String {
+    code.chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| match c.to_ascii_uppercase() {
+            '0' => 'O',
+            '1' => 'I',
+            '8' => 'B',
+            other => other,
+        })
+        .collect()
+}
+
 pub fn bearer(authorization: Option<&str>) -> Result<&str, ApiError> {
     let raw = authorization.ok_or_else(|| ApiError::unauthorized("需要登录"))?;
     raw.strip_prefix("Bearer ")
@@ -327,7 +340,10 @@ pub fn recover(state: &AppState, body: RecoverBody, ip: &str) -> Result<Value, A
         return Err(ApiError::unauthorized("恢复码不正确"));
     };
     let submitted = normalize_recovery(&body.recovery_code);
-    if !verify_secret(&submitted, recovery_hash) {
+    let legacy_v08 = normalize_recovery_v08(&body.recovery_code);
+    if !verify_secret(&submitted, recovery_hash)
+        && (legacy_v08 == submitted || !verify_secret(&legacy_v08, recovery_hash))
+    {
         state.login_limit().fail(&key);
         return Err(ApiError::unauthorized("恢复码不正确"));
     }

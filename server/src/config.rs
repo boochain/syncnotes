@@ -12,6 +12,10 @@ pub struct ServerConfig {
     /// Advertise `_syncnotes._tcp` on the LAN. Never changes a firewall.
     pub mdns: bool,
     pub mdns_name: String,
+    /// Explicit legacy v0.8 data directory (`syncnotes.db` + `files/` or `syncnotes-files/`).
+    pub migrate_v08_dir: Option<PathBuf>,
+    /// Automatically discover and migrate a sibling v0.8 data directory once (e.g. `/var/lib/syncnotes` alongside `/var/lib/syncnotes-9`).
+    pub auto_migrate_v08: bool,
 }
 
 impl Default for ServerConfig {
@@ -23,6 +27,8 @@ impl Default for ServerConfig {
             trash_retention_days: 30,
             mdns: true,
             mdns_name: "SyncNotes".into(),
+            migrate_v08_dir: None,
+            auto_migrate_v08: true,
         }
     }
 }

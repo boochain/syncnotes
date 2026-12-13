@@ -68,6 +68,12 @@ pub enum AdminCommand {
         #[arg(long, short = 'i')]
         input: PathBuf,
     },
+    /// Idempotently migrate all accounts, password hashes, items, and attachments from a v0.8 data directory.
+    MigrateV08 {
+        /// Path to the v0.8 data directory (or `syncnotes.db`). Omit to auto-discover sibling `/var/lib/syncnotes`.
+        #[arg(long, short = 'f')]
+        from: Option<PathBuf>,
+    },
 }
 
 fn open_state(data_dir: Option<PathBuf>) -> Result<AppState, String> {
@@ -167,6 +173,24 @@ pub fn run(args: AdminArgs) -> Result<(), String> {
                 restore_user(state.db(), &state.inner.data_dir, &user, &pack).map_err(|e| e.to_string())?;
             println!(
                 "已从 v0.8 备份导入到 {username}（{items} 条，{files} 个附件，游标 r:{latest}）。没有打开 v0.8 数据目录，用户名和密码未改动。"
+            );
+            Ok(())
+        }
+        AdminCommand::MigrateV08 { from } => {
+            let source = match from {
+                Some(p) => p,
+                None => crate::migrate_v08::discover_v08_dir(&state.inner.data_dir)
+                    .ok_or_else(|| "未自动发现相邻的 v0.8 数据目录，请通过 --from 指定路径".to_string())?,
+            };
+            let sum = crate::migrate_v08::migrate_from_dir(state.db(), &state.inner.data_dir, &source)?;
+            println!(
+                "v0.8 数据迁移完成（来源 {}）：新迁移 {} 个账号（已存在跳过 {} 个），写入 {} 条数据，迁移 {} 个附件（缺失 {} 个）。原账号与密码可直接登录。",
+                sum.source_dir.display(),
+                sum.migrated_users,
+                sum.skipped_users,
+                sum.migrated_items,
+                sum.migrated_blobs,
+                sum.missing_blobs
             );
             Ok(())
         }

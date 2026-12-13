@@ -43,6 +43,14 @@ struct Cli {
     /// Name advertised as `_syncnotes._tcp`.
     #[arg(long, env = "SYNCNOTES_MDNS_NAME", default_value = "SyncNotes")]
     mdns_name: String,
+
+    /// Optional explicit v0.8 data directory (`syncnotes.db` + `files/`) to migrate idempotently on startup.
+    #[arg(long, env = "SYNCNOTES_MIGRATE_V08_DIR")]
+    migrate_v08_dir: Option<std::path::PathBuf>,
+
+    /// Automatically detect and migrate a sibling v0.8 data directory (e.g. `/var/lib/syncnotes`).
+    #[arg(long, env = "SYNCNOTES_AUTO_MIGRATE_V08", default_value_t = true, action = clap::ArgAction::Set)]
+    auto_migrate_v08: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -73,6 +81,8 @@ async fn main() {
         trash_retention_days: cli.trash_retention_days,
         mdns: cli.mdns,
         mdns_name: cli.mdns_name.clone(),
+        migrate_v08_dir: cli.migrate_v08_dir,
+        auto_migrate_v08: cli.auto_migrate_v08,
     };
 
     let addr: SocketAddr = cli

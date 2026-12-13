@@ -136,6 +136,14 @@ impl Storage {
                 PRIMARY KEY (blob_id, idx)
             );
             CREATE INDEX IF NOT EXISTS blobs_by_user ON blobs(user_id);
+            CREATE TABLE IF NOT EXISTS v08_migrations (
+                v08_user_id TEXT PRIMARY KEY,
+                v09_user_id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                migrated_items INTEGER NOT NULL,
+                migrated_blobs INTEGER NOT NULL,
+                migrated_at INTEGER NOT NULL
+            );
             "#,
         )?;
         Ok(Self {
@@ -729,6 +737,151 @@ impl Storage {
         )?;
         tx.commit()?;
         Ok(latest)
+    }
+
+    pub fn is_v08_user_migrated(&self, v08_user_id: &str) -> Result<bool, ApiError> {
+        let conn = self.conn.lock().expect("db");
+        let found: Option<String> = conn
+            .query_row(
+                "SELECT v09_user_id FROM v08_migrations WHERE v08_user_id = ?",
+                params![v08_user_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    pub fn record_v08_migration(
+        &self,
+        v08_user_id: &str,
+        v09_user_id: &str,
+        username: &str,
+        migrated_items: usize,
+        migrated_blobs: usize,
+    ) -> Result<(), ApiError> {
+        let now = now_ms();
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "INSERT INTO v08_migrations (v08_user_id, v09_user_id, username, migrated_items, migrated_blobs, migrated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(v08_user_id) DO UPDATE SET
+                v09_user_id = excluded.v09_user_id,
+                username = excluded.username,
+                migrated_items = excluded.migrated_items,
+                migrated_blobs = excluded.migrated_blobs,
+                migrated_at = excluded.migrated_at",
+            params![
+                v08_user_id,
+                v09_user_id,
+                username,
+                migrated_items as i64,
+                migrated_blobs as i64,
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn insert_migrated_user(
+        &self,
+        id: &str,
+        username: &str,
+        password_hash: &str,
+        recovery_hash: Option<&str>,
+        must_change_password: bool,
+        created_at: i64,
+    ) -> Result<(), ApiError> {
+        let created = if created_at > 0 { created_at } else { now_ms() };
+        let conn = self.conn.lock().expect("db");
+        match conn.execute(
+            "INSERT INTO users (id, username, password_hash, recovery_hash, must_change_password, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![
+                id,
+                username,
+                password_hash,
+                recovery_hash,
+                if must_change_password { 1 } else { 0 },
+                created
+            ],
+        ) {
+            Ok(_) => Ok(()),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                Err(ApiError::conflict("用户名已被使用"))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Merge migrated items into `user_id` without overwriting or purging any
+    /// items already present in v0.9, while preserving original `created_at`
+    /// and `updated_at` timestamps.
+    pub fn merge_migrated_items(&self, user_id: &str, items: &[Item]) -> Result<(usize, u64), ApiError> {
+        let now = now_ms();
+        let conn = self.conn.lock().expect("db");
+        let tx = conn.unchecked_transaction()?;
+        let existing: HashSet<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM items WHERE user_id = ?")?;
+            let ids = stmt
+                .query_map(params![user_id], |r| r.get::<_, String>(0))?
+                .collect::<Result<HashSet<_>, _>>()?;
+            ids
+        };
+        let mut latest: u64 = tx
+            .query_row(
+                "SELECT COALESCE(latest_revision, 0) FROM user_seq WHERE user_id = ?",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        let mut inserted = 0usize;
+        for item in items {
+            if existing.contains(&item.id) {
+                continue;
+            }
+            latest += 1;
+            let mutation_id = format!("v08:{}:{}", item.id, uuid::Uuid::new_v4());
+            let payload_s = serde_json::to_string(&item.payload).unwrap_or_else(|_| "{}".into());
+            let created = if item.created_at > 0 { item.created_at } else { now };
+            let updated = if item.updated_at > 0 { item.updated_at } else { created };
+            tx.execute(
+                "INSERT INTO items (user_id, id, type, parent_id, revision, lifecycle, payload, last_mutation_id, updated_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    user_id,
+                    item.id,
+                    item.item_type,
+                    item.parent_id.as_deref(),
+                    latest,
+                    item.lifecycle.as_str(),
+                    payload_s,
+                    mutation_id,
+                    updated,
+                    created,
+                ],
+            )?;
+            tx.execute(
+                "INSERT INTO mutations (user_id, mutation_id, item_id, revision) VALUES (?, ?, ?, ?)",
+                params![user_id, mutation_id, item.id, latest],
+            )?;
+            tx.execute(
+                "INSERT INTO revisions (user_id, revision, item_id) VALUES (?, ?, ?)",
+                params![user_id, latest, item.id],
+            )?;
+            inserted += 1;
+        }
+        if inserted > 0 {
+            tx.execute(
+                "INSERT INTO user_seq (user_id, latest_revision) VALUES (?, ?)
+                 ON CONFLICT(user_id) DO UPDATE SET latest_revision = excluded.latest_revision",
+                params![user_id, latest],
+            )?;
+        }
+        tx.commit()?;
+        Ok((inserted, latest))
     }
 
     /// Turn expired trashed items (and still-trashed descendants) into `purged`
