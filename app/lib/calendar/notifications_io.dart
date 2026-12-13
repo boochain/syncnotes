@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -9,15 +11,26 @@ import 'scheduler.dart';
 
 bool _initializedTz = false;
 FlutterLocalNotificationsPlugin? _plugin;
+NotificationSink? _cachedSink;
+Future<NotificationSink?>? _initInFlight;
 
 /// Posts app-local notifications. Never talks to the system calendar.
 /// Android uses inexact alarms and does not request SCHEDULE_EXACT_ALARM.
 Future<NotificationSink?> createPlatformNotificationSink({
   void Function(String itemId)? onTap,
+}) {
+  if (kIsWeb) return Future.value(null);
+  if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return Future.value(null);
+  if (_cachedSink != null) return Future.value(_cachedSink);
+  return _initInFlight ??= _initPlatformNotificationSink(onTap: onTap);
+}
+
+Future<NotificationSink?> _initPlatformNotificationSink({
+  void Function(String itemId)? onTap,
 }) async {
-  if (kIsWeb) return null;
-  if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return null;
   try {
+    // Let Frame 1 paint before decompressing timezone data on desktop/mobile.
+    await Future<void>.delayed(const Duration(milliseconds: 120));
     if (!_initializedTz) {
       tzdata.initializeTimeZones();
       try {
@@ -33,22 +46,26 @@ Future<NotificationSink?> createPlatformNotificationSink({
       linux: const LinuxInitializationSettings(defaultActionName: '打开'),
       windows: const WindowsInitializationSettings(
         appName: 'SyncNotes',
-        appUserModelId: 'com.frec86.syncnotes',
+        appUserModelId: 'online.one86.SyncNotes',
         guid: '7e9b2c41-6a10-4e3f-9c5d-00c0ffee0001',
       ),
     );
-    await plugin.initialize(
-      settings: settings,
-      onDidReceiveNotificationResponse: (response) {
-        final id = response.payload;
-        if (id != null && id.isNotEmpty) onTap?.call(id);
-      },
-    );
+    await plugin
+        .initialize(
+          settings: settings,
+          onDidReceiveNotificationResponse: (response) {
+            final id = response.payload;
+            if (id != null && id.isNotEmpty) onTap?.call(id);
+          },
+        )
+        .timeout(const Duration(seconds: 3));
     final android = plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     await android?.requestNotificationsPermission();
     _plugin = plugin;
-    return _PluginSink(plugin);
+    _cachedSink = _PluginSink(plugin);
+    return _cachedSink;
   } catch (_) {
+    _initInFlight = null;
     return null;
   }
 }
@@ -60,11 +77,18 @@ class _PluginSink implements NotificationSink {
 
   @override
   Future<void> cancelAll() async {
-    await plugin.cancelAll();
+    try {
+      await plugin.cancelAll();
+    } catch (_) {}
   }
 
   @override
   Future<void> schedule(LocalReminder reminder) async {
+    // flutter_local_notifications has no zonedSchedule support on Linux or
+    // unpackaged Windows apps; skip to avoid unhandled exceptions or hangs.
+    if (defaultTargetPlatform == TargetPlatform.linux || defaultTargetPlatform == TargetPlatform.windows) {
+      return;
+    }
     final id = reminder.id.hashCode & 0x7fffffff;
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
@@ -79,10 +103,6 @@ class _PluginSink implements NotificationSink {
       linux: LinuxNotificationDetails(),
     );
     final when = tz.TZDateTime.from(reminder.fireAt, tz.local);
-    // flutter_local_notifications has no scheduler on Linux (zonedSchedule
-    // throws UnimplementedError); skip instead of leaking an unhandled
-    // exception on every reschedule. Known gap: no OS-scheduled reminders.
-    if (defaultTargetPlatform == TargetPlatform.linux) return;
     await plugin.zonedSchedule(
       id: id,
       title: reminder.title,

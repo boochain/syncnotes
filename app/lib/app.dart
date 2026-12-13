@@ -138,7 +138,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   Future<void> _boot() async {
     final prefs = widget.prefs ?? await SharedPreferences.getInstance();
     final c = SyncController(prefs: prefs, httpClient: widget.httpClient, pollInterval: widget.pollInterval);
-    await c.restore();
+    final hasSession = c.restoreLocal();
     if (!mounted) {
       c.dispose();
       return;
@@ -149,6 +149,9 @@ class SyncNotesAppState extends State<SyncNotesApp> {
       _loadTheme(prefs);
     });
     _onSessionChanged();
+    if (hasSession) {
+      unawaited(c.connectOnline());
+    }
   }
 
   void _onSessionChanged() {
@@ -216,7 +219,9 @@ class SyncNotesAppState extends State<SyncNotesApp> {
         builder: (context, child) {
           final brightness = Theme.of(context).brightness;
           if (isDesktop && !inFlutterTest) {
-            unawaited(DesktopShell.instance.syncWindowTheme(brightness));
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              unawaited(DesktopShell.instance.syncWindowTheme(brightness));
+            });
           }
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: systemOverlayFor(brightness, AppColors.of(brightness)),
@@ -233,9 +238,12 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   Widget _home() {
     if (!widget.requireAuth) return const AppShell();
     if (_booting || controller == null || !controller!.ready) {
-      return const Scaffold(
-        key: Key('bootSplash'),
-        body: Center(child: CircularProgressIndicator()),
+      return Builder(
+        builder: (context) => Scaffold(
+          key: const Key('bootSplash'),
+          backgroundColor: AppColors.ofContext(context).canvas,
+          body: const Center(child: CircularProgressIndicator()),
+        ),
       );
     }
     return ListenableBuilder(

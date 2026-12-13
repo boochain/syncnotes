@@ -510,9 +510,11 @@ class AppSidebar extends StatelessWidget {
             SizedBox(
               width: wide ? 20 : 24,
               child: Center(
-                child: emoji != null && emoji.isNotEmpty
-                    ? Text(emoji, style: TextStyle(fontSize: wide ? 14 : 18, height: 1))
-                    : Icon(AppIcons.page, size: wide ? 20 : 22, color: on ? colors.accentFill : colors.text3),
+                child: Icon(
+                  AppIcons.resolvePageIcon(emoji) ?? AppIcons.page,
+                  size: wide ? 20 : 22,
+                  color: on ? colors.accentFill : colors.text3,
+                ),
               ),
             ),
             SizedBox(width: wide ? Space.s + 2 : Space.m),

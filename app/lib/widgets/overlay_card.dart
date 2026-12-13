@@ -35,17 +35,23 @@ class OverlayCard extends StatelessWidget {
     this.padding,
     this.width,
     this.maxWidth = 480,
+    this.scrollable = true,
   });
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final double? width;
   final double maxWidth;
+  final bool scrollable;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final br = BorderRadius.circular(Radii.dialog);
+    final padded = Padding(
+      padding: padding ?? const EdgeInsets.all(Space.l),
+      child: child,
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.elevated,
@@ -59,10 +65,7 @@ class OverlayCard extends StatelessWidget {
           type: MaterialType.transparency,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth, minWidth: width ?? 0),
-            child: Padding(
-              padding: padding ?? const EdgeInsets.all(Space.l),
-              child: child,
-            ),
+            child: scrollable ? SingleChildScrollView(child: padded) : padded,
           ),
         ),
       ),
@@ -181,43 +184,62 @@ class _OverlayScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) {
-        final t = animation.value;
-        return Stack(
-          children: [
-            // Scrim only fades — it must not scale with the card.
-            Positioned.fill(
-              child: IgnorePointer(
-                ignoring: t == 0,
-                child: Opacity(
-                  opacity: t,
-                  child: LightScrim(onDismiss: onDismiss),
-                ),
-              ),
-            ),
-            CustomSingleChildLayout(
-              delegate: _AnchorDelegate(
-                anchor: anchor,
-                margin: _margin(context),
-              ),
-              child: FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(
-                  alignment: _pivot(context),
-                  scale: Tween<double>(begin: 0.96, end: 1).animate(animation),
-                  child: GestureDetector(
-                    onTap: () {},
-                    child: child,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    final size = MediaQuery.sizeOf(context);
+    final effectiveAnchor = _effectiveAnchor(size);
+    final opensAbove = effectiveAnchor != null && effectiveAnchor.center.dy > size.height * 0.55;
+    final pivot = _pivot(size, effectiveAnchor, opensAbove: opensAbove);
+    final slideDelta = effectiveAnchor == null
+        ? 0.0
+        : (opensAbove ? 12.0 : -8.0);
+    final isolatedCard = RepaintBoundary(
+      child: GestureDetector(
+        onTap: () {},
+        child: child,
+      ),
     );
+    return Stack(
+      children: [
+        // Scrim only fades — GPU-composited without rebuilding the subtree.
+        Positioned.fill(
+          child: FadeTransition(
+            opacity: animation,
+            child: LightScrim(onDismiss: onDismiss),
+          ),
+        ),
+        CustomSingleChildLayout(
+          delegate: _AnchorDelegate(
+            anchor: effectiveAnchor,
+            margin: _margin(context),
+          ),
+          child: FadeTransition(
+            opacity: animation,
+            child: AnimatedBuilder(
+              animation: animation,
+              child: isolatedCard,
+              builder: (context, card) {
+                final t = animation.value;
+                return Transform.translate(
+                  offset: Offset(0, slideDelta * (1 - t)),
+                  child: Transform.scale(
+                    alignment: pivot,
+                    scale: 0.95 + 0.05 * t,
+                    child: card,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Rect? _effectiveAnchor(Size size) {
+    final a = anchor;
+    if (a == null || size.width <= 0 || size.height <= 0) return null;
+    // Ignore bogus fullscreen ancestor anchors so popups never clamp to top.
+    if (a.width > size.width * 0.85 && a.height > size.height * 0.85) return null;
+    return a;
   }
 
   EdgeInsets _margin(BuildContext context) {
@@ -231,15 +253,15 @@ class _OverlayScaffold extends StatelessWidget {
     );
   }
 
-  Alignment _pivot(BuildContext context) {
-    final a = anchor;
-    if (a == null) return Alignment.center;
-    final size = MediaQuery.sizeOf(context);
-    if (size.width == 0 || size.height == 0) return Alignment.center;
-    return Alignment(
-      ((a.center.dx / size.width) * 2 - 1).clamp(-1.0, 1.0),
-      ((a.center.dy / size.height) * 2 - 1).clamp(-1.0, 1.0),
-    );
+  Alignment _pivot(Size size, Rect? a, {required bool opensAbove}) {
+    if (a == null || size.width == 0 || size.height == 0) return Alignment.center;
+    final xAlign = a.center.dx < size.width * 0.35
+        ? -0.75
+        : (a.center.dx > size.width * 0.65 ? 0.75 : 0.0);
+    // Card-local pivot: when anchored near the bottom and placed ABOVE the
+    // trigger, grow UPWARD from the card's bottom edge; otherwise grow down
+    // from its top edge.
+    return Alignment(xAlign, opensAbove ? 1.0 : -1.0);
   }
 }
 

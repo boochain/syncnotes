@@ -131,4 +131,159 @@ abstract final class AppIcons {
   static IconData get rocket => _pick(FluentIcons.rocket_20_regular, Icons.rocket_launch_outlined);
   static IconData get power => _pick(FluentIcons.power_20_regular, Icons.power_settings_new_rounded);
   static IconData get logout => _pick(FluentIcons.sign_out_20_regular, Icons.logout_rounded);
+
+  // Curated monochrome vector icon choices for pages & folders (compatible with
+  // v0.8.5 SyncIcon keys and legacy emoji values; never renders raw text).
+  static const pageIconChoices = <String>[
+    'doc',
+    'note',
+    'pin',
+    'book',
+    'folder',
+    'bulb',
+    'star',
+    'flame',
+    'check',
+    'target',
+    'rocket',
+    'briefcase',
+    'home',
+    'calendar',
+    'clock',
+    'heart',
+    'leaf',
+    'music',
+    'wrench',
+    'laptop',
+    'lock',
+    'globe',
+    'chat',
+    'image',
+  ];
+
+  static const _legacyEmojiToKey = <String, String>{
+    '📄': 'doc',
+    '📝': 'note',
+    '📌': 'pin',
+    '📎': 'clip',
+    '📚': 'book',
+    '📖': 'open_book',
+    '🗂': 'archive',
+    '🗂️': 'archive',
+    '📁': 'folder',
+    '📂': 'folder',
+    '🔖': 'book',
+    '💡': 'bulb',
+    '⭐': 'star',
+    '🔥': 'flame',
+    '✅': 'check',
+    '❗': 'alert',
+    '❓': 'question',
+    '⚠': 'warn',
+    '⚠️': 'warn',
+    '🎯': 'target',
+    '🚀': 'rocket',
+    '🧠': 'brain',
+    '💼': 'briefcase',
+    '🏠': 'home',
+    '🛒': 'cart',
+    '💰': 'coin',
+    '📅': 'calendar',
+    '🗓️': 'calendar',
+    '⏰': 'clock',
+    '🎉': 'sparkle',
+    '⚡': 'sparkle',
+    '⚡️': 'sparkle',
+    '❤': 'heart',
+    '❤️': 'heart',
+    '🌱': 'leaf',
+    '🍀': 'leaf',
+    '🌸': 'leaf',
+    '🌈': 'sparkle',
+    '☕': 'coffee',
+    '🎵': 'music',
+    '🎨': 'palette',
+    '🔧': 'wrench',
+    '💻': 'laptop',
+    '📱': 'phone',
+    '📷': 'image',
+    '🧪': 'bulb',
+    '🧩': 'target',
+    '🐞': 'bug',
+    '🔒': 'lock',
+    '🌏': 'globe',
+    '🌐': 'globe',
+    '✈': 'plane',
+    '✈️': 'plane',
+    '💬': 'chat',
+    '🖼️': 'image',
+    '🖼': 'image',
+    '🌙': 'moon',
+    '☀️': 'sun',
+    '☀': 'sun',
+    '💧': 'drop',
+  };
+
+  /// True when [raw] represents the implicit default page icon (e.g. v0.8.5
+  /// `'doc'`), which should not show as a large decorative header logo.
+  static bool isDefaultPageIcon(String? raw) {
+    if (raw == null) return true;
+    final t = raw.trim();
+    return t.isEmpty || t == 'doc' || t == '📄';
+  }
+
+  /// Resolves a stored page/folder icon key (v0.8.5 ASCII name like `'doc'`,
+  /// `'bulb'`, `'folder'`, or legacy emoji) to a crisp monochrome vector
+  /// [IconData]. Never returns raw text so words like `"doc"` are never drawn
+  /// as logos.
+  static IconData? resolvePageIcon(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final key = _legacyEmojiToKey[trimmed] ?? trimmed.toLowerCase();
+    return switch (key) {
+      'doc' => page,
+      'note' => note,
+      'pin' => pin,
+      'clip' => attach,
+      'book' || 'open_book' => _pick(FluentIcons.book_20_regular, Icons.menu_book_outlined),
+      'archive' => box,
+      'folder' => folder,
+      'bulb' => _pick(FluentIcons.lightbulb_20_regular, Icons.lightbulb_outline_rounded),
+      'star' => _pick(FluentIcons.star_20_regular, Icons.star_outline_rounded),
+      'flame' => _pick(FluentIcons.fire_20_regular, Icons.local_fire_department_outlined),
+      'check' => checkCircleOutline,
+      'alert' => overdue,
+      'question' => _pick(FluentIcons.question_circle_20_regular, Icons.help_outline_rounded),
+      'warn' => atRisk,
+      'target' => _pick(FluentIcons.target_20_regular, Icons.track_changes_rounded),
+      'rocket' => rocket,
+      'brain' => _pick(FluentIcons.brain_circuit_20_regular, Icons.psychology_outlined),
+      'briefcase' => _pick(FluentIcons.briefcase_20_regular, Icons.work_outline_rounded),
+      'home' => home,
+      'cart' => _pick(FluentIcons.cart_20_regular, Icons.shopping_cart_outlined),
+      'coin' => _pick(FluentIcons.money_20_regular, Icons.payments_outlined),
+      'calendar' => calendar(),
+      'clock' => inProgress,
+      'sparkle' => _pick(FluentIcons.sparkle_20_regular, Icons.auto_awesome_outlined),
+      'heart' => _pick(FluentIcons.heart_20_regular, Icons.favorite_border_rounded),
+      'leaf' => _pick(FluentIcons.leaf_two_20_regular, Icons.eco_outlined),
+      'coffee' => _pick(FluentIcons.drink_coffee_20_regular, Icons.coffee_outlined),
+      'music' => _pick(FluentIcons.music_note_2_20_regular, Icons.music_note_outlined),
+      'palette' => _pick(FluentIcons.color_20_regular, Icons.palette_outlined),
+      'wrench' => _pick(FluentIcons.wrench_20_regular, Icons.build_outlined),
+      'laptop' => _pick(FluentIcons.laptop_20_regular, Icons.laptop_mac_outlined),
+      'phone' => _pick(FluentIcons.phone_20_regular, Icons.smartphone_outlined),
+      'bug' => _pick(FluentIcons.bug_20_regular, Icons.bug_report_outlined),
+      'lock' => lock,
+      'globe' => _pick(FluentIcons.globe_20_regular, Icons.language_rounded),
+      'plane' => _pick(FluentIcons.airplane_20_regular, Icons.flight_outlined),
+      'chat' => message,
+      'image' => image,
+      'moon' => darkMode,
+      'sun' => lightMode,
+      'drop' => _pick(FluentIcons.drop_20_regular, Icons.water_drop_outlined),
+      _ => page,
+    };
+  }
 }

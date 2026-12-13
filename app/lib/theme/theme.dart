@@ -193,14 +193,16 @@ ThemeData buildAppTheme(Brightness brightness) {
       selectedColor: colors.accentContainer,
       side: BorderSide.none,
       shape: rounded(Radii.pill),
-      labelStyle: AppText.caption.style.copyWith(color: colors.text2),
-      secondaryLabelStyle: AppText.caption.style.copyWith(color: colors.onAccentContainer),
-      padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+      labelStyle: AppText.caption.buttonStyle.copyWith(color: colors.text2),
+      secondaryLabelStyle: AppText.caption.buttonStyle.copyWith(color: colors.onAccentContainer),
+      padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
+      labelPadding: const EdgeInsets.symmetric(horizontal: Space.xs),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         visualDensity: VisualDensity.compact,
-        textStyle: WidgetStatePropertyAll(AppText.bodyStrong.style),
+        alignment: Alignment.center,
+        textStyle: WidgetStatePropertyAll(AppText.bodyStrong.buttonStyle),
         foregroundColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected) ? colors.onAccentContainer : colors.text2,
         ),
@@ -238,8 +240,9 @@ ThemeData buildAppTheme(Brightness brightness) {
         disabledForegroundColor: colors.text3,
         minimumSize: Size(64, buttonHeight),
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
+        alignment: Alignment.center,
         shape: rounded(Radii.medium),
-        textStyle: AppText.bodyStrong.style,
+        textStyle: AppText.bodyStrong.buttonStyle,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -249,16 +252,19 @@ ThemeData buildAppTheme(Brightness brightness) {
         backgroundColor: wash,
         minimumSize: Size(64, buttonHeight),
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
+        alignment: Alignment.center,
         shape: rounded(Radii.medium),
-        textStyle: AppText.bodyStrong.style,
+        textStyle: AppText.bodyStrong.buttonStyle,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: colors.accent,
         minimumSize: Size(56, buttonHeight),
+        padding: const EdgeInsets.symmetric(horizontal: Space.m),
+        alignment: Alignment.center,
         shape: rounded(Radii.medium),
-        textStyle: AppText.bodyStrong.style,
+        textStyle: AppText.bodyStrong.buttonStyle,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(

@@ -169,30 +169,41 @@ class TaskEditorState extends State<TaskEditor> {
     final warnings = dateWarnings(_task, byId);
     final kids = childrenOf(_task.id, byId);
     final source = _task.sourceBlockId == null ? null : widget.sync.items[_task.sourceBlockId!];
-    return Column(
-      key: const Key('taskEditor'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            IconButton(
-              key: const Key('taskBack'),
-              tooltip: tr('返回', 'Back'),
-              onPressed: () => unawaited(close()),
-              icon: const Icon(Icons.arrow_back),
-            ),
-            ProgressRing(value: progress, size: 28, showPercent: true),
-            const SizedBox(width: Space.s),
-            Expanded(
-              child: Text(tr('任务', 'Task'), style: AppText.title.style.copyWith(color: colors.text)),
-            ),
-            Text(healthLabel(health), style: AppText.caption.style.copyWith(color: colors.text2)),
-            const SizedBox(width: Space.s),
-          ],
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.xxxl),
+    final size = MediaQuery.sizeOf(context);
+    final hPad = PageInsets.marginFor(size);
+    return Material(
+      color: colors.background,
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              key: const Key('taskEditor'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.xs, hPad, 0),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        key: const Key('taskBack'),
+                        tooltip: tr('返回', 'Back'),
+                        onPressed: () => unawaited(close()),
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                      ProgressRing(value: progress, size: 28, showPercent: true),
+                      const SizedBox(width: Space.s),
+                      Expanded(
+                        child: Text(tr('任务', 'Task'), style: AppText.title.style.copyWith(color: colors.text)),
+                      ),
+                      Text(healthLabel(health), style: AppText.caption.style.copyWith(color: colors.text2)),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.xxxl),
             children: [
               TextField(
                 key: const Key('taskTitle'),
@@ -473,7 +484,11 @@ class TaskEditorState extends State<TaskEditor> {
             ],
           ),
         ),
-      ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

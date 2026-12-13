@@ -74,6 +74,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   final _taskEditor = GlobalKey<TaskEditorState>();
   final _boardFocus = FocusNode(debugLabel: 'calendarBoard');
   SyncController? _listening;
+  int _syncRev = 0;
+  Object? _monthCacheKey;
+  _MonthSnapshot? _monthCache;
+  Object? _upcomingCacheKey;
+  List<CalendarOccurrence>? _upcomingCache;
 
   String? get openCalendarId => _openCalendarId;
 
@@ -118,7 +123,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     if (state == AppLifecycleState.resumed) unawaited(_reschedule());
   }
 
-  void _onSync() => unawaited(_reschedule());
+  void _onSync() {
+    _syncRev++;
+    unawaited(_reschedule());
+  }
 
   Future<void> _loadLunar() async {
     try {
@@ -202,58 +210,78 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   Future<void> _create({DateTime? day, CalendarRole? role, BuildContext? anchor}) async {
     final sync = _listening;
     if (sync == null) return;
-    final chosen =
-        role ??
-        await showAnchoredOverlayCard<CalendarRole>(
-          context: anchor ?? context,
-          builder: (context) {
-            final colors = AppColors.ofContext(context);
-            return OverlayCard(
-              width: 320,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(tr('新建', 'New'), style: AppText.title.style.copyWith(color: colors.text)),
-                  const SizedBox(height: Space.s),
-                  Text(tr('选择类型。任务请到任务页创建，不会出现在日历的新建里。', 'Choose an entry type. Create tasks on the Tasks tab.'), style: AppText.body.style.copyWith(color: colors.text2)),
-                  const SizedBox(height: Space.m),
-                  for (final r in CalendarRole.values)
-                    _MenuRow(
-                      key: Key('calendarRole-${calendarRoleWire(r)}'),
-                      leading: Icon(Icons.circle, color: roleColor(r, colors), size: 12),
-                      title: calendarRoleLabel(r),
-                      onTap: () => Navigator.pop(context, r),
-                    ),
-                  _MenuRow(
-                    key: const Key('calendarNatural'),
-                    title: tr('用一句话新建', 'Quick natural entry'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      unawaited(_createFromSentence(day: day));
-                    },
-                  ),
-                  _MenuRow(
-                    key: const Key('calendarImportIcs'),
-                    title: tr('导入 ICS', 'Import ICS'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      unawaited(_importIcs());
-                    },
-                  ),
-                  _MenuRow(
-                    key: const Key('calendarExportIcs'),
-                    title: tr('导出 ICS', 'Export ICS'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      unawaited(_exportIcs());
-                    },
-                  ),
-                ],
-              ),
-            );
-          },
-        );
+    Widget buildChoices(BuildContext sheetCtx) {
+      final colors = AppColors.ofContext(sheetCtx);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(tr('新建', 'New'), style: AppText.title.style.copyWith(color: colors.text)),
+          const SizedBox(height: Space.s),
+          Text(tr('选择类型。任务请到任务页创建，不会出现在日历的新建里。', 'Choose an entry type. Create tasks on the Tasks tab.'), style: AppText.body.style.copyWith(color: colors.text2)),
+          const SizedBox(height: Space.m),
+          for (final r in CalendarRole.values)
+            _MenuRow(
+              key: Key('calendarRole-${calendarRoleWire(r)}'),
+              leading: Icon(Icons.circle, color: roleColor(r, colors), size: 12),
+              title: calendarRoleLabel(r),
+              onTap: () => Navigator.pop(sheetCtx, r),
+            ),
+          _MenuRow(
+            key: const Key('calendarNatural'),
+            title: tr('用一句话新建', 'Quick natural entry'),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              unawaited(_createFromSentence(day: day));
+            },
+          ),
+          _MenuRow(
+            key: const Key('calendarImportIcs'),
+            title: tr('导入 ICS', 'Import ICS'),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              unawaited(_importIcs());
+            },
+          ),
+          _MenuRow(
+            key: const Key('calendarExportIcs'),
+            title: tr('导出 ICS', 'Export ICS'),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              unawaited(_exportIcs());
+            },
+          ),
+        ],
+      );
+    }
+
+    final CalendarRole? chosen;
+    if (role != null) {
+      chosen = role;
+    } else if (!_desktop) {
+      chosen = await showModalBottomSheet<CalendarRole>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (sheetCtx) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.62,
+          minChildSize: 0.35,
+          maxChildSize: 0.92,
+          builder: (ctx, scrollCtrl) => SingleChildScrollView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(Space.xl, Space.xs, Space.xl, Space.xxl),
+            child: buildChoices(ctx),
+          ),
+        ),
+      );
+    } else {
+      chosen = await showAnchoredOverlayCard<CalendarRole>(
+        context: anchor ?? context,
+        builder: (ctx) => OverlayCard(width: 320, child: buildChoices(ctx)),
+      );
+    }
     if (chosen == null || !mounted) return;
     final start = dateOnly(day ?? _selected);
     final title = switch (chosen) {
@@ -633,7 +661,15 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.m),
               child: Center(
-                child: Text(tr('今天', 'Today'), style: AppText.bodyStrong.style.copyWith(color: colors.text, fontSize: 13.5)),
+                child: Text(
+                  tr('今天', 'Today'),
+                  style: AppText.bodyStrong.style.copyWith(
+                    color: colors.text,
+                    fontSize: 13.5,
+                    height: 1.0,
+                    leadingDistribution: TextLeadingDistribution.even,
+                  ),
+                ),
               ),
             ),
           ),
@@ -656,11 +692,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     // the permission note) live in one "视图选项" button instead of loose
     // toggles in the corner.
     final options = Builder(
-      builder: (context) => RoundIconButton(
+      builder: (btnCtx) => RoundIconButton(
         buttonKey: const Key('calendarViewMenu'),
         icon: wide ? AppIcons.options : AppIcons.viewGrid,
         tooltip: wide ? tr('视图选项', 'View options') : tr('视图', 'Views'),
-        onTap: () => unawaited(_pickView(includeViews: !wide)),
+        onTap: () => unawaited(_pickView(includeViews: !wide, anchor: btnCtx)),
       ),
     );
     return Padding(
@@ -705,9 +741,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
   }
 
-  Future<void> _pickView({bool includeViews = true}) async {
+  Future<void> _pickView({bool includeViews = true, BuildContext? anchor}) async {
     final chosen = await showAnchoredOverlayCard<CalendarViewKind>(
-      context: context,
+      context: anchor ?? context,
       builder: (context) {
         final colors = AppColors.ofContext(context);
         return OverlayCard(
@@ -758,14 +794,16 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       children: [
         _panelHeading(colors, tr('即将到来', 'Upcoming')),
         for (final o in strip.take(5))
-          _EventRow(
-            height: 40,
-            compact: true,
-            leading: _ColorStripe(color: _occurrenceColor(o, colors)),
-            title: o.title,
-            subtitle: o.subtitle ?? formatIsoDate(o.date),
-            trailing: Text(_shortDate(o.date), style: AppText.caption.style.copyWith(color: colors.text3)),
-            onTap: () => openItemId(o.itemId, from: context),
+          Builder(
+            builder: (rowCtx) => _EventRow(
+              height: 40,
+              compact: true,
+              leading: _ColorStripe(color: _occurrenceColor(o, colors)),
+              title: o.title,
+              subtitle: o.subtitle ?? formatIsoDate(o.date),
+              trailing: Text(_shortDate(o.date), style: AppText.caption.style.copyWith(color: colors.text3)),
+              onTap: () => openItemId(o.itemId, from: rowCtx),
+            ),
           ),
       ],
     );
@@ -778,13 +816,15 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       children: [
         _panelHeading(colors, tr('即将提醒', 'Reminders')),
         for (final r in reminders.take(4))
-          _EventRow(
-            height: 36,
-            compact: true,
-            leading: Icon(AppIcons.notification, color: colors.text3, size: 16),
-            title: r.title,
-            trailing: Text(_hmLabel(r.fireAt), style: AppText.caption.style.copyWith(color: colors.text3)),
-            onTap: () => openItemId(r.itemId, from: context),
+          Builder(
+            builder: (rowCtx) => _EventRow(
+              height: 36,
+              compact: true,
+              leading: Icon(AppIcons.notification, color: colors.text3, size: 16),
+              title: r.title,
+              trailing: Text(_hmLabel(r.fireAt), style: AppText.caption.style.copyWith(color: colors.text3)),
+              onTap: () => openItemId(r.itemId, from: rowCtx),
+            ),
           ),
       ],
     );
@@ -816,23 +856,49 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     };
   }
 
-  Widget _month(AppColors colors, Iterable<Item> items) {
+  _MonthSnapshot _monthSnapshot(Iterable<Item> items, DateTime now) {
+    final key = (_focus.year, _focus.month, _showLunar, _syncRev, now.year, now.month, now.day, items.length);
+    final cached = _monthCache;
+    if (cached != null && _monthCacheKey == key) return cached;
     final grid = monthGrid(_focus);
-    final now = DateTime.now();
     final occ = occurrencesInRange(items: items, start: grid.first, end: grid.last, today: now);
     final spans = barSpansInRange(items: items, from: grid.first, to: grid.last, today: now);
     final placed = packLanes(spans, gridStart: grid.first, dayCount: grid.length);
     final segments = splitRows(placed, gridStart: grid.first);
-    // Subscriptions and multi-day events are drawn as bars; the day cells keep
-    // dots only for everything else.
     final barItemIds = {for (final sp in spans) sp.itemId};
     final byDay = <String, List<CalendarOccurrence>>{};
     final dotsByDay = <String, List<CalendarOccurrence>>{};
     for (final o in occ) {
-      final key = formatIsoDate(o.date);
-      byDay.putIfAbsent(key, () => []).add(o);
-      if (!barItemIds.contains(o.itemId)) dotsByDay.putIfAbsent(key, () => []).add(o);
+      final dkey = formatIsoDate(o.date);
+      byDay.putIfAbsent(dkey, () => []).add(o);
+      if (!barItemIds.contains(o.itemId)) dotsByDay.putIfAbsent(dkey, () => []).add(o);
     }
+    final lunarLabels = _showLunar
+        ? [for (final d in grid) lunarCellLabel(d)]
+        : List<String?>.filled(grid.length, null);
+    final snap = _MonthSnapshot(
+      grid: grid,
+      spans: spans,
+      placed: placed,
+      segments: segments,
+      byDay: byDay,
+      dotsByDay: dotsByDay,
+      lunarLabels: lunarLabels,
+    );
+    _monthCacheKey = key;
+    _monthCache = snap;
+    return snap;
+  }
+
+  Widget _month(AppColors colors, Iterable<Item> items) {
+    final now = DateTime.now();
+    final snap = _monthSnapshot(items, now);
+    final grid = snap.grid;
+    final spans = snap.spans;
+    final placed = snap.placed;
+    final segments = snap.segments;
+    final byDay = snap.byDay;
+    final dotsByDay = snap.dotsByDay;
     final selectedItems = _withActiveSubscriptions(
       byDay[formatIsoDate(_selected)] ?? const <CalendarOccurrence>[],
       spans,
@@ -885,6 +951,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                                       hidden: hidden[r * 7 + col],
                                       barRows: used[r * 7 + col],
                                       pin: (byDay[formatIsoDate(grid[r * 7 + col])] ?? const []).any((o) => o.showsPin),
+                                      lunarLabel: snap.lunarLabels[r * 7 + col],
+                                      today: now,
                                     ),
                                   ),
                               ],
@@ -918,7 +986,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final agenda = _selectedPanel(colors, selectedItems);
     // Grid and day panel are sibling content-layer cards on the base layer:
     // no outline, no card around them, hairlines only inside the grid.
-    final framedGrid = SurfaceCard(child: gridView);
+    final framedGrid = RepaintBoundary(child: SurfaceCard(child: gridView));
     if (_desktop) {
       return LayoutBuilder(
         builder: (context, c) => Row(
@@ -946,10 +1014,15 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     const week = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
     const weekEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     final weekName = AppI18n.isEn ? weekEn[_selected.weekday - 1] : week[_selected.weekday - 1];
-    final isToday = sameDay(_selected, DateTime.now());
+    final now = DateTime.now();
+    final isToday = sameDay(_selected, now);
     final lunar = lunarCellLabel(_selected);
     final all = AppScope.maybeOf(context)?.items.values ?? const <Item>[];
-    final strip = upcomingStrip(items: all, today: DateTime.now());
+    final upKey = (_syncRev, now.year, now.month, now.day, all.length);
+    final strip = (_upcomingCacheKey == upKey && _upcomingCache != null)
+        ? _upcomingCache!
+        : (_upcomingCache = upcomingStrip(items: all, today: now));
+    _upcomingCacheKey = upKey;
     final reminders = _editing ? const <LocalReminder>[] : calendarReminders.plan.take(4).toList();
     final header = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -1011,15 +1084,17 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           ),
         ),
         if (AppScope.maybeOf(context) != null)
-          IconButton(
-            tooltip: tr('在这天新建', 'Create on this day'),
-            onPressed: () => unawaited(_create(day: _selected)),
-            icon: Icon(AppIcons.add, size: 18),
-            style: IconButton.styleFrom(
-              minimumSize: const Size.square(32),
-              fixedSize: const Size.square(32),
-              padding: EdgeInsets.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          Builder(
+            builder: (btnCtx) => IconButton(
+              tooltip: tr('在这天新建', 'Create on this day'),
+              onPressed: () => unawaited(_create(day: _selected, anchor: btnCtx)),
+              icon: Icon(AppIcons.add, size: 18),
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(32),
+                fixedSize: const Size.square(32),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           ),
       ],
@@ -1095,29 +1170,32 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     required int hidden,
     required int barRows,
     required bool pin,
+    String? lunarLabel,
+    required DateTime today,
   }) {
     final inMonth = day.month == _focus.month;
-    final isToday = sameDay(day, DateTime.now());
+    final isToday = sameDay(day, today);
     final isSelected = sameDay(day, _selected);
-    final lunar = metrics.showLunar ? lunarCellLabel(day) : null;
+    final lunar = metrics.showLunar ? lunarLabel : null;
     final weekend = day.weekday >= 6;
     final numberColor = isToday ? colors.onAccent : (inMonth ? (weekend ? colors.text2 : colors.text) : colors.text3);
     final restFill = inMonth
         ? null
         : (colors.isDark ? Colors.black.withValues(alpha: 0.12) : colors.sidebar.withValues(alpha: 0.55));
-    return _HoverSurface(
-      selected: isSelected,
-      selectedColor: colors.accentContainer.withValues(alpha: colors.isDark ? 0.55 : 0.7),
-      restColor: restFill,
-      colors: colors,
-      duration: Motion.micro,
-      onTap: () => setState(() {
-        _selected = day;
-        if (!inMonth) _focus = day;
-      }),
-      onLongPress: () => unawaited(_create(day: day)),
-      onSecondaryTap: () => unawaited(_create(day: day)),
-      child: Padding(
+    return Builder(
+      builder: (cellCtx) => _HoverSurface(
+        selected: isSelected,
+        selectedColor: colors.accentContainer.withValues(alpha: colors.isDark ? 0.55 : 0.7),
+        restColor: restFill,
+        colors: colors,
+        duration: Motion.micro,
+        onTap: () => setState(() {
+          _selected = day;
+          if (!inMonth) _focus = day;
+        }),
+        onLongPress: () => unawaited(_create(day: day, anchor: cellCtx)),
+        onSecondaryTap: () => unawaited(_create(day: day, anchor: cellCtx)),
+        child: Padding(
         padding: EdgeInsets.all(metrics.pad),
         child: KeyedSubtree(
           key: Key('calendarDay-${formatIsoDate(day)}'),
@@ -1263,49 +1341,51 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                       ),
                       if (showDots && asLines) ...[
                         for (final o in dots.take(shown))
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => openItemId(o.itemId, from: context),
-                            child: SizedBox(
-                              height: lineH,
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    margin: const EdgeInsets.only(left: 2, right: 4),
-                                    decoration: BoxDecoration(
-                                      color: _occurrenceColor(o, colors),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  if (!o.allDay && o.startTime != null) ...[
-                                    Text(
-                                      o.startTime!,
-                                      textScaler: TextScaler.noScaling,
-                                      style: AppText.caption.style.copyWith(
-                                        color: colors.text3,
-                                        fontSize: 10.5,
-                                        height: 1,
+                          Builder(
+                            builder: (itemCtx) => GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => openItemId(o.itemId, from: itemCtx),
+                              child: SizedBox(
+                                height: lineH,
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      margin: const EdgeInsets.only(left: 2, right: 4),
+                                      decoration: BoxDecoration(
+                                        color: _occurrenceColor(o, colors),
+                                        shape: BoxShape.circle,
                                       ),
                                     ),
-                                    const SizedBox(width: 3),
+                                    if (!o.allDay && o.startTime != null) ...[
+                                      Text(
+                                        o.startTime!,
+                                        textScaler: TextScaler.noScaling,
+                                        style: AppText.caption.style.copyWith(
+                                          color: colors.text3,
+                                          fontSize: 10.5,
+                                          height: 1,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 3),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        o.title,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.ellipsis,
+                                        textScaler: TextScaler.noScaling,
+                                        style: AppText.caption.style.copyWith(
+                                          color: inMonth ? colors.text : colors.text3,
+                                          fontSize: 11,
+                                          height: 1,
+                                        ),
+                                      ),
+                                    ),
                                   ],
-                                  Expanded(
-                                    child: Text(
-                                      o.title,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      overflow: TextOverflow.ellipsis,
-                                      textScaler: TextScaler.noScaling,
-                                      style: AppText.caption.style.copyWith(
-                                        color: inMonth ? colors.text : colors.text3,
-                                        fontSize: 11,
-                                        height: 1,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -1350,6 +1430,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             },
           ),
         ),
+      ),
       ),
     );
   }
@@ -1431,17 +1512,18 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                     decoration: BoxDecoration(
                       border: Border(right: BorderSide(color: colors.separator)),
                     ),
-                    child: _HoverSurface(
-                      selected: sameDay(day, _selected),
-                      colors: colors,
-                      duration: Motion.micro,
-                      onTap: () => setState(() {
-                        _selected = day;
-                        _focus = day;
-                      }),
-                      onLongPress: () => unawaited(_create(day: day)),
-                      onSecondaryTap: () => unawaited(_create(day: day)),
-                      child: Padding(
+                    child: Builder(
+                      builder: (dayCtx) => _HoverSurface(
+                        selected: sameDay(day, _selected),
+                        colors: colors,
+                        duration: Motion.micro,
+                        onTap: () => setState(() {
+                          _selected = day;
+                          _focus = day;
+                        }),
+                        onLongPress: () => unawaited(_create(day: day, anchor: dayCtx)),
+                        onSecondaryTap: () => unawaited(_create(day: day, anchor: dayCtx)),
+                        child: Padding(
                         padding: const EdgeInsets.all(Space.xs),
                         child: Column(
                           children: [
@@ -1481,6 +1563,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                           ],
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),
@@ -1655,22 +1738,24 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               final next = subscriptionNextCharge(e, today);
               final status = subscriptionStatus(e, today);
               final amount = e.billing?.amount;
-              return _EventRow(
-                height: _hit,
-                leading: Icon(
-                  Icons.circle,
-                  size: 12,
-                  color: barColor(name: e.color, role: e.role, id: e.id, colors: colors),
+              return Builder(
+                builder: (rowCtx) => _EventRow(
+                  height: _hit,
+                  leading: Icon(
+                    Icons.circle,
+                    size: 12,
+                    color: barColor(name: e.color, role: e.role, id: e.id, colors: colors),
+                  ),
+                  title: e.title,
+                  subtitle: [
+                    billingStatusLabel(status),
+                    if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
+                    if (amount != null) formatMoney(amount, e.billing?.currency ?? '—'),
+                    billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
+                  ].join(' · '),
+                  trailing: e.billing?.url == null ? null : Icon(Icons.link, size: 16, color: colors.text3),
+                  onTap: () => openItemId(e.id, from: rowCtx),
                 ),
-                title: e.title,
-                subtitle: [
-                  billingStatusLabel(status),
-                  if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
-                  if (amount != null) formatMoney(amount, e.billing?.currency ?? '—'),
-                  billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
-                ].join(' · '),
-                trailing: e.billing?.url == null ? null : Icon(Icons.link, size: 16, color: colors.text3),
-                onTap: () => openItemId(e.id, from: context),
               );
             },
           ),
@@ -1702,20 +1787,22 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       itemBuilder: (context, i) {
         final e = entries[i];
         final d = countDisplay(e, today);
-        return _EventRow(
-          height: _hit,
-          leading: Icon(
-            e.pinned || e.role == CalendarRole.important ? Icons.push_pin : Icons.flag_outlined,
-            color: calendarColor(e.color, e.role, colors),
-            size: 18,
+        return Builder(
+          builder: (rowCtx) => _EventRow(
+            height: _hit,
+            leading: Icon(
+              e.pinned || e.role == CalendarRole.important ? Icons.push_pin : Icons.flag_outlined,
+              color: calendarColor(e.color, e.role, colors),
+              size: 18,
+            ),
+            title: e.title,
+            subtitle: [
+              calendarRoleLabel(e.role),
+              if (d != null) d.label,
+              if (d?.age != null) ageLabel(d!.age!),
+            ].join(' · '),
+            onTap: () => openItemId(e.id, from: rowCtx),
           ),
-          title: e.title,
-          subtitle: [
-            calendarRoleLabel(e.role),
-            if (d != null) d.label,
-            if (d?.age != null) ageLabel(d!.age!),
-          ].join(' · '),
-          onTap: () => openItemId(e.id, from: context),
         );
       },
     );
@@ -1752,19 +1839,21 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         final o = items[i];
         final color = _occurrenceColor(o, colors);
         final time = o.allDay ? (o.isTask ? tr('任务', 'Task') : tr('全天', 'All day')) : (o.startTime ?? (o.isTask ? tr('任务', 'Task') : ''));
-        final row = _EventRow(
-          height: compact ? Sizes.compact + 8 : _hit,
-          leading: o.isTask
-              ? Icon(Icons.check_circle_outline_rounded, color: color, size: compact ? 14 : 18)
-              : _ColorStripe(color: color, height: compact ? 18 : 28),
-          title: o.title,
-          subtitle: [
-            if (time.isNotEmpty) time,
-            if (o.subtitle != null) o.subtitle!,
-            if (o.isTask) tr('只读，点开任务编辑页', 'Read-only, tap to open task'),
-          ].join(' · '),
-          compact: compact,
-          onTap: () => openItemId(o.itemId, from: context),
+        final row = Builder(
+          builder: (rowCtx) => _EventRow(
+            height: compact ? Sizes.compact + 8 : _hit,
+            leading: o.isTask
+                ? Icon(Icons.check_circle_outline_rounded, color: color, size: compact ? 14 : 18)
+                : _ColorStripe(color: color, height: compact ? 18 : 28),
+            title: o.title,
+            subtitle: [
+              if (time.isNotEmpty) time,
+              if (o.subtitle != null) o.subtitle!,
+              if (o.isTask) tr('只读，点开任务编辑页', 'Read-only, tap to open task'),
+            ].join(' · '),
+            compact: compact,
+            onTap: () => openItemId(o.itemId, from: rowCtx),
+          ),
         );
         if (draggableItems == null || !canMoveOccurrence(draggableItems[o.itemId])) return row;
         return LongPressDraggable<CalendarOccurrence>(
@@ -1915,7 +2004,6 @@ class _HoverSurfaceState extends State<_HoverSurface> {
   @override
   Widget build(BuildContext context) {
     final radius = widget.borderRadius ?? BorderRadius.zero;
-    final reduce = MediaQuery.disableAnimationsOf(context);
     Color? fill = widget.restColor;
     if (widget.selected) {
       fill = widget.selectedColor ?? widget.colors.selected;
@@ -1938,9 +2026,7 @@ class _HoverSurfaceState extends State<_HoverSurface> {
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
         onSecondaryTap: widget.onSecondaryTap,
-        child: AnimatedContainer(
-          duration: reduce ? Duration.zero : widget.duration,
-          curve: MotionCurves.standard,
+        child: DecoratedBox(
           decoration: BoxDecoration(
             color: fill,
             borderRadius: radius,
@@ -2068,4 +2154,24 @@ class _ColorStripe extends StatelessWidget {
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.pill)),
     );
   }
+}
+
+class _MonthSnapshot {
+  const _MonthSnapshot({
+    required this.grid,
+    required this.spans,
+    required this.placed,
+    required this.segments,
+    required this.byDay,
+    required this.dotsByDay,
+    required this.lunarLabels,
+  });
+
+  final List<DateTime> grid;
+  final List<BarSpan> spans;
+  final List<PlacedSpan> placed;
+  final List<RowSegment> segments;
+  final Map<String, List<CalendarOccurrence>> byDay;
+  final Map<String, List<CalendarOccurrence>> dotsByDay;
+  final List<String?> lunarLabels;
 }

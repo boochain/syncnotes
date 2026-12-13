@@ -96,6 +96,11 @@ abstract final class FontTokens {
     ...activeFallback,
     'monospace',
   ];
+  static const buttonTextHeightBehavior = TextHeightBehavior(
+    applyHeightToFirstAscent: false,
+    applyHeightToLastDescent: false,
+    leadingDistribution: TextLeadingDistribution.even,
+  );
 }
 
 class TypeStyle {
@@ -111,8 +116,15 @@ class TypeStyle {
     fontFamilyFallback: FontTokens.activeFallback,
     fontSize: size,
     height: lineHeight / size,
+    leadingDistribution: TextLeadingDistribution.even,
     fontWeight: weight,
     letterSpacing: tracking,
+  );
+
+  /// Optically centered single-line style for buttons, pills, tabs and chips.
+  TextStyle get buttonStyle => style.copyWith(
+    height: 1.0,
+    leadingDistribution: TextLeadingDistribution.even,
   );
 }
 

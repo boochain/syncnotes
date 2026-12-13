@@ -64,8 +64,10 @@ class Transport {
   static final _sha256 = Sha256();
   static final _rng = Random.secure();
 
+  static const requestTimeout = Duration(seconds: 12);
+
   Future<HealthInfo> health() async {
-    final res = await _http.get(Uri.parse('$baseUrl/health'));
+    final res = await _http.get(Uri.parse('$baseUrl/health')).timeout(requestTimeout);
     if (res.statusCode != 200) {
       throw TransportError(res.statusCode, res.body);
     }
@@ -100,7 +102,7 @@ class Transport {
       Uri.parse('$baseUrl/v1/open'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'client_eph_pub': base64Encode(pub.bytes)}),
-    );
+    ).timeout(requestTimeout);
     if (res.statusCode != 200) {
       throw TransportError(res.statusCode, res.body);
     }
@@ -161,7 +163,7 @@ class Transport {
           'nonce': base64Encode(nonce),
           'ciphertext': base64Encode(ciphertext),
         }),
-      );
+      ).timeout(requestTimeout);
       if (res.statusCode == 401) {
         throw const _SessionExpired();
       }
@@ -221,8 +223,8 @@ class Transport {
     } else {
       req.bodyBytes = sealed;
     }
-    final res = await _http.send(req);
-    final bytes = await res.stream.toBytes();
+    final res = await _http.send(req).timeout(requestTimeout);
+    final bytes = await res.stream.toBytes().timeout(const Duration(seconds: 60));
     return (
       status: res.statusCode,
       headers: {for (final e in res.headers.entries) e.key.toLowerCase(): e.value},

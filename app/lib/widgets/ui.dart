@@ -154,28 +154,31 @@ class PillSegmented<T> extends StatelessWidget {
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (s.icon != null) Icon(s.icon, size: 15, color: on ? colors.accentFill : fg),
         if (s.icon != null && !iconOnly) const SizedBox(width: Space.xs + 1),
         if (!iconOnly)
           Text(
             s.label,
-            style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(color: fg, fontSize: 13.5),
+            textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+            style: (on ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(color: fg, fontSize: 13.5),
           ),
         if (!iconOnly && s.count != null && s.count! > 0) ...[
           const SizedBox(width: Space.xs + 1),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? colors.accentContainer : baseWash(colors),
               borderRadius: BorderRadius.circular(Radii.pill),
             ),
             child: Text(
               '${s.count}',
-              style: AppText.label.style.copyWith(
+              textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+              style: AppText.label.buttonStyle.copyWith(
                 color: on ? colors.onAccentContainer : colors.text3,
                 fontSize: 11,
-                height: 1.15,
               ),
             ),
           ),
@@ -231,7 +234,8 @@ class KeyCap extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: AppText.label.style.copyWith(color: colors.text3, fontSize: 10.5, height: 1.15),
+        textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+        style: AppText.label.buttonStyle.copyWith(color: colors.text3, fontSize: 10.5),
       ),
     );
   }
@@ -252,12 +256,11 @@ class TintedIconTile extends StatelessWidget {
     final m = Metrics.of(context);
     final glyph = size != null ? size!.clamp(16.0, m.leadGlyph) : m.leadGlyph;
     final fg = tint.foreground == colors.danger ? colors.danger : colors.text2;
+    final resolvedIcon = AppIcons.resolvePageIcon(emoji) ?? icon;
     return SizedBox.square(
       dimension: m.leadTile,
       child: Center(
-        child: emoji != null
-            ? Text(emoji!, style: TextStyle(fontSize: glyph - 2, height: 1))
-            : Icon(icon, size: glyph, color: fg),
+        child: Icon(resolvedIcon, size: glyph, color: fg),
       ),
     );
   }
@@ -285,6 +288,7 @@ class MetaChip extends StatelessWidget {
         : colors.text2;
     final body = Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 3)],
         ConstrainedBox(
@@ -293,14 +297,15 @@ class MetaChip extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: (strong ? AppText.label : AppText.caption).style.copyWith(color: fg, fontSize: 12, height: 1.2),
+            textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+            style: (strong ? AppText.label : AppText.caption).buttonStyle.copyWith(color: fg, fontSize: 12),
           ),
         ),
       ],
     );
     if (pill || strong) {
       return Container(
-        height: 22,
+        height: 24,
         padding: const EdgeInsets.symmetric(horizontal: Space.s),
         alignment: Alignment.center,
         decoration: BoxDecoration(
@@ -310,7 +315,7 @@ class MetaChip extends StatelessWidget {
         child: body,
       );
     }
-    return SizedBox(height: 20, child: body);
+    return SizedBox(height: 20, child: Align(alignment: Alignment.centerLeft, child: body));
   }
 }
 
@@ -796,7 +801,7 @@ class PrimaryActionChip extends StatelessWidget {
       height: m.control,
       width: compact ? m.control : null,
       padding: compact ? null : const EdgeInsets.symmetric(horizontal: Space.m + 2),
-      alignment: compact ? Alignment.center : null,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: colors.accentFill,
         borderRadius: BorderRadius.circular(compact ? m.control / 2 : Radii.pill),
@@ -811,10 +816,15 @@ class PrimaryActionChip extends StatelessWidget {
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Icon(AppIcons.add, size: 16, color: colors.onAccent),
                 const SizedBox(width: Space.xs + 1),
-                Text(label, style: AppText.bodyStrong.style.copyWith(color: colors.onAccent, fontSize: 13.5)),
+                Text(
+                  label,
+                  textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+                  style: AppText.bodyStrong.buttonStyle.copyWith(color: colors.onAccent, fontSize: 13.5),
+                ),
                 if (menu) ...[
                   const SizedBox(width: 3),
                   Icon(AppIcons.chevronDown, size: 15, color: colors.onAccent.withValues(alpha: 0.88)),

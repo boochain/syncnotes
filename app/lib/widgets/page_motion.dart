@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../theme/colors.dart';
 import '../theme/motion.dart';
-import '../theme/theme.dart';
-import '../theme/tokens.dart';
 import 'wallpaper.dart';
 
 /// Pixel offset for a shared-axis slide of [Motion.sharedAxisSlide] (24px).
@@ -22,12 +20,12 @@ Offset sharedAxisSlideOffset({
   return axis == Axis.horizontal ? Offset(signed, 0) : Offset(0, signed);
 }
 
-/// Cohesive page / surface switcher:
-/// - The outgoing layer stays anchored in place and exits quickly without
-///   reverse-sliding its text across the incoming layer.
-/// - The incoming layer slides [Motion.sharedAxisSlide] → 0 along [axis] while
-///   reaching full opacity early, so an opaque [PageFrame] or [SurfaceCard]
-///   glides in as a unified page without double-vision ghost text.
+/// GPU-composited cohesive page / surface switcher:
+/// - Wraps each child in [RepaintBoundary] so complex trees (like the 42-cell
+///   Calendar month grid) rasterize once and composite at 120fps.
+/// - Uses [FadeTransition] + [Transform.translate] with static `child` so zero
+///   widget subtrees rebuild during transitions and no software Opacity
+///   `saveLayer` is allocated per frame.
 class SharedAxisSwitcher extends StatelessWidget {
   const SharedAxisSwitcher({
     super.key,
@@ -53,24 +51,27 @@ class SharedAxisSwitcher extends StatelessWidget {
       layoutBuilder: (current, previous) =>
           Stack(fit: StackFit.expand, children: [...previous, ?current]),
       transitionBuilder: (child, animation) {
+        final isolated = RepaintBoundary(child: child);
+        final outFade = CurvedAnimation(
+          parent: animation,
+          curve: const Interval(0.70, 1.0),
+        );
+        final inFade = CurvedAnimation(
+          parent: animation,
+          curve: const Interval(0.0, 0.45),
+        );
         return AnimatedBuilder(
           animation: animation,
+          child: isolated,
           builder: (context, current) {
             final isOutgoing = animation.status == AnimationStatus.reverse;
             if (isOutgoing) {
-              // Outgoing fades cleanly in the first ~30% of wall-clock exit
-              // while remaining stationary so two text layers never shear
-              // semi-transparently across each other.
-              final outAlpha = ((animation.value - 0.70) / 0.30).clamp(0.0, 1.0);
               return IgnorePointer(
-                child: Opacity(opacity: outAlpha, child: current),
+                child: FadeTransition(opacity: outFade, child: current),
               );
             }
-            // Incoming reaches solid opacity quickly while continuing its
-            // decelerated 24px → 0px glide, so the whole page slides in cleanly.
-            final inAlpha = (animation.value / 0.42).clamp(0.0, 1.0);
-            return Opacity(
-              opacity: inAlpha,
+            return FadeTransition(
+              opacity: inFade,
               child: Transform.translate(
                 offset: sharedAxisSlideOffset(
                   axis: axis,
@@ -82,7 +83,6 @@ class SharedAxisSwitcher extends StatelessWidget {
               ),
             );
           },
-          child: child,
         );
       },
       child: child,
@@ -90,10 +90,13 @@ class SharedAxisSwitcher extends StatelessWidget {
   }
 }
 
-/// Opens an opaque foreground from a trigger rect (container transform).
-/// When [origin] is missing or off-screen (keyboard / sidebar / deep link),
-/// glides the full-width opaque foreground sheet in cleanly instead of clipping
-/// through a narrow sliver. Closing plays the exact reverse.
+/// Opens an opaque foreground from a trigger rect using pure GPU transforms on
+/// cached [RepaintBoundary] layers (no per-frame widget rebuilds, shadow blurs,
+/// or OverflowBox relayouts).
+///
+/// Direction always matches the trigger location: tapping near the bottom rises
+/// smoothly upward from the bottom; tapping near the top expands cleanly from
+/// that point; closing plays the exact spatial reverse.
 class OpenFromOrigin extends StatefulWidget {
   const OpenFromOrigin({
     super.key,
@@ -118,6 +121,15 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
     vsync: this,
     duration: Motion.pageEnter,
     reverseDuration: Motion.pageExit,
+  );
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _c,
+    curve: MotionCurves.emphasizedDecelerate,
+    reverseCurve: MotionCurves.emphasizedDecelerate.flipped,
+  );
+  late final Animation<double> _fgFade = CurvedAnimation(
+    parent: _curved,
+    curve: const Interval(0.0, 0.42),
   );
   Widget? _held;
   Rect? _heldOrigin;
@@ -166,105 +178,95 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
   Widget build(BuildContext context) {
     final layer = _held;
     final colors = AppColors.ofContext(context);
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) {
-        final raw = _c.value;
-        final t = MotionCurves.emphasizedDecelerate.transform(raw);
-        final fullyOpen = layer != null && raw >= 1;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // Keep background rows anchored and legible until covered; never
-            // fade uncovered rows to zero before the expanding sheet reaches them.
-            Offstage(
-              offstage: fullyOpen,
-              child: TickerMode(
-                enabled: !fullyOpen,
-                child: IgnorePointer(
-                  ignoring: raw > 0.05,
-                  child: widget.background,
-                ),
-              ),
-            ),
-            if (layer != null && raw > 0 && !fullyOpen)
-              IgnorePointer(
-                child: ColoredBox(
-                  color: Colors.black.withValues(
-                    alpha: (colors.isDark ? 0.24 : 0.07) * t,
-                  ),
-                ),
-              ),
-            if (layer != null && raw > 0)
-              _expanding(
-                t: t,
-                settled: raw >= 0.99,
-                colors: colors,
-                child: IgnorePointer(ignoring: raw < 0.99, child: layer),
-              ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _expanding({
-    required double t,
-    required bool settled,
-    required AppColors colors,
-    required Widget child,
-  }) {
     final surfaceColor =
         WallpaperScope.of(context) ? colors.elevated : colors.background;
+    final cachedBackground = RepaintBoundary(child: widget.background);
+    final cachedForeground = layer == null
+        ? null
+        : RepaintBoundary(
+            child: Material(color: surfaceColor, child: layer),
+          );
     return LayoutBuilder(
       builder: (context, box) {
         final dest = Offset.zero & Size(box.maxWidth, box.maxHeight);
         final origin = _localOrigin(dest);
-        if (origin == null) {
-          // Full-page cohesive sheet slide when opened without a card trigger.
-          final alpha = (t / 0.38).clamp(0.0, 1.0);
-          return Opacity(
-            opacity: alpha,
-            child: Transform.translate(
-              offset: Offset(Motion.sharedAxisSlide * (1 - t), 0),
-              child: ClipRect(
-                child: Material(color: surfaceColor, child: child),
-              ),
-            ),
-          );
-        }
-        final rect = Rect.lerp(origin, dest, t)!;
-        final fade = t < 0.24 ? 0.0 : ((t - 0.24) / 0.76).clamp(0.0, 1.0);
-        final radius = Metrics.of(context).cardRadius * (1 - t);
-        return Stack(
-          children: [
-            Positioned.fromRect(
-              rect: rect,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(radius),
-                  boxShadow: settled ? null : floatingShadow(colors.isDark),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(radius),
-                  child: Material(
-                    color: surfaceColor,
-                    child: Opacity(
-                      opacity: fade,
-                      child: OverflowBox(
-                        alignment: Alignment.topLeft,
-                        minWidth: dest.width,
-                        maxWidth: dest.width,
-                        minHeight: dest.height,
-                        maxHeight: dest.height,
-                        child: child,
+        final wide = dest.width >= 720;
+        final fromBottom = origin != null && origin.center.dy > dest.height * 0.5;
+        return AnimatedBuilder(
+          animation: _c,
+          child: cachedBackground,
+          builder: (context, bg) {
+            final raw = _c.value;
+            final t = _curved.value;
+            final fullyOpen = cachedForeground != null && raw >= 1;
+            final scrimAlpha = (colors.isDark ? 0.22 : 0.06) * t;
+            Widget? fgLayer;
+            if (cachedForeground != null && raw > 0) {
+              if (fullyOpen) {
+                fgLayer = cachedForeground;
+              } else if (origin == null) {
+                final startOffset = wide
+                    ? Offset(Motion.sharedAxisSlide * (1 - t), 0)
+                    : Offset(0, 32 * (1 - t));
+                fgLayer = IgnorePointer(
+                  child: FadeTransition(
+                    opacity: _fgFade,
+                    child: Transform.translate(
+                      offset: startOffset,
+                      child: cachedForeground,
+                    ),
+                  ),
+                );
+              } else {
+                final rect = Rect.lerp(origin, dest, t)!;
+                final radius = 14.0 * (1 - t);
+                fgLayer = Positioned.fromRect(
+                  rect: rect,
+                  child: IgnorePointer(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(radius),
+                      child: ColoredBox(
+                        color: surfaceColor,
+                        child: FadeTransition(
+                          opacity: _fgFade,
+                          child: OverflowBox(
+                            alignment: fromBottom ? Alignment.bottomLeft : Alignment.topLeft,
+                            minWidth: dest.width,
+                            maxWidth: dest.width,
+                            minHeight: dest.height,
+                            maxHeight: dest.height,
+                            child: cachedForeground,
+                          ),
+                        ),
                       ),
                     ),
                   ),
+                );
+              }
+            }
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: fullyOpen,
+                  child: TickerMode(
+                    enabled: !fullyOpen,
+                    child: IgnorePointer(
+                      ignoring: raw > 0.05,
+                      child: bg!,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
+                if (cachedForeground != null && raw > 0 && !fullyOpen)
+                  IgnorePointer(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: scrimAlpha),
+                    ),
+                  ),
+                ?fgLayer,
+              ],
+            );
+          },
         );
       },
     );
@@ -279,6 +281,14 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
     final bottomRight = box.globalToLocal(global.bottomRight);
     final local = Rect.fromPoints(topLeft, bottomRight);
     if (local.width < 16 || local.height < 16 || !local.overlaps(dest)) {
+      return null;
+    }
+    // Reject accidental fullscreen ancestor rects (which would animate from
+    // top-left (0, 0) instead of the actual tapped row/button).
+    if (dest.width > 0 &&
+        dest.height > 0 &&
+        local.width > dest.width * 0.85 &&
+        local.height > dest.height * 0.85) {
       return null;
     }
     return local;

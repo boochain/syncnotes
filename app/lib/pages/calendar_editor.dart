@@ -271,38 +271,44 @@ class CalendarEditorState extends State<CalendarEditor> {
     final count = (_entry.role == CalendarRole.countdown || _entry.role == CalendarRole.important)
         ? countDisplay(_entry, today)
         : null;
-    final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
+    final size = MediaQuery.sizeOf(context);
+    final wide = PageInsets.isWide(size);
+    final hPad = PageInsets.marginFor(size);
     final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            IconButton(
-              key: const Key('calendarEditorBack'),
-              tooltip: tr('返回', 'Back'),
-              onPressed: () => unawaited(close()),
-              icon: const Icon(Icons.arrow_back),
-              style: IconButton.styleFrom(minimumSize: Size(wide ? 36 : 44, wide ? 36 : 44)),
-            ),
-            Container(width: 8, height: 24, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.extraSmall))),
-            const SizedBox(width: Space.s),
-            Expanded(
-              child: Text(
-                calendarRoleLabel(_entry.role),
-                style: AppText.title.style.copyWith(color: colors.text),
+        Padding(
+          padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.xs, (hPad - 8).clamp(8.0, 24.0), 0),
+          child: Row(
+            children: [
+              IconButton(
+                key: const Key('calendarEditorBack'),
+                tooltip: tr('返回', 'Back'),
+                onPressed: () => unawaited(close()),
+                icon: const Icon(Icons.arrow_back),
+                style: IconButton.styleFrom(minimumSize: Size(wide ? 36 : 44, wide ? 36 : 44)),
               ),
-            ),
-            IconButton(
-              key: const Key('calendarDelete'),
-              tooltip: tr('删除', 'Delete'),
-              onPressed: () => unawaited(_delete()),
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ],
+              Container(width: 8, height: 24, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.extraSmall))),
+              const SizedBox(width: Space.s),
+              Expanded(
+                child: Text(
+                  calendarRoleLabel(_entry.role),
+                  style: AppText.title.style.copyWith(color: colors.text),
+                ),
+              ),
+              IconButton(
+                key: const Key('calendarDelete'),
+                tooltip: tr('删除', 'Delete'),
+                onPressed: () => unawaited(_delete()),
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: Space.s),
+        const SizedBox(height: Space.xs),
         Expanded(
           child: ListView(
+            padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.xxxl),
             children: [
               TextField(
                 key: const Key('calendarTitleField'),
@@ -444,11 +450,16 @@ class CalendarEditorState extends State<CalendarEditor> {
       },
       child: Focus(
         autofocus: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: form,
+        child: Material(
+          color: colors.background,
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: form,
+              ),
+            ),
           ),
         ),
       ),
@@ -552,12 +563,14 @@ class CalendarEditorState extends State<CalendarEditor> {
                 ),
             ],
           ),
+        const SizedBox(height: Space.s),
         TextField(
           controller: _amount,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
           decoration: const InputDecoration(labelText: '金额（可留空，表示免费）'),
         ),
+        const SizedBox(height: Space.s),
         TextField(
           controller: _currency,
           decoration: const InputDecoration(labelText: '货币（CNY / USD / EUR / JPY / HKD / TWD / GBP 等；不做汇率换算）'),

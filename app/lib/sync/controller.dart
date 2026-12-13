@@ -223,39 +223,62 @@ class SyncController extends ChangeNotifier {
     return list;
   }
 
-  Future<void> restore({bool acceptNewPin = false}) async {
+  /// Loads the persisted session and local items immediately without waiting on
+  /// network I/O so the UI can paint Frame 1 right away (prevents startup hang
+  /// on slow or unreachable networks, especially on Windows).
+  bool restoreLocal() {
     final loaded = store.load();
     ready = true;
     if (loaded == null) {
       status = SyncStatus.signedOut;
       notifyListeners();
-      return;
+      return false;
     }
     session = loaded;
     _bindLocal();
+    status = SyncStatus.connecting;
+    notifyListeners();
+    return true;
+  }
+
+  /// Connects transport, refreshes tokens if needed, and starts live sync for
+  /// a session already loaded by [restoreLocal].
+  Future<void> connectOnline({bool acceptNewPin = false}) async {
+    if (session == null || _closed) return;
     await _resumeUploads();
+    if (_closed) return;
     notifyListeners();
     try {
       pinChallenge = null;
       await _connect(acceptNewPin: acceptNewPin);
+      if (_closed) return;
       if (!session!.accessValid) {
         await refreshTokens();
       }
+      if (_closed) return;
       await syncNow();
+      if (_closed) return;
       _listenWs();
       _kickTransfers();
     } on PinMismatch catch (e) {
+      if (_closed) return;
       pinChallenge = e;
       lastError = e.toString();
       status = SyncStatus.offline;
       statusDetail = '服务器公钥已变更，请在设置中确认后再同步';
       notifyListeners();
     } catch (e) {
+      if (_closed) return;
       lastError = e.toString();
       status = SyncStatus.offline;
       statusDetail = '离线，将使用本地队列';
       notifyListeners();
     }
+  }
+
+  Future<void> restore({bool acceptNewPin = false}) async {
+    if (!restoreLocal()) return;
+    await connectOnline(acceptNewPin: acceptNewPin);
   }
 
   Future<void> acceptNewPin() {

@@ -145,17 +145,26 @@ Future<void> showItemMenu(
   }
   final chosen = await showModalBottomSheet<ItemMenuEntry>(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
     useSafeArea: true,
     sheetAnimationStyle: AnimationStyle(
       duration: Motion.of(context, Motion.dialogEnter),
       reverseDuration: Motion.of(context, Motion.dialogExit),
     ),
-    builder: (context) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    builder: (sheetCtx) {
+      final screenH = MediaQuery.sizeOf(sheetCtx).height;
+      final bottomInset = MediaQuery.paddingOf(sheetCtx).bottom;
+      final estH = (title != null ? 44.0 : 12.0) + rows.length * Metrics.mobile.rowOneLine + bottomInset + 64.0;
+      final initialFraction = screenH > 0 ? (estH / screenH).clamp(0.32, 0.72) : 0.55;
+      return DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: initialFraction,
+        minChildSize: 0.25,
+        maxChildSize: 0.92,
+        builder: (ctx, scrollController) => ListView(
+          controller: scrollController,
+          padding: EdgeInsets.only(bottom: bottomInset + Space.m),
           children: [
             if (title != null)
               Padding(
@@ -171,8 +180,8 @@ Future<void> showItemMenu(
             const SizedBox(height: Space.s),
           ],
         ),
-      ),
-    ),
+      );
+    },
   );
   if (chosen == null) return;
   if (identical(chosen, moreEntry)) {
@@ -551,11 +560,10 @@ class LeadIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
+    final resolvedIcon = AppIcons.resolvePageIcon(emoji) ?? icon;
     final glyph = done
         ? Icon(AppIcons.check, size: m == Metrics.desktop ? 18 : 22, color: colors.success)
-        : emoji != null && emoji!.isNotEmpty
-        ? Text(emoji!, style: TextStyle(fontSize: m.leadGlyph - 2, height: 1))
-        : Icon(icon, size: m.leadGlyph, color: badge || active ? colors.accentFill : colors.text2);
+        : Icon(resolvedIcon, size: m.leadGlyph, color: badge || active ? colors.accentFill : colors.text2);
     return Stack(
       clipBehavior: Clip.none,
       alignment: Alignment.center,

@@ -181,14 +181,11 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                                   padding: const EdgeInsets.symmetric(horizontal: Space.m),
                                   child: Row(
                                     children: [
-                                      if (item.payload['icon'] case final String icon when icon.isNotEmpty)
-                                        Text(icon, style: AppText.body.style)
-                                      else
-                                        Icon(
-                                          _iconFor(item),
-                                          size: 17,
-                                          color: on ? colors.accentFill : colors.text2,
-                                        ),
+                                      Icon(
+                                        AppIcons.resolvePageIcon(item.payload['icon'] as String?) ?? _iconFor(item),
+                                        size: 17,
+                                        color: on ? colors.accentFill : colors.text2,
+                                      ),
                                       const SizedBox(width: Space.s + 2),
                                       Expanded(
                                         child: Text(

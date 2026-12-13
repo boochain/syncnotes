@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -232,7 +233,7 @@ class DesktopShell with TrayListener, WindowListener {
       }
     }
     if (Platform.isWindows && (_settings?.autoStart ?? false)) {
-      await AutoStart.repairIfNeeded();
+      unawaited(AutoStart.repairIfNeeded());
     }
   }
 

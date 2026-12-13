@@ -43,29 +43,6 @@ const _coverPalette = [
   '1D1D1F',
 ];
 
-const _emojiPalette = [
-  '📄',
-  '📝',
-  '✅',
-  '💡',
-  '🎯',
-  '📌',
-  '⭐',
-  '🏠',
-  '📂',
-  '🔖',
-  '🌸',
-  '🍀',
-  '⚡️',
-  '🔥',
-  '🌈',
-  '🎵',
-  '📷',
-  '🧪',
-  '🗓️',
-  '🧩',
-];
-
 /// Full-screen Notion-grade block editor for a page or note.
 class PageEditor extends StatefulWidget {
   const PageEditor({
@@ -1568,16 +1545,26 @@ class PageEditorState extends State<PageEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (doc.icon != null)
+                if (!AppIcons.isDefaultPageIcon(doc.icon))
                   InkWell(
                     key: const Key('pageIcon'),
                     onTap: _pickEmoji,
                     borderRadius: BorderRadius.circular(m.controlRadius),
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: Space.s),
-                      child: Text(
-                        doc.icon!,
-                        style: const TextStyle(fontSize: 44, height: 1.15),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colors.fill,
+                          borderRadius: BorderRadius.circular(Radii.medium),
+                        ),
+                        child: Icon(
+                          AppIcons.resolvePageIcon(doc.icon) ?? AppIcons.page,
+                          size: 26,
+                          color: colors.text2,
+                        ),
                       ),
                     ),
                   ),
@@ -1587,12 +1574,22 @@ class PageEditorState extends State<PageEditor> {
                   child: Wrap(
                     spacing: 2,
                     children: [
-                      if (doc.icon == null)
+                      if (AppIcons.isDefaultPageIcon(doc.icon))
                         quiet(
                           context.t('添加图标', 'Add icon'),
-                          Icons.sentiment_satisfied_outlined,
+                          AppIcons.page,
                           _pickEmoji,
                           key: const Key('pageIcon'),
+                        )
+                      else
+                        quiet(
+                          context.t('移除图标', 'Remove icon'),
+                          AppIcons.close,
+                          () {
+                            doc.icon = null;
+                            _session.markPageDirty();
+                            setState(() {});
+                          },
                         ),
                       quiet(
                         doc.coverColor == null
@@ -1666,27 +1663,47 @@ class PageEditorState extends State<PageEditor> {
   Future<String?> _showEmojiOverlay() {
     return showOverlayCard<String>(
       context: context,
-      builder: (context) => OverlayCard(
-        child: Wrap(
-          key: const Key('emojiPicker'),
-          spacing: Space.s,
-          runSpacing: Space.s,
-          children: [
-            for (final e in _emojiPalette)
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => Navigator.pop(context, e),
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: Center(
-                    child: Text(e, style: const TextStyle(fontSize: 24)),
-                  ),
-                ),
+      builder: (context) {
+        final colors = AppColors.ofContext(context);
+        return OverlayCard(
+          maxWidth: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                context.t('选择页面图标', 'Choose page icon'),
+                style: AppText.bodyStrong.style.copyWith(color: colors.text),
               ),
-          ],
-        ),
-      ),
+              const SizedBox(height: Space.m),
+              Wrap(
+                key: const Key('emojiPicker'),
+                spacing: Space.xs,
+                runSpacing: Space.xs,
+                children: [
+                  for (final iconKey in AppIcons.pageIconChoices)
+                    InkWell(
+                      key: Key('pageIconChoice-$iconKey'),
+                      borderRadius: BorderRadius.circular(Radii.small),
+                      onTap: () => Navigator.pop(context, iconKey),
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Center(
+                          child: Icon(
+                            AppIcons.resolvePageIcon(iconKey) ?? AppIcons.page,
+                            size: 20,
+                            color: colors.text2,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
