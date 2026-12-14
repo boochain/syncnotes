@@ -56,7 +56,9 @@ String calendarViewLabel(CalendarViewKind view) => switch (view) {
 };
 
 class CalendarPage extends StatefulWidget {
-  const CalendarPage({super.key});
+  const CalendarPage({super.key, this.onOpenItem});
+
+  final void Function(Item item, {Rect? origin})? onOpenItem;
 
   @override
   State<CalendarPage> createState() => CalendarPageState();
@@ -184,8 +186,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   }
 
   void openItem(Item item, {BuildContext? from}) {
+    final origin = globalRectOf(from);
+    if (widget.onOpenItem != null) {
+      widget.onOpenItem!(item, origin: origin);
+      return;
+    }
     setState(() {
-      _openOrigin = globalRectOf(from);
+      _openOrigin = origin;
       if (TaskRecord.isTaskItem(item)) {
         _openTask = item;
         _openCalendarId = null;
@@ -210,6 +217,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   Future<void> _create({DateTime? day, CalendarRole? role, BuildContext? anchor}) async {
     final sync = _listening;
     if (sync == null) return;
+    final anchorRect = globalRectOf(anchor);
     Widget buildChoices(BuildContext sheetCtx) {
       final colors = AppColors.ofContext(sheetCtx);
       return Column(
@@ -309,12 +317,20 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     };
     final item = await sync.createCalendar(title: title, role: chosen, payload: payload);
     if (!mounted) return;
-    setState(() {
-      _selected = start;
-      _focus = start;
-      _openOrigin = globalRectOf(anchor);
-      _openCalendarId = item.id;
-    });
+    if (widget.onOpenItem != null) {
+      setState(() {
+        _selected = start;
+        _focus = start;
+      });
+      widget.onOpenItem!(item, origin: anchorRect);
+    } else {
+      setState(() {
+        _selected = start;
+        _focus = start;
+        _openOrigin = anchorRect;
+        _openCalendarId = item.id;
+      });
+    }
     unawaited(_reschedule());
     unawaited(_publishWidget());
   }

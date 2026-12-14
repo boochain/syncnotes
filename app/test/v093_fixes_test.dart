@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:syncnotes/app.dart';
 import 'package:syncnotes/editor/page_editor.dart';
 import 'package:syncnotes/pages/calendar_editor.dart';
 import 'package:syncnotes/pages/task_editor.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
+import 'package:syncnotes/tasks/model.dart';
 import 'package:syncnotes/theme/app_icons.dart';
 import 'package:syncnotes/theme/motion.dart';
 import 'package:syncnotes/theme/theme.dart';
@@ -185,5 +187,84 @@ void main() {
     expect(Motion.pageExit, lessThan(Motion.pageEnter));
     expect(Motion.dialogExit, lessThan(Motion.dialogEnter));
     expect(Motion.menuExit, lessThan(Motion.menuEnter));
+  });
+
+  testWidgets('Standalone editors occupy 100% fullscreen on phone and entire right pane on desktop', (tester) async {
+    Future<SyncController> mountShell(Size size) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+        ..ready = true
+        ..session = Session(
+          serverUrl: 'http://127.0.0.1:7700',
+          userId: 'u1',
+          username: 'ben',
+          accessToken: 'a',
+          accessExpiresAt: 0,
+          refreshToken: 'r',
+          deviceId: 'd1',
+          deviceName: 'Test',
+        )
+        ..status = SyncStatus.offline;
+      addTearDown(sync.dispose);
+      sync.items['p1'] = Item(id: 'p1', type: 'page', revision: 1, createdAt: 1, payload: {'title': '笔记甲', 'body': '甲正文'});
+      sync.items['p2'] = Item(id: 'p2', type: 'page', revision: 1, createdAt: 2, payload: {'title': '笔记乙', 'body': '乙正文'});
+      sync.items['t1'] = Item(
+        id: 't1',
+        type: 'task',
+        revision: 1,
+        createdAt: 3,
+        payload: TaskRecord(id: 't1', title: '独立任务').toPayload(),
+      );
+      await tester.pumpWidget(
+        SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+      );
+      await tester.pumpAndSettle();
+      return sync;
+    }
+
+    // 1. Phone: Note editor & Task editor occupy full 412x915 viewport (no _narrowBar above!).
+    await mountShell(const Size(412, 915));
+    await tester.tap(find.byKey(const Key('inboxItem-p1')));
+    await tester.pumpAndSettle();
+    final phoneNoteRect = tester.getRect(find.byKey(const Key('pageNoteEditor')));
+    expect(phoneNoteRect.top, 0);
+    expect(phoneNoteRect.left, 0);
+    expect(phoneNoteRect.width, 412);
+    expect(phoneNoteRect.height, 915);
+    expect(find.byKey(const Key('narrowTitle')), findsNothing);
+    await tester.tap(find.byKey(const Key('noteBack')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('narrowTitle')), findsOneWidget);
+
+    // 2. Desktop: Sidebar switches Note A -> Note B directly across entire right pane (260..1280, height 800),
+    // and clicking 收件箱 closes the open note.
+    await mountShell(const Size(1280, 800));
+    await tester.tap(find.byKey(const Key('sidebarCalendar')));
+    await tester.pumpAndSettle();
+    // Open Note A directly from Calendar via left sidebar.
+    await tester.tap(find.byKey(const Key('pageTree-p1')));
+    await tester.pumpAndSettle();
+    final deskNoteRect = tester.getRect(find.byKey(const Key('pageNoteEditor')));
+    expect(deskNoteRect.left, closeTo(260, 1));
+    expect(deskNoteRect.top, 0);
+    expect(deskNoteRect.width, closeTo(1020, 1));
+    expect(deskNoteRect.height, 800);
+    expect(tester.widget<TextField>(find.byKey(const Key('noteTitle'))).controller?.text, '笔记甲');
+
+    // Switch directly to Note B from left sidebar — must load Note B cleanly, not stay stuck on Note A!
+    await tester.tap(find.byKey(const Key('pageTree-p2')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('noteTitle'))).controller?.text, '笔记乙');
+
+    // Clicking 收件箱 in left sidebar exits the open note cleanly.
+    await tester.tap(find.byKey(const Key('sidebarInbox')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pageNoteEditor')), findsNothing);
+    expect(find.byKey(const Key('pageInbox')), findsOneWidget);
   });
 }

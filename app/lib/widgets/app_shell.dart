@@ -6,11 +6,16 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../calendar/notifications.dart';
 import '../calendar/scheduler.dart';
+import '../editor/page_editor.dart';
 import '../editor/page_tree.dart';
+import '../editor/quick_switch.dart';
 import '../l10n/strings.dart';
+import '../pages/calendar_editor.dart';
 import '../pages/calendar_page.dart';
+import '../pages/inbox_actions.dart';
 import '../pages/inbox_page.dart';
 import '../pages/settings_page.dart';
+import '../pages/task_editor.dart';
 import '../pages/tasks_page.dart';
 import '../pages/transfers_page.dart';
 import '../pages/trash_page.dart';
@@ -66,10 +71,17 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   final GlobalKey<TrashPageState> _trash = GlobalKey<TrashPageState>();
   final GlobalKey<SettingsPageState> _settings = GlobalKey<SettingsPageState>();
   final Set<String> _expandedPages = {};
+  final List<_EditorEntry> _editorStack = [];
+  Rect? _editorOrigin;
+  GlobalKey<PageEditorState>? _activePageKey;
+  GlobalKey<CalendarEditorState>? _activeCalendarKey;
+  GlobalKey<TaskEditorState>? _activeTaskKey;
   SyncController? _sync;
 
   ShellDestination get destination => _dest;
   bool get sidebarCollapsed => _collapsed;
+  String? get _activePageId =>
+      _editorStack.isNotEmpty && _editorStack.last.kind == _EditorKind.page ? _editorStack.last.itemId : null;
 
   @override
   void initState() {
@@ -186,16 +198,99 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     final item = _sync?.items[id];
     if (item == null) return;
     if (isCalendarType(item.type)) {
-      _openCalendar(item);
+      _openCalendarItem(item);
     } else if (TaskRecord.isTaskItem(item)) {
-      _openTaskFromInbox(item);
+      _openTaskItem(item);
     }
   }
 
+  void _flushActiveEditor() {
+    if (_editorStack.isEmpty) return;
+    switch (_editorStack.last.kind) {
+      case _EditorKind.page:
+        unawaited(_activePageKey?.currentState?.flush());
+      case _EditorKind.calendar:
+        unawaited(_activeCalendarKey?.currentState?.flush());
+      case _EditorKind.task:
+        unawaited(_activeTaskKey?.currentState?.flush());
+    }
+  }
+
+  void _assignFreshEditorKey(_EditorEntry entry) {
+    switch (entry.kind) {
+      case _EditorKind.page:
+        _activePageKey = GlobalKey<PageEditorState>(debugLabel: 'page-${entry.itemId}');
+      case _EditorKind.calendar:
+        _activeCalendarKey = GlobalKey<CalendarEditorState>(debugLabel: 'cal-${entry.itemId}');
+      case _EditorKind.task:
+        _activeTaskKey = GlobalKey<TaskEditorState>(debugLabel: 'task-${entry.itemId}');
+    }
+  }
+
+  void _openEditor(_EditorEntry entry, {bool push = false, Rect? origin}) {
+    if (_editorStack.isNotEmpty &&
+        _editorStack.last.kind == entry.kind &&
+        _editorStack.last.itemId == entry.itemId) {
+      if (!_wide) _closeDrawer();
+      return;
+    }
+    _flushActiveEditor();
+    _assignFreshEditorKey(entry);
+    setState(() {
+      if (push) {
+        _editorStack.add(entry);
+        _editorOrigin = null;
+      } else {
+        _editorStack
+          ..clear()
+          ..add(entry);
+        _editorOrigin = origin;
+      }
+    });
+    _exit.reset();
+    if (!_wide) _closeDrawer();
+  }
+
+  void _openPageItem(Item item, {bool push = false, Rect? origin}) {
+    if (!item.isNoteLike) return;
+    _openEditor(_EditorEntry(_EditorKind.page, item.id), push: push, origin: origin);
+  }
+
+  void _openCalendarItem(Item item, {bool push = false, Rect? origin}) {
+    if (TaskRecord.isTaskItem(item)) {
+      _openTaskItem(item, push: push, origin: origin);
+      return;
+    }
+    if (!isCalendarType(item.type)) return;
+    _openEditor(_EditorEntry(_EditorKind.calendar, item.id), push: push, origin: origin);
+  }
+
+  void _openTaskItem(Item item, {bool push = false, Rect? origin}) {
+    if (!TaskRecord.isTaskItem(item)) return;
+    _openEditor(_EditorEntry(_EditorKind.task, item.id), push: push, origin: origin);
+  }
+
+  void _popTopEditor() {
+    if (_editorStack.isEmpty) return;
+    setState(() {
+      _editorStack.removeLast();
+      if (_editorStack.isNotEmpty) {
+        _assignFreshEditorKey(_editorStack.last);
+      }
+    });
+    unawaited(_rescheduleReminders());
+  }
+
   void select(ShellDestination dest) {
-    if (dest == _dest && _wide) return;
+    final hadEditor = _editorStack.isNotEmpty;
+    if (dest == _dest && _wide && !hadEditor) return;
+    if (hadEditor) _flushActiveEditor();
     OpenOrigin.last = null;
-    setState(() => _dest = dest);
+    setState(() {
+      _dest = dest;
+      _editorStack.clear();
+    });
+    if (hadEditor) unawaited(_rescheduleReminders());
     _exit.reset();
     if (!_wide) _closeDrawer();
   }
@@ -266,6 +361,38 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       _closeDrawer();
       return true;
     }
+    if (_editorStack.isNotEmpty) {
+      final top = _editorStack.last;
+      if (_editorStack.length > 1) {
+        _flushActiveEditor();
+        _popTopEditor();
+        return true;
+      }
+      switch (top.kind) {
+        case _EditorKind.page:
+          final ed = _activePageKey?.currentState;
+          if (ed != null) {
+            unawaited(ed.close());
+          } else {
+            _popTopEditor();
+          }
+        case _EditorKind.calendar:
+          final ed = _activeCalendarKey?.currentState;
+          if (ed != null) {
+            unawaited(ed.close());
+          } else {
+            _popTopEditor();
+          }
+        case _EditorKind.task:
+          final ed = _activeTaskKey?.currentState;
+          if (ed != null) {
+            unawaited(ed.close());
+          } else {
+            _popTopEditor();
+          }
+      }
+      return true;
+    }
     if (_dest == ShellDestination.inbox && (_inbox.currentState?.handleBack() ?? false)) {
       return true;
     }
@@ -307,40 +434,28 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     );
   }
 
-  void _quickSwitch() {
-    if (_dest != ShellDestination.inbox) select(ShellDestination.inbox);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _inbox.currentState?.showQuickSwitch();
-    });
+  Future<void> _quickSwitch() async {
+    final sync = _sync ?? AppScope.maybeOf(context);
+    if (sync == null) return;
+    final currentId = _editorStack.isEmpty ? null : _editorStack.last.itemId;
+    final picked = await showQuickSwitchDialog(context: context, items: sync.items, currentId: currentId);
+    if (picked == null || !mounted) return;
+    if (TaskRecord.isTaskItem(picked)) {
+      _openTaskItem(picked);
+    } else if (isCalendarType(picked.type)) {
+      _openCalendarItem(picked);
+    } else {
+      _openPageItem(picked);
+    }
   }
 
-  void _openTaskFromInbox(Item item) {
-    select(ShellDestination.tasks);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _tasks.currentState?.openTask(item);
-    });
-  }
+  void _openTaskFromInbox(Item item) => _openTaskItem(item, origin: OpenOrigin.take());
 
-  void _openCalendar(Item item) {
-    select(ShellDestination.calendar);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _calendar.currentState?.openItem(item);
-    });
-  }
+  void _openCalendar(Item item) => _openCalendarItem(item, origin: OpenOrigin.take());
 
-  void _openSourcePage(Item page) {
-    select(ShellDestination.inbox);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _inbox.currentState?.openPage(page);
-    });
-  }
+  void _openSourcePage(Item page) => _openPageItem(page, push: _editorStack.isNotEmpty);
 
-  void _openPageFromTree(Item item) {
-    if (_dest != ShellDestination.inbox) select(ShellDestination.inbox);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _inbox.currentState?.openPage(item);
-    });
-  }
+  void _openPageFromTree(Item item) => _openPageItem(item);
 
   @override
   Widget build(BuildContext context) {
@@ -368,7 +483,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       enableBlur: !_sidebarMoving,
       wide: wide,
       pages: sync == null ? const [] : buildPageTree(sync.items, expanded: _expandedPages),
-      activePageId: _dest == ShellDestination.inbox ? _inbox.currentState?.openItemId : null,
+      activePageId: _activePageId,
       expandedPageIds: _expandedPages,
       onOpenPage: _openPageFromTree,
       onTogglePageExpand: (id) => setState(() {
@@ -448,6 +563,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       },
     );
 
+    final activeEditor = _buildActiveEditor(sync);
+
     final body = wide
         ? Row(
             children: [
@@ -462,44 +579,54 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
               Expanded(
                 child: ColoredBox(
                   color: wallpaper ? Colors.transparent : colors.canvas,
-                  child: contentColumn,
+                  child: OpenFromOrigin(
+                    open: activeEditor != null,
+                    origin: _editorOrigin,
+                    background: contentColumn,
+                    foreground: activeEditor,
+                  ),
                 ),
               ),
             ],
           )
-        : SafeArea(
-            child: Stack(
-              children: [
-                ColoredBox(
-                  color: wallpaper ? Colors.transparent : colors.canvas,
-                  child: Column(
-                    children: [
-                      _narrowBar(colors, sync),
-                      Expanded(
-                        child: FrostPauseScope(
-                          paused: _drawerOpen,
-                          child: ShellStatusScope(notifier: _phoneStatus, child: contentColumn),
+        : OpenFromOrigin(
+            open: activeEditor != null,
+            origin: _editorOrigin,
+            background: SafeArea(
+              child: Stack(
+                children: [
+                  ColoredBox(
+                    color: wallpaper ? Colors.transparent : colors.canvas,
+                    child: Column(
+                      children: [
+                        _narrowBar(colors, sync),
+                        Expanded(
+                          child: FrostPauseScope(
+                            paused: _drawerOpen,
+                            child: ShellStatusScope(notifier: _phoneStatus, child: contentColumn),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                // Thin left-bezel pull zone for 120Hz interactive drawer open
-                // without competing with ItemCard horizontal swipe-to-complete.
-                Positioned(
-                  left: 0,
-                  top: Metrics.mobile.appBar,
-                  bottom: 0,
-                  width: 14,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onHorizontalDragUpdate: (d) => _onDrawerDragUpdate(d, drawerWidth),
-                    onHorizontalDragEnd: _onDrawerDragEnd,
+                  // Thin left-bezel pull zone for 120Hz interactive drawer open
+                  // without competing with ItemCard horizontal swipe-to-complete.
+                  Positioned(
+                    left: 0,
+                    top: Metrics.mobile.appBar,
+                    bottom: 0,
+                    width: 14,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragUpdate: (d) => _onDrawerDragUpdate(d, drawerWidth),
+                      onHorizontalDragEnd: _onDrawerDragEnd,
+                    ),
                   ),
-                ),
-                drawer,
-              ],
+                  drawer,
+                ],
+              ),
             ),
+            foreground: activeEditor,
           );
 
     return CallbackShortcuts(
@@ -616,28 +743,82 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     app.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark);
   }
 
-  void _createPage() {
-    if (_dest != ShellDestination.inbox) select(ShellDestination.inbox);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _inbox.currentState?.createPage();
-    });
+  Future<void> _createPage() async {
+    final sync = _sync ?? AppScope.maybeOf(context);
+    if (sync == null) return;
+    if (!_wide) _closeDrawer();
+    final name = await promptText(
+      context: context,
+      title: context.t('新建页面', 'New page'),
+      label: context.t('标题', 'Title'),
+      fieldKey: const Key('noteTitleField'),
+      submitKey: const Key('noteCreateSubmit'),
+    );
+    if (name == null || name.isEmpty || !mounted) return;
+    final item = await sync.createNote(title: name);
+    if (mounted) _openPageItem(item);
+  }
+
+  Widget? _buildActiveEditor(SyncController? sync) {
+    if (sync == null || _editorStack.isEmpty) return null;
+    final entry = _editorStack.last;
+    final item = sync.items[entry.itemId];
+    if (item == null || item.lifecycle != Lifecycle.active) return null;
+    return switch (entry.kind) {
+      _EditorKind.page => PageEditor(
+        key: _activePageKey ??= GlobalKey<PageEditorState>(debugLabel: 'page-${entry.itemId}'),
+        sync: sync,
+        item: item,
+        onClose: _popTopEditor,
+        onOpenPage: (page) => _openPageItem(page, push: true),
+        onQuickSwitch: _quickSwitch,
+      ),
+      _EditorKind.calendar => CalendarEditor(
+        key: _activeCalendarKey ??= GlobalKey<CalendarEditorState>(debugLabel: 'cal-${entry.itemId}'),
+        sync: sync,
+        item: item,
+        onClose: _popTopEditor,
+      ),
+      _EditorKind.task => TaskEditor(
+        key: _activeTaskKey ??= GlobalKey<TaskEditorState>(debugLabel: 'task-${entry.itemId}'),
+        sync: sync,
+        item: item,
+        onClose: _popTopEditor,
+        onOpenTask: (task) => _openTaskItem(task, push: true),
+        onOpenSource: _openSourcePage,
+      ),
+    };
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
     ShellDestination.inbox => InboxPage(
       key: _inbox,
+      onOpenPage: _openPageItem,
       onOpenTask: _openTaskFromInbox,
       onOpenCalendar: _openCalendar,
-      onOpenItemChanged: (_) {
-        if (mounted) setState(() {});
-      },
+      onQuickSwitch: _quickSwitch,
     ),
-    ShellDestination.tasks => TasksPage(key: _tasks, onOpenSourcePage: _openSourcePage),
-    ShellDestination.calendar => CalendarPage(key: _calendar),
+    ShellDestination.tasks => TasksPage(
+      key: _tasks,
+      onOpenTask: _openTaskItem,
+      onOpenSourcePage: _openSourcePage,
+    ),
+    ShellDestination.calendar => CalendarPage(
+      key: _calendar,
+      onOpenItem: _openCalendarItem,
+    ),
     ShellDestination.settings => SettingsPage(key: _settings),
     ShellDestination.trash => TrashPage(key: _trash),
     ShellDestination.transfers => const TransfersPage(),
   };
+}
+
+enum _EditorKind { page, calendar, task }
+
+class _EditorEntry {
+  const _EditorEntry(this.kind, this.itemId);
+  final _EditorKind kind;
+  final String itemId;
 }
 
 /// v0.8.5-inspired live file transfer strip docked at the bottom of the shell

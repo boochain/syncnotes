@@ -36,11 +36,20 @@ import 'trash_page.dart';
 /// cards with rich 2-line previews & hover quick-actions, collapsible completed
 /// section, sticky-note board view, and a floating frosted quick-send capsule.
 class InboxPage extends StatefulWidget {
-  const InboxPage({super.key, this.onOpenTask, this.onOpenCalendar, this.onOpenItemChanged});
+  const InboxPage({
+    super.key,
+    this.onOpenPage,
+    this.onOpenTask,
+    this.onOpenCalendar,
+    this.onQuickSwitch,
+    this.onOpenItemChanged,
+  });
 
   final ValueChanged<String?>? onOpenItemChanged;
+  final void Function(Item page, {bool push, Rect? origin})? onOpenPage;
   final void Function(Item task)? onOpenTask;
   final void Function(Item item)? onOpenCalendar;
+  final VoidCallback? onQuickSwitch;
 
   @override
   State<InboxPage> createState() => InboxPageState();
@@ -105,6 +114,11 @@ class InboxPageState extends State<InboxPage> {
 
   void openPage(Item item, {bool push = false}) {
     if (!item.isNoteLike) return;
+    if (widget.onOpenPage != null) {
+      final origin = push ? null : OpenOrigin.take();
+      widget.onOpenPage!(item, push: push, origin: origin);
+      return;
+    }
     setState(() {
       if (push) {
         if (_pageStack.isEmpty && _openItem != null) {
@@ -124,6 +138,10 @@ class InboxPageState extends State<InboxPage> {
   }
 
   Future<void> showQuickSwitch() async {
+    if (widget.onQuickSwitch != null) {
+      widget.onQuickSwitch!();
+      return;
+    }
     final sync = AppScope.maybeOf(context);
     if (sync == null) return;
     final picked = await showQuickSwitchDialog(context: context, items: sync.items, currentId: _openItem?.id);

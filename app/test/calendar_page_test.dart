@@ -159,7 +159,9 @@ void main() {
     await tester.tap(find.text('交报告').first);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('taskEditor')), findsOneWidget);
-    expect(find.byKey(const Key('pageCalendar')), findsOneWidget);
+    // TaskEditor opens as a standalone fullscreen/right-pane page while Calendar
+    // stays mounted offstage behind it so Back returns cleanly to the month grid.
+    expect(find.byKey(const Key('pageCalendar'), skipOffstage: false), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('taskBack')));
     await tester.pumpAndSettle();

@@ -794,12 +794,17 @@ class PageEditorState extends State<PageEditor> {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     if (!_ready) {
-      return const Column(
-        key: Key('pageNoteEditor'),
-        children: [
-          SizedBox(height: 80),
-          Center(child: CircularProgressIndicator()),
-        ],
+      return Material(
+        color: WallpaperScope.of(context) ? colors.elevated : colors.background,
+        child: const SafeArea(
+          child: Column(
+            key: Key('pageNoteEditor'),
+            children: [
+              SizedBox(height: 80),
+              Center(child: CircularProgressIndicator()),
+            ],
+          ),
+        ),
       );
     }
     final doc = _session.doc;
@@ -830,10 +835,11 @@ class PageEditorState extends State<PageEditor> {
           key: const Key('editorPaper'),
           type: MaterialType.canvas,
           color: WallpaperScope.of(context) ? colors.elevated : colors.background,
-          child: Column(
-            key: const Key('pageNoteEditor'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          child: SafeArea(
+            child: Column(
+              key: const Key('pageNoteEditor'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               _topBar(context, colors, crumbs),
               _findBar(context, colors),
               Expanded(
@@ -968,6 +974,7 @@ class PageEditorState extends State<PageEditor> {
                 ),
               ),
             ],
+            ),
           ),
         ),
       ),

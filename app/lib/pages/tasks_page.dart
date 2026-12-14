@@ -33,8 +33,9 @@ import 'task_quick_add.dart';
 import 'trash_page.dart';
 
 class TasksPage extends StatefulWidget {
-  const TasksPage({super.key, this.onOpenSourcePage});
+  const TasksPage({super.key, this.onOpenTask, this.onOpenSourcePage});
 
+  final void Function(Item task, {bool push, Rect? origin})? onOpenTask;
   final void Function(Item page)? onOpenSourcePage;
 
   @override
@@ -80,6 +81,11 @@ class TasksPageState extends State<TasksPage> {
 
   void openTask(Item item, {bool push = false}) {
     if (!TaskRecord.isTaskItem(item)) return;
+    if (widget.onOpenTask != null) {
+      final origin = push ? null : OpenOrigin.take();
+      widget.onOpenTask!(item, push: push, origin: origin);
+      return;
+    }
     setState(() {
       if (push) {
         if (_stack.isEmpty || _stack.last != item.id) _stack.add(item.id);
