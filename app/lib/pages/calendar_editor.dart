@@ -410,6 +410,8 @@ class CalendarEditorState extends State<CalendarEditor> {
                 children: [
                   for (final days in const [0, 1, 3, 7, 30])
                     FilterChip(
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       label: Text(days == 0 ? tr('当天', 'Same day') : tr('$days 天前', '${days}d before')),
                       selected: _entry.reminders.contains(days),
                       onSelected: (on) {
@@ -424,10 +426,18 @@ class CalendarEditorState extends State<CalendarEditor> {
                         unawaited(flush());
                       },
                     ),
-                  ActionChip(key: const Key('calendarReminderCustom'), label: Text(tr('自定义', 'Custom')), onPressed: _addCustomReminder),
+                  ActionChip(
+                    key: const Key('calendarReminderCustom'),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    label: Text(tr('自定义', 'Custom')),
+                    onPressed: _addCustomReminder,
+                  ),
                   for (final d in _entry.reminders)
                     if (![0, 1, 3, 7, 30].contains(d))
                       InputChip(
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
                         label: Text(tr('$d 天前', '${d}d before')),
                         onDeleted: () {
                           final next = [..._entry.reminders]..remove(d);
@@ -487,6 +497,8 @@ class CalendarEditorState extends State<CalendarEditor> {
           children: [
             for (final freq in RecurFreq.values)
               ChoiceChip(
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
                 label: Text(switch (freq) {
                   RecurFreq.none => tr('不重复', 'Never'),
                   RecurFreq.daily => tr('每天', 'Daily'),
@@ -544,6 +556,8 @@ class CalendarEditorState extends State<CalendarEditor> {
           children: [
             for (final cycle in BillingCycle.values)
               ChoiceChip(
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
                 label: Text(billingCycleLabel(cycle)),
                 selected: billing.cycle == cycle,
                 onSelected: (_) {
@@ -601,6 +615,8 @@ class CalendarEditorState extends State<CalendarEditor> {
           children: [
             for (final s in BillingStatus.values)
               ChoiceChip(
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
                 label: Text(billingStatusLabel(s)),
                 selected: billing.status == s,
                 onSelected: (_) {
@@ -661,6 +677,8 @@ class CalendarEditorState extends State<CalendarEditor> {
           children: [
             for (final mode in CountMode.values)
               ChoiceChip(
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
                 label: Text(switch (mode) {
                   CountMode.both => tr('倒数与累计', 'Countdown & Elapsed'),
                   CountMode.countdown => tr('倒数', 'Countdown'),

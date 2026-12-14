@@ -41,15 +41,21 @@ void main() {
     expect(MotionCurves.emphasizedAccelerate, Curves.easeInCubic);
   });
 
-  test('component metrics follow v0.8.5 desktop tactile geometry and Material 3 on phones', () {
+  test('component metrics follow compact desktop geometry and ergonomic mobile proportions', () {
     const d = Metrics.desktop;
     const m = Metrics.mobile;
-    // Desktop: 32px controls, 42/58 rows, 12px tactile cards, 6px gaps, 14px row pad, 8px control corners.
-    expect([d.control, d.rowOneLine, d.rowTwoLine, d.cardRadius, d.cardGap, d.rowPadH], [32, 42, 58, 12, 6, 14]);
-    expect([d.navItem, d.leadTile, d.controlRadius], [36, 20, 8]);
-    // M3 phone: 48dp touch target, 56/72 list items, 12dp card corner, 8dp gap.
-    expect([m.hitTarget, m.rowOneLine, m.rowTwoLine, m.cardRadius, m.cardGap, m.rowPadH], [48, 56, 72, 12, 8, 16]);
-    expect([m.navItem, m.leadTile, m.appBar, m.icon], [56, 24, 64, 24]);
+    // Desktop: 30px controls, 40/56 rows, 12px tactile cards, 6px gaps, 14px row pad, 8px control corners.
+    expect([d.control, d.rowOneLine, d.rowTwoLine, d.cardRadius, d.cardGap, d.rowPadH], [30, 40, 56, 12, 6, 14]);
+    expect([d.navItem, d.leadTile, d.controlRadius], [32, 20, 8]);
+    // Mobile: 34dp controls, 44dp touch target, 48/64 list rows, 56dp appBar, 56dp M3 drawer items.
+    expect([m.control, m.hitTarget, m.rowOneLine, m.rowTwoLine, m.cardRadius, m.cardGap, m.rowPadH], [34, 44, 48, 64, 12, 8, 16]);
+    expect([m.navItem, m.leadTile, m.appBar, m.icon, m.navIcon], [56, 22, 56, 20, 24]);
+    // Font-aware optical vertical centering offsets cancel Noto/WenKai hhea bias.
+    FontTokens.activePreset = AppFontPreset.noto;
+    expect(FontTokens.opticalCenterDy(14), lessThan(0));
+    FontTokens.activePreset = AppFontPreset.wenkai;
+    expect(FontTokens.opticalCenterDy(14), greaterThan(0));
+    FontTokens.activePreset = AppFontPreset.noto;
     // Three-step tonal surface ladder (sidebar -> canvas -> elevated).
     expect(AppColors.light.sidebar != AppColors.light.canvas, isTrue);
     expect(AppColors.light.canvas != AppColors.light.elevated, isTrue);

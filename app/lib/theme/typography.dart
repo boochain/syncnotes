@@ -102,6 +102,25 @@ abstract final class FontTokens {
     applyHeightToLastDescent: true,
     leadingDistribution: TextLeadingDistribution.even,
   );
+
+  /// Optical vertical offset (px) that brings single-line CJK/Latin glyphs to
+  /// true 50% visual center alongside Material icons and pill/button bounds:
+  /// - Noto Sans SC ships `hhea=(1160,-288)` with `useTypo=False`, placing its
+  ///   CJK glyph center (`+380/1000`) ~`0.056 * fontSize` below geometric center.
+  /// - SyncNotes WenKai ships `hhea=(928,-256)`, placing glyph center slightly high.
+  static double opticalCenterDy(double fontSize) => switch (activePreset) {
+    AppFontPreset.noto => -0.056 * fontSize,
+    AppFontPreset.wenkai => 0.040 * fontSize,
+    AppFontPreset.system => 0.0,
+  };
+
+  /// Asymmetric vertical padding for standard Material buttons so text labels
+  /// sit at exact optical vertical center across all bundled font presets.
+  static EdgeInsets buttonOpticalPadding(double horizontal) => switch (activePreset) {
+    AppFontPreset.noto => EdgeInsets.fromLTRB(horizontal, 0, horizontal, 1.5),
+    AppFontPreset.wenkai => EdgeInsets.fromLTRB(horizontal, 1.0, horizontal, 0),
+    AppFontPreset.system => EdgeInsets.symmetric(horizontal: horizontal, vertical: 0),
+  };
 }
 
 class TypeStyle {
@@ -123,8 +142,7 @@ class TypeStyle {
   );
 
   /// Optically centered single-line style for buttons, pills, tabs and chips.
-  /// Uses 1.2 line-height with even leading so neither Noto Sans SC nor WenKai
-  /// triggers negative leading clipping or baseline drift.
+  /// Uses 1.2 line-height with even leading for clean single-line controls.
   TextStyle get buttonStyle => style.copyWith(
     height: 1.2,
     leadingDistribution: TextLeadingDistribution.even,

@@ -152,19 +152,16 @@ class SettingsPageState extends State<SettingsPage> {
                   key: Key('theme-${ThemeMode.system}'),
                   value: ThemeMode.system,
                   label: context.t('跟随系统', 'System'),
-                  icon: narrow ? null : AppIcons.themeContrast,
                 ),
                 Segment(
                   key: Key('theme-${ThemeMode.light}'),
                   value: ThemeMode.light,
                   label: context.t('浅色', 'Light'),
-                  icon: narrow ? null : AppIcons.lightMode,
                 ),
                 Segment(
                   key: Key('theme-${ThemeMode.dark}'),
                   value: ThemeMode.dark,
                   label: context.t('深色', 'Dark'),
-                  icon: narrow ? null : AppIcons.darkMode,
                 ),
               ],
             ),
@@ -739,7 +736,7 @@ class SettingsPageState extends State<SettingsPage> {
       padding: const EdgeInsets.only(bottom: Space.l),
       child: SurfaceCard(
         child: Padding(
-          padding: const EdgeInsets.all(Space.l),
+          padding: const EdgeInsets.all(Space.m + 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -750,11 +747,11 @@ class SettingsPageState extends State<SettingsPage> {
                     username: name,
                     avatarBytes: sync.userAvatarBytes,
                     avatarColorHex: sync.userAvatarColor,
-                    size: 52,
+                    size: 46,
                     showEditBadge: true,
                     onTap: () => showAvatarPickerDialog(context, sync),
                   ),
-                  const SizedBox(width: Space.l),
+                  const SizedBox(width: Space.m + 2),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -830,7 +827,7 @@ class SettingsPageState extends State<SettingsPage> {
               if (compactAccount) ...[
                 const SizedBox(height: Space.m),
                 Padding(
-                  padding: const EdgeInsets.only(left: 52 + Space.l),
+                  padding: const EdgeInsets.only(left: 46 + Space.m + 2),
                   child: Wrap(
                     spacing: Space.s,
                     runSpacing: Space.xs,

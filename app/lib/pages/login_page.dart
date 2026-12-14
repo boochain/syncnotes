@@ -197,7 +197,7 @@ class _LoginPageState extends State<LoginPage> {
                 constraints: BoxConstraints(minHeight: constraints.maxHeight - margin.vertical),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: split ? 840 : 440),
+                    constraints: BoxConstraints(maxWidth: split ? 780 : 420),
                     // No outline: a soft layered shadow separates the card
                     // from the base (Refactoring UI / Fluent shadow16).
                     child: DecoratedBox(
@@ -221,7 +221,7 @@ class _LoginPageState extends State<LoginPage> {
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    SizedBox(width: 320, child: _brand(colors, split: true)),
+                                    SizedBox(width: 290, child: _brand(colors, split: true)),
                                     Expanded(child: _form(colors)),
                                   ],
                                 ),
@@ -437,7 +437,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
             if (!_busy && !_recovering) ...[
               SizedBox(
-                height: 40,
+                height: 36,
                 child: FilledButton(
                   key: const Key('loginSubmit'),
                   onPressed: () => _run(
@@ -453,7 +453,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
               const SizedBox(height: Space.s),
               SizedBox(
-                height: 40,
+                height: 36,
                 child: OutlinedButton(
                   key: const Key('registerSubmit'),
                   onPressed: () => _run(({required acceptNewPin}) async {
@@ -467,7 +467,7 @@ class _LoginPageState extends State<LoginPage> {
                   child: Text(context.t('注册新账号', 'Create account')),
                 ),
               ),
-              const SizedBox(height: Space.s),
+              const SizedBox(height: Space.xs),
               Align(
                 child: TextButton(
                   key: const Key('showRecover'),
@@ -477,19 +477,21 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ],
             if (!_busy && _recovering) ...[
-              FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(40)),
-                key: const Key('recoverSubmit'),
-                onPressed: () => _run(
-                  ({required acceptNewPin}) => widget.controller.recover(
-                    server: _server.text,
-                    username: _username.text,
-                    recoveryCode: _recovery.text,
-                    newPassword: _newPassword.text,
-                    acceptNewPin: acceptNewPin,
+              SizedBox(
+                height: 36,
+                child: FilledButton(
+                  key: const Key('recoverSubmit'),
+                  onPressed: () => _run(
+                    ({required acceptNewPin}) => widget.controller.recover(
+                      server: _server.text,
+                      username: _username.text,
+                      recoveryCode: _recovery.text,
+                      newPassword: _newPassword.text,
+                      acceptNewPin: acceptNewPin,
+                    ),
                   ),
+                  child: Text(context.t('重置并登录', 'Reset & sign in')),
                 ),
-                child: Text(context.t('重置并登录', 'Reset & sign in')),
               ),
               TextButton(
                 onPressed: () => setState(() => _recovering = false),

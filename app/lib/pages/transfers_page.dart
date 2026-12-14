@@ -456,6 +456,11 @@ class _TransfersPageState extends State<TransfersPage> {
           const SizedBox(width: Space.xs),
           TextButton.icon(
             key: Key('transfer-save-${file.id}'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: FontTokens.buttonOpticalPadding(8),
+              textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+            ),
             onPressed: sync == null
                 ? null
                 : () async {
@@ -466,13 +471,18 @@ class _TransfersPageState extends State<TransfersPage> {
                       ).showSnackBar(SnackBar(content: Text(res.message)));
                     }
                   },
-            icon: Icon(AppIcons.download, size: 15),
+            icon: Icon(AppIcons.download, size: 14),
             label: Text(context.t('另存为', 'Save as')),
           ),
           if (!kIsWeb) ...[
             const SizedBox(width: 4),
             OutlinedButton(
               key: Key('transfer-open-${file.id}'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: FontTokens.buttonOpticalPadding(10),
+                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+              ),
               onPressed: sync == null
                   ? null
                   : () async {
@@ -489,6 +499,11 @@ class _TransfersPageState extends State<TransfersPage> {
             const SizedBox(width: 4),
             OutlinedButton(
               key: Key('transfer-open-${file.id}'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: FontTokens.buttonOpticalPadding(10),
+                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+              ),
               onPressed: sync == null
                   ? null
                   : () async {
@@ -506,6 +521,11 @@ class _TransfersPageState extends State<TransfersPage> {
           const SizedBox(width: Space.xs),
           OutlinedButton.icon(
             key: Key('transfer-attach-${file.id}'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: FontTokens.buttonOpticalPadding(10),
+              textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+            ),
             onPressed: () async {
               final msg = await sync.reattachFileBytes(file);
               if (msg != null && context.mounted) {
@@ -514,7 +534,7 @@ class _TransfersPageState extends State<TransfersPage> {
                 ).showSnackBar(SnackBar(content: Text(msg)));
               }
             },
-            icon: Icon(AppIcons.upload, size: 15),
+            icon: Icon(AppIcons.upload, size: 14),
             label: Text(context.t('补充文件', 'Attach file')),
           ),
         ],

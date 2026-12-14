@@ -6,16 +6,16 @@ import 'colors.dart';
 import 'tokens.dart';
 import 'typography.dart';
 
-/// Native desktop shells use compact density; phone, tablet and web stay at standard density.
+/// Desktop platforms (both native and desktop web browsers) use compact pointer
+/// density; touch phones/tablets stay at mobile ergonomic proportions.
 bool get useCompactDensity =>
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux ||
-        defaultTargetPlatform == TargetPlatform.macOS);
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux ||
+    defaultTargetPlatform == TargetPlatform.macOS;
 
-/// Touch-first platforms keep 48dp padded hit targets; compact desktop uses shrink-wrap.
+/// Touch-first platforms keep generous hit targets; desktop pointer uses shrink-wrap.
 bool get usePaddedTapTargets =>
-    kIsWeb || defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
+    defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
 
 /// Status / navigation bar icons follow the current theme.
 SystemUiOverlayStyle systemOverlayFor(Brightness brightness, AppColors colors) {
@@ -36,11 +36,11 @@ ThemeData buildAppTheme(Brightness brightness) {
   RoundedRectangleBorder rounded(double r, [BorderSide side = BorderSide.none]) =>
       RoundedRectangleBorder(borderRadius: BorderRadius.circular(r), side: side);
   final focused = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(Radii.medium),
+    borderRadius: BorderRadius.circular(Radii.small),
     borderSide: BorderSide(color: colors.accent, width: 2),
   );
   final resting = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(Radii.medium),
+    borderRadius: BorderRadius.circular(Radii.small),
     borderSide: BorderSide.none,
   );
   WidgetStateProperty<Color?> overlay([Color? base]) => WidgetStateProperty.resolveWith((states) {
@@ -52,6 +52,10 @@ ThemeData buildAppTheme(Brightness brightness) {
   final menuShape = rounded(Radii.card, BorderSide(color: cardStroke(colors.isDark)));
   final wash = colors.isDark ? const Color(0x14FFFFFF) : const Color(0x0D000000);
   final buttonHeight = useCompactDensity ? Metrics.desktop.control : Metrics.mobile.control;
+  final buttonTextStyle = AppText.bodyStrong.buttonStyle.copyWith(fontSize: useCompactDensity ? 13 : 13.5);
+  final buttonIconSize = useCompactDensity ? 15.0 : 16.0;
+  final buttonPadH = useCompactDensity ? 12.0 : 14.0;
+  final textButtonPadH = useCompactDensity ? 8.0 : 10.0;
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
@@ -178,6 +182,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
     ),
     switchTheme: SwitchThemeData(
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       trackColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected) ? colors.accentFill : colors.fill,
       ),
@@ -192,11 +197,11 @@ ThemeData buildAppTheme(Brightness brightness) {
       backgroundColor: colors.fill,
       selectedColor: colors.accentContainer,
       side: BorderSide.none,
-      shape: rounded(Radii.pill),
-      labelStyle: AppText.caption.buttonStyle.copyWith(color: colors.text2),
-      secondaryLabelStyle: AppText.caption.buttonStyle.copyWith(color: colors.onAccentContainer),
-      padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
-      labelPadding: const EdgeInsets.symmetric(horizontal: Space.xs),
+      shape: rounded(Radii.small),
+      labelStyle: AppText.caption.buttonStyle.copyWith(color: colors.text2, fontSize: 12.5),
+      secondaryLabelStyle: AppText.caption.buttonStyle.copyWith(color: colors.onAccentContainer, fontSize: 12.5),
+      padding: FontTokens.buttonOpticalPadding(6),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
@@ -230,6 +235,11 @@ ThemeData buildAppTheme(Brightness brightness) {
         foregroundColor: WidgetStatePropertyAll(colors.text2),
         overlayColor: overlay(),
         shape: WidgetStatePropertyAll(rounded(Radii.small)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        minimumSize: WidgetStatePropertyAll(Size.square(useCompactDensity ? 30 : 38)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        alignment: Alignment.center,
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -238,11 +248,14 @@ ThemeData buildAppTheme(Brightness brightness) {
         foregroundColor: colors.onAccent,
         disabledBackgroundColor: colors.fill,
         disabledForegroundColor: colors.text3,
-        minimumSize: Size(64, buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: 0),
+        minimumSize: Size(0, buttonHeight),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        padding: FontTokens.buttonOpticalPadding(buttonPadH),
         alignment: Alignment.center,
-        shape: rounded(Radii.medium),
-        textStyle: AppText.bodyStrong.buttonStyle,
+        iconSize: buttonIconSize,
+        shape: rounded(Radii.small),
+        textStyle: buttonTextStyle,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -250,32 +263,39 @@ ThemeData buildAppTheme(Brightness brightness) {
         foregroundColor: colors.text,
         side: BorderSide.none,
         backgroundColor: wash,
-        minimumSize: Size(64, buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: 0),
+        minimumSize: Size(0, buttonHeight),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        padding: FontTokens.buttonOpticalPadding(buttonPadH),
         alignment: Alignment.center,
-        shape: rounded(Radii.medium),
-        textStyle: AppText.bodyStrong.buttonStyle,
+        iconSize: buttonIconSize,
+        shape: rounded(Radii.small),
+        textStyle: buttonTextStyle,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: colors.accent,
-        minimumSize: Size(56, buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: 0),
+        minimumSize: Size(0, useCompactDensity ? 28 : 34),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        padding: FontTokens.buttonOpticalPadding(textButtonPadH),
         alignment: Alignment.center,
-        shape: rounded(Radii.medium),
-        textStyle: AppText.bodyStrong.buttonStyle,
+        iconSize: buttonIconSize,
+        shape: rounded(Radii.small),
+        textStyle: buttonTextStyle,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
+      isDense: true,
       fillColor: colors.fill,
       hoverColor: colors.hover,
-      hintStyle: AppText.body.style.copyWith(color: colors.text3),
-      labelStyle: AppText.body.style.copyWith(color: colors.text2),
+      hintStyle: AppText.body.style.copyWith(color: colors.text3, fontSize: 13.5),
+      labelStyle: AppText.body.style.copyWith(color: colors.text2, fontSize: 13.5),
       prefixIconColor: colors.text3,
       suffixIconColor: colors.text3,
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s + 2),
+      contentPadding: EdgeInsets.symmetric(horizontal: Space.m, vertical: useCompactDensity ? 9 : 11),
       border: resting,
       enabledBorder: resting,
       disabledBorder: resting,

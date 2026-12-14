@@ -18,14 +18,14 @@ abstract final class LayoutMax {
 
 /// Height scale. Items in the same row share one of these and sit centered.
 abstract final class Sizes {
-  static const compact = 28.0;
-  static const control = 32.0;
-  static const input = 36.0;
-  static const bar = 44.0;
-  static const listRow = 56.0;
-  static const navItem = 36.0;
-  static const navPitch = 40.0;
-  static const iconTile = 36.0;
+  static const compact = 26.0;
+  static const control = 30.0;
+  static const input = 34.0;
+  static const bar = 40.0;
+  static const listRow = 52.0;
+  static const navItem = 32.0;
+  static const navPitch = 36.0;
+  static const iconTile = 32.0;
   static const sidebarWidth = 260.0;
   static const sidebarCollapsedWidth = 56.0;
 }
@@ -97,51 +97,51 @@ class Metrics {
   final double controlRadius;
 
   static const desktop = Metrics._(
-    control: 32,
-    hitTarget: 32,
-    rowOneLine: 42,
-    rowTwoLine: 58,
+    control: 30,
+    hitTarget: 30,
+    rowOneLine: 40,
+    rowTwoLine: 56,
     rowPadH: 14,
-    rowPadV: 9,
+    rowPadV: 8,
     leadTile: 20,
-    leadGlyph: 20,
+    leadGlyph: 19,
     leadGap: 12,
     cardRadius: 12,
     cardGap: 6,
-    panelPadding: 16,
-    sectionGap: 20,
-    icon: 16,
-    navItem: 36,
-    navGap: 4,
+    panelPadding: 14,
+    sectionGap: 18,
+    icon: 15,
+    navItem: 32,
+    navGap: 3,
     navIcon: 18,
-    appBar: 48,
-    trailing: 32,
+    appBar: 44,
+    trailing: 30,
     doneBar: 3,
     controlRadius: 8,
   );
 
   static const mobile = Metrics._(
-    control: 40,
-    hitTarget: 48,
-    rowOneLine: 56,
-    rowTwoLine: 72,
+    control: 34,
+    hitTarget: 44,
+    rowOneLine: 48,
+    rowTwoLine: 64,
     rowPadH: 16,
-    rowPadV: 12,
-    leadTile: 24,
-    leadGlyph: 24,
-    leadGap: 16,
+    rowPadV: 10,
+    leadTile: 22,
+    leadGlyph: 22,
+    leadGap: 14,
     cardRadius: 12,
     cardGap: 8,
-    panelPadding: 16,
-    sectionGap: 24,
-    icon: 24,
+    panelPadding: 14,
+    sectionGap: 20,
+    icon: 20,
     navItem: 56,
     navGap: 0,
     navIcon: 24,
-    appBar: 64,
-    trailing: 40,
+    appBar: 56,
+    trailing: 34,
     doneBar: 4,
-    controlRadius: 20,
+    controlRadius: 17,
   );
 
   static Metrics forWidth(double width) => width >= kWideBreakpoint ? desktop : mobile;

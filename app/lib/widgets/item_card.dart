@@ -235,6 +235,7 @@ class _MenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final fg = entry.danger ? colors.danger : colors.text;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         SizedBox(
           width: iconSize,
@@ -244,11 +245,12 @@ class _MenuRow extends StatelessWidget {
         ),
         SizedBox(width: iconSize > 20 ? Space.l : Space.m),
         Expanded(
-          child: Text(
+          child: OpticalText(
             entry.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.body.style.copyWith(color: fg),
+            style: AppText.body.buttonStyle.copyWith(
+              color: fg,
+              fontSize: iconSize > 20 ? 15 : 13.5,
+            ),
           ),
         ),
         if (submenu) Icon(AppIcons.chevronRight, size: iconSize, color: colors.text3),

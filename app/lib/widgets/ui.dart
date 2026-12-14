@@ -22,6 +22,40 @@ bool get hoverCapable =>
     defaultTargetPlatform == TargetPlatform.linux ||
     defaultTargetPlatform == TargetPlatform.macOS;
 
+/// Single-line label optically centered against neighboring icons and button /
+/// pill containers across Noto Sans SC, SyncNotes WenKai, and system fonts.
+class OpticalText extends StatelessWidget {
+  const OpticalText(
+    this.text, {
+    super.key,
+    required this.style,
+    this.maxLines = 1,
+    this.overflow = TextOverflow.ellipsis,
+    this.textAlign,
+  });
+
+  final String text;
+  final TextStyle style;
+  final int maxLines;
+  final TextOverflow overflow;
+  final TextAlign? textAlign;
+
+  @override
+  Widget build(BuildContext context) {
+    final dy = FontTokens.opticalCenterDy(style.fontSize ?? 14);
+    final label = Text(
+      text,
+      maxLines: maxLines,
+      overflow: overflow,
+      textAlign: textAlign,
+      textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+      style: style,
+    );
+    if (dy == 0) return label;
+    return Transform.translate(offset: Offset(0, dy), child: label);
+  }
+}
+
 /// Large page title with an optional context line and a command bar.
 class PageHeader extends StatelessWidget {
   const PageHeader({
@@ -129,10 +163,10 @@ class PillSegmented<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
-    final height = dense ? Sizes.compact : m.control;
+    final height = dense ? Sizes.compact + 2 : m.control;
     return Container(
       height: height,
-      padding: const EdgeInsets.all(2.5),
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: baseWash(colors),
         borderRadius: BorderRadius.circular(Radii.pill),
@@ -151,34 +185,34 @@ class PillSegmented<T> extends StatelessWidget {
     final on = s.value == selected;
     final fg = on ? colors.text : colors.text2;
     final thumbFill = colors.isDark ? const Color(0xFF2F313A) : colors.elevated;
+    final fontSize = dense ? 12.5 : (height <= 30 ? 12.5 : 13.0);
+    final padH = iconOnly ? 0.0 : (dense ? 9.0 : 10.0);
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (s.icon != null) Icon(s.icon, size: 15, color: on ? colors.accentFill : fg),
-        if (s.icon != null && !iconOnly) const SizedBox(width: Space.xs + 1),
+        if (s.icon != null) Icon(s.icon, size: 14, color: on ? colors.accentFill : fg),
+        if (s.icon != null && !iconOnly) const SizedBox(width: Space.xs),
         if (!iconOnly)
-          Text(
+          OpticalText(
             s.label,
-            textHeightBehavior: FontTokens.buttonTextHeightBehavior,
-            style: (on ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(color: fg, fontSize: 13.5),
+            style: (on ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(color: fg, fontSize: fontSize),
           ),
         if (!iconOnly && s.count != null && s.count! > 0) ...[
-          const SizedBox(width: Space.xs + 1),
+          const SizedBox(width: Space.xs),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? colors.accentContainer : baseWash(colors),
               borderRadius: BorderRadius.circular(Radii.pill),
             ),
-            child: Text(
+            child: OpticalText(
               '${s.count}',
-              textHeightBehavior: FontTokens.buttonTextHeightBehavior,
               style: AppText.label.buttonStyle.copyWith(
                 color: on ? colors.onAccentContainer : colors.text3,
-                fontSize: 11,
+                fontSize: 10.5,
               ),
             ),
           ),
@@ -188,7 +222,7 @@ class PillSegmented<T> extends StatelessWidget {
     content = AnimatedContainer(
       duration: Motion.of(context, Motion.micro),
       curve: MotionCurves.standard,
-      padding: EdgeInsets.symmetric(horizontal: iconOnly ? 0 : Space.m),
+      padding: EdgeInsets.symmetric(horizontal: padH),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: on ? thumbFill : Colors.transparent,
@@ -199,7 +233,7 @@ class PillSegmented<T> extends StatelessWidget {
       child: expand ? FittedBox(fit: BoxFit.scaleDown, child: content) : content,
     );
     if (iconOnly) {
-      final side = height - 5;
+      final side = height - 4;
       content = SizedBox.square(dimension: side, child: content);
     }
     final tap = Semantics(
@@ -226,16 +260,15 @@ class KeyCap extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
       decoration: BoxDecoration(
         color: baseWash(colors),
         borderRadius: BorderRadius.circular(Radii.extraSmall + 1),
         border: Border.all(color: colors.separator.withValues(alpha: 0.7), width: 0.75),
       ),
-      child: Text(
+      child: OpticalText(
         label,
-        textHeightBehavior: FontTokens.buttonTextHeightBehavior,
-        style: AppText.label.buttonStyle.copyWith(color: colors.text3, fontSize: 10.5),
+        style: AppText.label.buttonStyle.copyWith(color: colors.text3, fontSize: 10),
       ),
     );
   }
@@ -290,23 +323,20 @@ class MetaChip extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 3)],
+        if (icon != null) ...[Icon(icon, size: 12.5, color: fg), const SizedBox(width: 3)],
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 200),
-          child: Text(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: OpticalText(
             label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textHeightBehavior: FontTokens.buttonTextHeightBehavior,
-            style: (strong ? AppText.label : AppText.caption).buttonStyle.copyWith(color: fg, fontSize: 12),
+            style: (strong ? AppText.label : AppText.caption).buttonStyle.copyWith(color: fg, fontSize: 11.5),
           ),
         ),
       ],
     );
     if (pill || strong) {
       return Container(
-        height: 24,
-        padding: const EdgeInsets.symmetric(horizontal: Space.s),
+        height: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: isAccent ? colors.accentContainer : baseWash(colors),
@@ -369,16 +399,16 @@ class EmptyState extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 56,
-                height: 56,
+                width: 48,
+                height: 48,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: baseWash(colors),
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(icon, size: 28, color: colors.text3),
+                child: Icon(icon, size: 24, color: colors.text3),
               ),
-              const SizedBox(height: Space.l),
+              const SizedBox(height: Space.m),
               Text(
                 title,
                 textAlign: TextAlign.center,
@@ -616,7 +646,7 @@ class SectionCard extends StatelessWidget {
     final visible = children.where((w) => w is! SizedBox || (w.width != 0 || w.height != 0)).toList();
     if (visible.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(bottom: Space.xl),
+      padding: const EdgeInsets.only(bottom: Space.l),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -768,14 +798,16 @@ class RoundIconButton extends StatelessWidget {
             onTap: onTap,
             child: SizedBox.square(
               dimension: m.control,
-              child: Icon(
-                icon,
-                size: m == Metrics.desktop ? 16 : 20,
-                color: !enabled
-                    ? colors.text3.withValues(alpha: 0.45)
-                    : active
-                    ? colors.onAccentContainer
-                    : colors.text2,
+              child: Center(
+                child: Icon(
+                  icon,
+                  size: m == Metrics.desktop ? 15 : 18,
+                  color: !enabled
+                      ? colors.text3.withValues(alpha: 0.45)
+                      : active
+                      ? colors.onAccentContainer
+                      : colors.text2,
+                ),
               ),
             ),
           ),
@@ -800,34 +832,33 @@ class PrimaryActionChip extends StatelessWidget {
     return Container(
       height: m.control,
       width: compact ? m.control : null,
-      padding: compact ? null : const EdgeInsets.symmetric(horizontal: Space.m + 2),
+      padding: compact ? null : const EdgeInsets.symmetric(horizontal: 11),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: colors.accentFill,
         borderRadius: BorderRadius.circular(compact ? m.control / 2 : Radii.pill),
         boxShadow: colors.isDark
             ? null
-            : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.24), blurRadius: 8, offset: const Offset(0, 2))],
+            : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.22), blurRadius: 6, offset: const Offset(0, 2))],
       ),
       child: compact
           ? Tooltip(
               message: label,
-              child: Icon(AppIcons.add, size: 20, color: colors.onAccent),
+              child: Icon(AppIcons.add, size: 18, color: colors.onAccent),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Icon(AppIcons.add, size: 16, color: colors.onAccent),
-                const SizedBox(width: Space.xs + 1),
-                Text(
+                Icon(AppIcons.add, size: 15, color: colors.onAccent),
+                const SizedBox(width: 4),
+                OpticalText(
                   label,
-                  textHeightBehavior: FontTokens.buttonTextHeightBehavior,
-                  style: AppText.bodyStrong.buttonStyle.copyWith(color: colors.onAccent, fontSize: 13.5),
+                  style: AppText.bodyStrong.buttonStyle.copyWith(color: colors.onAccent, fontSize: 13),
                 ),
                 if (menu) ...[
-                  const SizedBox(width: 3),
-                  Icon(AppIcons.chevronDown, size: 15, color: colors.onAccent.withValues(alpha: 0.88)),
+                  const SizedBox(width: 2),
+                  Icon(AppIcons.chevronDown, size: 14, color: colors.onAccent.withValues(alpha: 0.88)),
                 ],
               ],
             ),

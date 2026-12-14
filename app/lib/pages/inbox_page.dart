@@ -435,7 +435,6 @@ class InboxPageState extends State<InboxPage> {
         : sync.inboxItems(kind: _kind, folderId: _folderId, query: _query, tag: _tag);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final roomy = constraints.maxWidth >= 640;
         final viewToggle = PillSegmented<InboxView>(
           iconOnly: true,
           selected: _view,
@@ -453,7 +452,6 @@ class InboxPageState extends State<InboxPage> {
               Segment(
                 value: f,
                 label: _label(f),
-                icon: roomy ? _filterIcon(f) : null,
                 key: Key('inboxFilter-${f.name}'),
               ),
           ],
@@ -708,26 +706,26 @@ class InboxPageState extends State<InboxPage> {
         key: const Key('inboxSearch'),
         controller: _search,
         focusNode: _searchFocus,
-        style: AppText.body.style.copyWith(color: colors.text),
+        style: AppText.body.style.copyWith(color: colors.text, fontSize: 13.5),
         textAlignVertical: TextAlignVertical.center,
         decoration: InputDecoration(
           hintText: context.t('搜索标题、正文或文件名…', 'Search titles, content, or files…'),
           fillColor: paneFill(context, colors),
-          prefixIcon: Icon(AppIcons.search, size: 17),
-          prefixIconConstraints: const BoxConstraints(minWidth: 36),
+          prefixIcon: Icon(AppIcons.search, size: 16),
+          prefixIconConstraints: const BoxConstraints.tightFor(width: 34, height: Sizes.input),
           suffixIcon: _query.isNotEmpty
               ? IconButton(
                   tooltip: context.t('清除', 'Clear'),
-                  icon: Icon(AppIcons.close, size: 16),
+                  icon: Icon(AppIcons.close, size: 15),
                   onPressed: () => setState(() {
                     _search.clear();
                     _query = '';
                   }),
                 )
               : null,
-          suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 24),
+          suffixIconConstraints: const BoxConstraints.tightFor(width: 32, height: Sizes.input),
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: Space.s),
+          contentPadding: const EdgeInsets.only(right: Space.m),
         ),
         onChanged: (v) => setState(() => _query = v),
       ),
@@ -772,13 +770,6 @@ class InboxPageState extends State<InboxPage> {
     return EmptyState(icon: icon, title: title, message: _hint(_filter), action: action, tint: tint);
   }
 
-  IconData _filterIcon(InboxFilter f) => switch (f) {
-    InboxFilter.all => AppIcons.inbox(),
-    InboxFilter.messages => AppIcons.message,
-    InboxFilter.notes => AppIcons.page,
-    InboxFilter.files => AppIcons.folder,
-  };
-
   Widget _createMenu(AppColors colors, SyncController sync, {bool compact = false}) {
     return PopupMenuButton<String>(
       key: const Key('inboxCreate'),
@@ -813,18 +804,18 @@ class InboxPageState extends State<InboxPage> {
       onSelected: (value) => _onCreate(sync, value),
       itemBuilder: (context) => createMenuEntries(context: context),
       child: Container(
-        width: 56,
-        height: 56,
+        width: 48,
+        height: 48,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: colors.accentFill,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           boxShadow: const [
             BoxShadow(color: Color(0x1F000000), blurRadius: 4, offset: Offset(0, 1)),
             BoxShadow(color: Color(0x28000000), blurRadius: 12, offset: Offset(0, 4)),
           ],
         ),
-        child: Icon(AppIcons.add, size: 24, color: colors.onAccent),
+        child: Icon(AppIcons.add, size: 22, color: colors.onAccent),
       ),
     );
   }
@@ -895,12 +886,14 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
+    final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
+    final btnSize = wide ? 32.0 : 36.0;
     final focused = _focus.hasFocus;
     final ready = widget.controller.text.trim().isNotEmpty && !widget.sending;
     return FrostedBar(
       focused: focused,
-      borderRadius: BorderRadius.circular(26),
-      padding: const EdgeInsets.all(6),
+      borderRadius: BorderRadius.circular(22),
+      padding: const EdgeInsets.all(4),
       child: Row(
         children: [
           PopupMenuButton<String>(
@@ -911,14 +904,14 @@ class _ComposerState extends State<_Composer> {
             onSelected: widget.onCreate,
             itemBuilder: (context) => createMenuEntries(context: context, fileFirst: true),
             child: Container(
-              width: 38,
-              height: 38,
+              width: btnSize,
+              height: btnSize,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: baseWash(colors), shape: BoxShape.circle),
-              child: Icon(AppIcons.add, size: 20, color: colors.text2),
+              child: Icon(AppIcons.add, size: wide ? 18 : 20, color: colors.text2),
             ),
           ),
-          const SizedBox(width: Space.s + 2),
+          const SizedBox(width: Space.s),
           Expanded(
             child: TextField(
               key: const Key('inboxComposer'),
@@ -926,17 +919,18 @@ class _ComposerState extends State<_Composer> {
               focusNode: _focus,
               readOnly: widget.sending,
               textInputAction: TextInputAction.send,
-              style: AppText.body.style.copyWith(color: colors.text, fontSize: 14.5),
+              textAlignVertical: TextAlignVertical.center,
+              style: AppText.body.style.copyWith(color: colors.text, fontSize: 14),
               decoration: InputDecoration(
                 hintText: context.t('快速发送消息…', 'Send a quick message…'),
-                hintStyle: AppText.body.style.copyWith(color: colors.text3, fontSize: 14.5),
+                hintStyle: AppText.body.style.copyWith(color: colors.text3, fontSize: 14),
                 filled: false,
                 isDense: true,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 disabledBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(vertical: Space.s),
+                contentPadding: const EdgeInsets.symmetric(vertical: 6),
               ),
               onSubmitted: (_) => widget.onSend(),
               onEditingComplete: () {},
@@ -953,14 +947,14 @@ class _ComposerState extends State<_Composer> {
                 key: const Key('inboxSend'),
                 onTap: widget.sending ? null : widget.onSend,
                 child: SizedBox(
-                  width: 38,
-                  height: 38,
+                  width: btnSize,
+                  height: btnSize,
                   child: widget.sending
                       ? Padding(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(8),
                           child: CircularProgressIndicator(strokeWidth: 2, color: colors.text3),
                         )
-                      : Icon(AppIcons.send, size: 18, color: ready ? colors.onAccent : colors.text3),
+                      : Icon(AppIcons.send, size: wide ? 16 : 18, color: ready ? colors.onAccent : colors.text3),
                 ),
               ),
             ),

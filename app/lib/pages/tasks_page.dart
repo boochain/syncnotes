@@ -187,10 +187,10 @@ class TasksPageState extends State<TasksPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                height: 44,
+                height: 38,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs + 1),
+                  padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
                   children: [
                     for (final list in SmartList.values)
                       Padding(
@@ -245,7 +245,7 @@ class TasksPageState extends State<TasksPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: 204,
+              width: 184,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: overWall ? Colors.transparent : colors.sidebar.withValues(alpha: colors.isDark ? 0.40 : 0.45),
@@ -349,19 +349,24 @@ class TasksPageState extends State<TasksPage> {
       );
     }
 
-    final search = TextField(
-      key: const Key('taskSearch'),
-      controller: _search,
-      focusNode: _searchFocus,
-      decoration: InputDecoration(
-        hintText: context.t('搜索任务…', 'Search tasks…'),
-        isDense: true,
-        prefixIcon: Icon(AppIcons.search, size: m.icon),
-        prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
-        contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
-        fillColor: paneFill(context, colors),
+    final search = SizedBox(
+      height: Sizes.input,
+      child: TextField(
+        key: const Key('taskSearch'),
+        controller: _search,
+        focusNode: _searchFocus,
+        style: AppText.body.style.copyWith(color: colors.text, fontSize: 13.5),
+        textAlignVertical: TextAlignVertical.center,
+        decoration: InputDecoration(
+          hintText: context.t('搜索任务…', 'Search tasks…'),
+          isDense: true,
+          prefixIcon: Icon(AppIcons.search, size: 16),
+          prefixIconConstraints: const BoxConstraints.tightFor(width: 34, height: Sizes.input),
+          contentPadding: const EdgeInsets.only(right: Space.m),
+          fillColor: paneFill(context, colors),
+        ),
+        onChanged: (v) => setState(() => _query = v),
       ),
-      onChanged: (v) => setState(() => _query = v),
     );
     final sort = PopupMenuButton<TaskSort>(
       key: const Key('taskSort'),
@@ -537,7 +542,7 @@ class TasksPageState extends State<TasksPage> {
                   Text(
                     '$count',
                     maxLines: 1,
-                    style: AppText.headline.style.copyWith(color: valueColor, height: 1.15, fontWeight: FontWeight.w600),
+                    style: AppText.title.style.copyWith(color: valueColor, fontSize: 18, height: 1.15, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 3),
                   Text(
@@ -580,7 +585,7 @@ class TasksPageState extends State<TasksPage> {
 
     if (!wide) {
       return SurfaceCard(
-        padding: const EdgeInsets.all(Space.l),
+        padding: const EdgeInsets.all(Space.m),
         child: Column(
           key: const Key('taskOverview'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -588,12 +593,12 @@ class TasksPageState extends State<TasksPage> {
           children: [
             Row(
               children: [
-                ProgressRing(value: c.overallProgress, size: 36, showPercent: true, color: colors.accentFill),
+                ProgressRing(value: c.overallProgress, size: 34, showPercent: true, color: colors.accentFill),
                 const SizedBox(width: Space.m),
                 Expanded(child: summaryText),
               ],
             ),
-            const SizedBox(height: Space.m - 2),
+            const SizedBox(height: Space.s + 2),
             Divider(height: 1, color: colors.separator),
             const SizedBox(height: Space.xs),
             Row(children: stats),
@@ -602,15 +607,15 @@ class TasksPageState extends State<TasksPage> {
       );
     }
     return SurfaceCard(
-      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s + 2),
       child: Row(
         key: const Key('taskOverview'),
         children: [
-          ProgressRing(value: c.overallProgress, size: 42, showPercent: true, color: colors.accentFill),
+          ProgressRing(value: c.overallProgress, size: 38, showPercent: true, color: colors.accentFill),
           const SizedBox(width: Space.m),
           summaryText,
           const SizedBox(width: Space.l),
-          Container(width: 1, height: 38, color: colors.separator),
+          Container(width: 1, height: 34, color: colors.separator),
           const SizedBox(width: Space.m),
           Expanded(child: Row(children: stats)),
         ],
@@ -1118,48 +1123,47 @@ class _RailItem extends StatelessWidget {
               onTap: onTap,
               borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.medium - 1),
               child: Container(
-                height: compact ? 32 : Sizes.navItem,
-                padding: EdgeInsets.symmetric(horizontal: compact ? Space.m : Space.s + 2),
+                height: compact ? 30 : Sizes.navItem,
+                padding: EdgeInsets.symmetric(horizontal: compact ? 10 : Space.s + 2),
                 child: Row(
                   mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Icon(icon, size: 17, color: iconColor),
-                    const SizedBox(width: Space.s + 2),
+                    Icon(icon, size: 15, color: iconColor),
+                    const SizedBox(width: Space.s),
                     if (compact)
-                      Text(
+                      OpticalText(
                         label,
-                        style: (selected ? AppText.bodyStrong : AppText.body).style.copyWith(
+                        style: (selected ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
                           color: selected ? colors.onAccentContainer : fg,
-                          fontSize: 13,
+                          fontSize: 12.5,
                         ),
                       )
                     else
                       Expanded(
-                        child: Text(
+                        child: OpticalText(
                           label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: (selected ? AppText.bodyStrong : AppText.body).style.copyWith(color: fg, fontSize: 13.5),
+                          style: (selected ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(color: fg, fontSize: 13),
                         ),
                       ),
                     if (showCount) ...[
                       const SizedBox(width: Space.xs + 2),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: danger
                               ? colors.danger.withValues(alpha: 0.13)
                               : (selected ? colors.accentContainer : baseWash(colors)),
                           borderRadius: BorderRadius.circular(Radii.pill),
                         ),
-                        child: Text(
+                        child: OpticalText(
                           '$count',
-                          style: AppText.label.style.copyWith(
+                          style: AppText.label.buttonStyle.copyWith(
                             color: danger
                                 ? colors.danger
                                 : (selected ? colors.onAccentContainer : colors.text3),
-                            fontSize: 11,
-                            height: 1.15,
+                            fontSize: 10.5,
                           ),
                         ),
                       ),

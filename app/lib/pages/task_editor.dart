@@ -310,6 +310,8 @@ class TaskEditorState extends State<TaskEditor> {
                   for (final s in TaskStatus.values)
                     ChoiceChip(
                       key: Key('taskStatus-${s.name}'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       label: Text(statusLabel(s)),
                       selected: _task.status == s,
                       onSelected: (_) => unawaited(_setStatus(s)),
@@ -325,6 +327,8 @@ class TaskEditorState extends State<TaskEditor> {
                   for (final p in TaskImportance.values)
                     ChoiceChip(
                       key: Key('taskImportance-${p.name}'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       label: Text(importanceLabel(p)),
                       selected: _task.importance == p,
                       avatar: CircleAvatar(backgroundColor: _importanceColor(colors, p), radius: 6),
@@ -335,6 +339,8 @@ class TaskEditorState extends State<TaskEditor> {
                     ),
                   FilterChip(
                     key: const Key('taskFlagged'),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
                     label: Text(tr('旗标', 'Flagged')),
                     selected: _task.flagged,
                     onSelected: (v) {
@@ -344,6 +350,8 @@ class TaskEditorState extends State<TaskEditor> {
                   ),
                   FilterChip(
                     key: const Key('taskMilestone'),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
                     label: Text(tr('里程碑', 'Milestone')),
                     selected: _task.milestone,
                     onSelected: (v) {
@@ -416,6 +424,8 @@ class TaskEditorState extends State<TaskEditor> {
                   for (final m in ProgressMode.values)
                     ChoiceChip(
                       key: Key('taskProgressMode-${m.name}'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       label: Text(progressModeLabel(m)),
                       selected: _task.progressMode == m,
                       onSelected: (_) {

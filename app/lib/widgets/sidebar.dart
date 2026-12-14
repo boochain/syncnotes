@@ -297,19 +297,19 @@ class AppSidebar extends StatelessWidget {
             onTap: onQuickSwitch,
             borderRadius: BorderRadius.circular(radius),
             child: Container(
-              height: wide ? Sizes.control + 2 : 44,
+              height: wide ? Sizes.control + 2 : 38,
               padding: EdgeInsets.symmetric(horizontal: wide ? Space.s + 2 : Space.l),
               child: Row(
                 children: [
                   SizedBox(
                     width: wide ? 20 : 24,
-                    child: Icon(AppIcons.search, size: wide ? 17 : 22, color: colors.text3),
+                    child: Icon(AppIcons.search, size: wide ? 16 : 20, color: colors.text3),
                   ),
                   SizedBox(width: wide ? Space.s + 2 : Space.m),
                   Expanded(
-                    child: Text(
+                    child: OpticalText(
                       context.t('搜索…', 'Search…'),
-                      style: AppText.body.style.copyWith(color: colors.text3, fontSize: 13.5),
+                      style: AppText.body.buttonStyle.copyWith(color: colors.text3, fontSize: 13),
                     ),
                   ),
                   if (wide) const KeyCap('Ctrl K'),
@@ -358,11 +358,9 @@ class AppSidebar extends StatelessWidget {
           SizedBox(width: 20, child: Icon(AppIcons.pageAdd, size: 18, color: colors.text3)),
           const SizedBox(width: Space.s + 2),
           Expanded(
-            child: Text(
+            child: OpticalText(
               context.t('新建第一个页面', 'Create first page'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.body.style.copyWith(color: colors.text3),
+              style: AppText.body.buttonStyle.copyWith(color: colors.text3, fontSize: 13),
             ),
           ),
         ],
@@ -484,12 +482,11 @@ class AppSidebar extends StatelessWidget {
                 color: danger ? colors.danger.withValues(alpha: 0.14) : colors.accentContainer,
                 borderRadius: BorderRadius.circular(Radii.pill),
               ),
-              child: Text(
+              child: OpticalText(
                 count > 99 ? '99+' : '$count',
-                style: AppText.label.style.copyWith(
+                style: AppText.label.buttonStyle.copyWith(
                   color: danger ? colors.danger : colors.onAccentContainer,
-                  fontSize: 11,
-                  height: 1.1,
+                  fontSize: 10.5,
                 ),
               ),
             );
@@ -516,12 +513,11 @@ class AppSidebar extends StatelessWidget {
                 icon,
                 SizedBox(width: wide ? Space.m - 2 : Space.m),
                 Expanded(
-                  child: Text(
+                  child: OpticalText(
                     dest.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: (wide ? (on ? AppText.bodyStrong : AppText.body) : AppText.bodyStrong).style.copyWith(
+                    style: (wide ? (on ? AppText.bodyStrong : AppText.body) : AppText.bodyStrong).buttonStyle.copyWith(
                       color: wide || on ? colors.text : colors.text2,
+                      fontSize: wide ? 13.5 : 14,
                     ),
                   ),
                 ),
@@ -576,11 +572,12 @@ class AppSidebar extends StatelessWidget {
             ),
             SizedBox(width: wide ? Space.s + 2 : Space.m),
             Expanded(
-              child: Text(
+              child: OpticalText(
                 entry.item.displayTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(color: on ? colors.text : colors.text2),
+                style: (on ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
+                  color: on ? colors.text : colors.text2,
+                  fontSize: wide ? 13.5 : 14,
+                ),
               ),
             ),
             if (entry.hasChildren)

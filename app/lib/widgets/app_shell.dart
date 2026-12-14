@@ -728,8 +728,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   }
 
   Widget _narrowBar(AppColors colors, SyncController? sync) {
-    return SizedBox(
-      height: Metrics.mobile.appBar,
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: Metrics.mobile.appBar),
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -771,12 +771,17 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(
-              padding: const EdgeInsets.only(left: Space.xs),
+              padding: const EdgeInsets.only(left: Space.s),
               child: IconButton(
                 key: const Key('openDrawer'),
                 iconSize: 24,
                 tooltip: context.t('打开菜单', 'Open menu'),
                 icon: Icon(AppIcons.menu, color: colors.text),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(40),
+                  fixedSize: const Size.square(40),
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: toggleSidebar,
               ),
             ),
@@ -784,12 +789,17 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
           Align(
             alignment: Alignment.centerRight,
             child: Padding(
-              padding: const EdgeInsets.only(right: Space.xs),
+              padding: const EdgeInsets.only(right: Space.s),
               child: IconButton(
                 key: const Key('narrowSearch'),
                 iconSize: 24,
                 tooltip: context.t('搜索', 'Search'),
                 icon: Icon(AppIcons.search, color: colors.text),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(40),
+                  fixedSize: const Size.square(40),
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: _quickSwitch,
               ),
             ),

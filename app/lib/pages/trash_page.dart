@@ -286,20 +286,24 @@ class TrashPageState extends State<TrashPage> {
   }
 
   Widget _searchField() {
-    final m = Metrics.of(context);
-    return TextField(
-      key: const Key('trashSearch'),
-      controller: _search,
-      focusNode: _searchFocus,
-      decoration: InputDecoration(
-        hintText: context.t('搜索已删除的条目…', 'Search deleted items…'),
-        prefixIcon: Icon(AppIcons.search, size: m.icon),
-        prefixIconConstraints: BoxConstraints(minWidth: m.control, minHeight: m.control),
-        contentPadding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
-        isDense: true,
-        fillColor: paneFill(context, AppColors.ofContext(context)),
+    return SizedBox(
+      height: Sizes.input,
+      child: TextField(
+        key: const Key('trashSearch'),
+        controller: _search,
+        focusNode: _searchFocus,
+        style: AppText.body.style.copyWith(color: AppColors.ofContext(context).text, fontSize: 13.5),
+        textAlignVertical: TextAlignVertical.center,
+        decoration: InputDecoration(
+          hintText: context.t('搜索已删除的条目…', 'Search deleted items…'),
+          prefixIcon: Icon(AppIcons.search, size: 16),
+          prefixIconConstraints: const BoxConstraints.tightFor(width: 34, height: Sizes.input),
+          contentPadding: const EdgeInsets.only(right: Space.m),
+          isDense: true,
+          fillColor: paneFill(context, AppColors.ofContext(context)),
+        ),
+        onChanged: (_) => setState(() {}),
       ),
-      onChanged: (_) => setState(() {}),
     );
   }
 

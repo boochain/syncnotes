@@ -703,14 +703,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             key: const Key('calendarToday'),
             onTap: _goToday,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.m),
+              padding: const EdgeInsets.symmetric(horizontal: Space.s + 2),
               child: Center(
-                child: Text(
+                child: OpticalText(
                   tr('今天', 'Today'),
-                  textHeightBehavior: FontTokens.buttonTextHeightBehavior,
                   style: AppText.bodyStrong.buttonStyle.copyWith(
                     color: colors.text,
-                    fontSize: 13.5,
+                    fontSize: wide ? 12.5 : 13,
                   ),
                 ),
               ),
@@ -776,14 +775,15 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   }
 
   Widget _navArrow(AppColors colors, IconData icon, String tooltip, VoidCallback onTap) {
+    final m = Metrics.of(context);
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
-          width: Metrics.of(context).control,
-          height: Metrics.of(context).control,
-          child: Icon(icon, size: Metrics.of(context).icon + 2, color: colors.text2),
+          width: m == Metrics.desktop ? 28 : 32,
+          height: m.control,
+          child: Center(child: Icon(icon, size: m == Metrics.desktop ? 16 : 18, color: colors.text2)),
         ),
       ),
     );

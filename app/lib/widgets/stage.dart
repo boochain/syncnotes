@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import 'ui.dart';
 import 'wallpaper.dart';
 
 /// The content stage: a rounded card that floats on the shell layer, never
@@ -64,12 +65,11 @@ class SelectMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final text = Text(
+    final text = OpticalText(
       label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: (selected ? AppText.bodyStrong : AppText.body).style.copyWith(
+      style: (selected ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
         color: selected ? colors.onAccentContainer : colors.text,
+        fontSize: 13,
       ),
     );
     return Padding(
