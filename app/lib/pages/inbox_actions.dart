@@ -389,66 +389,6 @@ Future<String?> promptText({
   }
 }
 
-Future<({String name, int? size})?> promptFileMeta(BuildContext context) async {
-  final name = TextEditingController();
-  final size = TextEditingController();
-  try {
-    final ok = await showOverlayCard<bool>(
-      context: context,
-      builder: (context) {
-        final colors = AppColors.ofContext(context);
-        return OverlayCard(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('添加文件', style: AppText.title.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.s),
-              Text(
-                '只填写名称时不会上传文件内容。要从本机选择文件，请使用收件箱的「添加文件」。',
-                style: AppText.caption.style.copyWith(color: colors.text2),
-              ),
-              const SizedBox(height: Space.m),
-              TextField(
-                key: const Key('fileNameField'),
-                controller: name,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: '文件名'),
-              ),
-              const SizedBox(height: Space.s),
-              TextField(
-                key: const Key('fileSizeField'),
-                controller: size,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '大小（字节，可选）'),
-              ),
-              const SizedBox(height: Space.m),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-                  FilledButton(
-                    key: const Key('fileCreateSubmit'),
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('添加'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-    if (ok != true) return null;
-    final n = name.text.trim();
-    if (n.isEmpty) return null;
-    return (name: n, size: int.tryParse(size.text.trim()));
-  } finally {
-    name.dispose();
-    size.dispose();
-  }
-}
-
 /// Edit the tags of one item. Suggestions come from tags already in use.
 Future<List<String>?> showTagEditor({
   required BuildContext context,

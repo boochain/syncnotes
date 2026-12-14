@@ -83,8 +83,8 @@ class _TransfersPageState extends State<TransfersPage> {
             if (issues.isEmpty)
               Text(
                 context.t(
-                  '• 服务器 /health 连通正常\n• 加密分片传输（4 MB 断点续传）就绪\n• 所有已登记文件均包含完整附件引用',
-                  '• Server /health reachable\n• Sealed 4 MB resumable chunk transport ready\n• All active file records have valid blob attachments',
+                  '• 服务器连通正常\n• 加密断点续传通道就绪\n• 当前没有异常传输任务',
+                  '• Server /health reachable\n• Encrypted resumable transfer channel ready\n• No transfer errors',
                 ),
                 style: AppText.body.style.copyWith(color: colors.text2),
               )
@@ -121,7 +121,7 @@ class _TransfersPageState extends State<TransfersPage> {
     );
   }
 
-  List<String> _inlineIssues(SyncController? sync, List<TransferJob> active, List<Item> files) {
+  List<String> _inlineIssues(SyncController? sync, List<TransferJob> active) {
     if (sync == null) return const [];
     final issues = <String>[];
     if (sync.pinChallenge != null) {
@@ -138,8 +138,8 @@ class _TransfersPageState extends State<TransfersPage> {
     if (sync.status == SyncStatus.offline && queued > 0) {
       issues.add(
         tr(
-          '当前处于离线状态：$queued 个文件已安全保存在本机队列，恢复连接后自动断点续传。',
-          'Offline: $queued transfer(s) are safely staged locally and will auto-resume when online.',
+          '当前处于离线状态：$queued 个文件已加入待传队列，恢复连接后自动断点续传。',
+          'Offline: $queued transfer(s) queued locally and will auto-resume when online.',
         ),
       );
     }
@@ -149,17 +149,6 @@ class _TransfersPageState extends State<TransfersPage> {
         tr(
           '${failed.length} 个传输失败：${diagnoseTransferError(failed.first.error)}',
           '${failed.length} failed transfer(s): ${diagnoseTransferError(failed.first.error)}',
-        ),
-      );
-    }
-    final metaOnly = files
-        .where((f) => f.payload['blob_id'] == null || '${f.payload['blob_id']}'.isEmpty)
-        .length;
-    if (metaOnly > 0) {
-      issues.add(
-        tr(
-          '$metaOnly 个条目仅有文件名而没有文件内容，可点击条目右侧「补充文件」上传内容。',
-          '$metaOnly file item(s) have metadata only; click "Attach file" on the row to upload bytes.',
         ),
       );
     }
@@ -175,7 +164,12 @@ class _TransfersPageState extends State<TransfersPage> {
     final failedCount = active.where((j) => j.phase == TransferPhase.error).length;
     final doneCount = jobs.where((j) => j.phase == TransferPhase.done).length;
     final files = (sync?.items.values ?? const <Item>[])
-        .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active)
+        .where(
+          (i) =>
+              i.type == 'file' &&
+              i.lifecycle == Lifecycle.active &&
+              (sync?.transfers.activeUploadForItem(i.id) == null),
+        )
         .toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final wide = PageInsets.isWide(MediaQuery.sizeOf(context));
@@ -185,10 +179,10 @@ class _TransfersPageState extends State<TransfersPage> {
         ? 'Active ${active.length} · Files ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}'
         : '进行中 ${active.length} · 文件 ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}';
     final transferFooter = context.t(
-      '并发 2 路上传、3 路下载；4 MB 密封分片，网络中断后自动从断点续传。',
-      '2 concurrent uploads, 3 downloads; 4 MB sealed chunks with automatic breakpoint resume.',
+      '支持多选或直接拖入窗口上传 · 网络中断后自动断点续传。',
+      'Select multiple files or drag & drop to upload · Auto-resumes on reconnect.',
     );
-    final issues = _inlineIssues(sync, active, files);
+    final issues = _inlineIssues(sync, active);
 
     return PageFrame(
       pageKey: const Key('pageTransfers'),
@@ -257,11 +251,18 @@ class _TransfersPageState extends State<TransfersPage> {
             child: active.isEmpty && files.isEmpty && issues.isEmpty
                 ? EmptyState(
                     icon: AppIcons.transfers(),
-                    title: context.t('没有传输', 'No transfers yet'),
+                    title: context.t('还没有文件', 'No files yet'),
                     message: context.t(
-                      '点击右上角「上传文件」、直接把文件拖进窗口，或从手机系统分享发送到这里。',
-                      'Click "Upload", drag files anywhere into the window, or share from another app.',
+                      '选择文件即可直接上传，也可以把文件直接拖进窗口或从手机系统分享发送。',
+                      'Pick files to upload directly, drag files into the window, or share from another app.',
                     ),
+                    action: sync == null
+                        ? null
+                        : FilledButton.icon(
+                            onPressed: () => _uploadFiles(sync),
+                            icon: Icon(AppIcons.upload, size: 16),
+                            label: Text(context.t('上传文件', 'Upload files')),
+                          ),
                     tint: 'file',
                   )
                 : ListView(
@@ -453,28 +454,50 @@ class _TransfersPageState extends State<TransfersPage> {
       ),
       titleTrailing: [
         if (ready) ...[
-          const SizedBox(width: Space.xs),
-          TextButton.icon(
-            key: Key('transfer-save-${file.id}'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 28),
-              padding: FontTokens.buttonOpticalPadding(8),
-              textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+          if (kIsWeb) ...[
+            const SizedBox(width: Space.xs),
+            OutlinedButton.icon(
+              key: Key('transfer-open-${file.id}'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: FontTokens.buttonOpticalPadding(10),
+                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+              ),
+              onPressed: sync == null
+                  ? null
+                  : () async {
+                      final res = await sync.saveFileToDevice(file);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text(res.message)));
+                      }
+                    },
+              icon: Icon(AppIcons.download, size: 14),
+              label: Text(context.t('下载', 'Download')),
             ),
-            onPressed: sync == null
-                ? null
-                : () async {
-                    final res = await sync.saveFileToDevice(file);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text(res.message)));
-                    }
-                  },
-            icon: Icon(AppIcons.download, size: 14),
-            label: Text(context.t('另存为', 'Save as')),
-          ),
-          if (!kIsWeb) ...[
+          ] else ...[
+            const SizedBox(width: Space.xs),
+            TextButton.icon(
+              key: Key('transfer-save-${file.id}'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: FontTokens.buttonOpticalPadding(8),
+                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+              ),
+              onPressed: sync == null
+                  ? null
+                  : () async {
+                      final res = await sync.saveFileToDevice(file);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text(res.message)));
+                      }
+                    },
+              icon: Icon(AppIcons.download, size: 14),
+              label: Text(context.t('另存为', 'Save as')),
+            ),
             const SizedBox(width: 4),
             OutlinedButton(
               key: Key('transfer-open-${file.id}'),
@@ -495,27 +518,6 @@ class _TransfersPageState extends State<TransfersPage> {
                     },
               child: Text(context.t('打开', 'Open')),
             ),
-          ] else ...[
-            const SizedBox(width: 4),
-            OutlinedButton(
-              key: Key('transfer-open-${file.id}'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 28),
-                padding: FontTokens.buttonOpticalPadding(10),
-                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
-              ),
-              onPressed: sync == null
-                  ? null
-                  : () async {
-                      final res = await sync.saveFileToDevice(file);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(res.message)));
-                      }
-                    },
-              child: Text(context.t('下载', 'Download')),
-            ),
           ],
         ] else if (sync != null) ...[
           const SizedBox(width: Space.xs),
@@ -535,7 +537,17 @@ class _TransfersPageState extends State<TransfersPage> {
               }
             },
             icon: Icon(AppIcons.upload, size: 14),
-            label: Text(context.t('补充文件', 'Attach file')),
+            label: Text(context.t('重新上传', 'Re-upload')),
+          ),
+          const SizedBox(width: 2),
+          IconButton(
+            key: Key('transfer-delete-${file.id}'),
+            tooltip: context.t('移入回收站', 'Move to Trash'),
+            iconSize: 15,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            padding: EdgeInsets.zero,
+            onPressed: () => sync.trashItem(file.id),
+            icon: Icon(AppIcons.trash(), color: colors.text3),
           ),
         ],
       ],
@@ -546,10 +558,7 @@ class _TransfersPageState extends State<TransfersPage> {
             if (size.isNotEmpty) size,
             if (file.pending) context.t('待同步', 'Pending sync'),
             if (ext.isNotEmpty) ext.toUpperCase(),
-            if (ready)
-              context.t('已同步附件', 'Ready')
-            else
-              context.t('缺少文件内容（仅元数据）', 'Missing bytes (metadata only)'),
+            if (!ready) context.t('上次未传完', 'Upload incomplete'),
           ].join(' · '),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,

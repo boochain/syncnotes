@@ -14,6 +14,7 @@ class TransferJob {
     required this.blobId,
     required this.total,
     this.itemId,
+    this.parentId,
     this.mime,
     this.done = 0,
   });
@@ -22,7 +23,8 @@ class TransferJob {
   final TransferDirection direction;
   final String name;
   final String blobId;
-  final String? itemId;
+  String? itemId;
+  final String? parentId;
   final String? mime;
   int total;
   int done;
@@ -71,8 +73,8 @@ class TransferQueue {
     this.maxDownloadSlots = maxDownloads,
   });
 
-  static const maxUploads = 1;
-  static const maxDownloads = 2;
+  static const maxUploads = 2;
+  static const maxDownloads = 3;
 
   final int maxUploadSlots;
   final int maxDownloadSlots;
@@ -90,6 +92,30 @@ class TransferQueue {
         job.phase != TransferPhase.done &&
         job.phase != TransferPhase.error,
   );
+
+  TransferJob? activeUploadForItem(String itemId) {
+    for (final job in jobs) {
+      if (job.direction == TransferDirection.upload &&
+          job.itemId == itemId &&
+          !job.cancelled &&
+          job.phase != TransferPhase.done) {
+        return job;
+      }
+    }
+    return null;
+  }
+
+  TransferJob? cancel(String id) {
+    for (var i = 0; i < jobs.length; i++) {
+      final job = jobs[i];
+      if (job.id == id) {
+        job.cancelled = true;
+        jobs.removeAt(i);
+        return job;
+      }
+    }
+    return null;
+  }
 
   /// Move queued jobs into the active set until the slot caps are full.
   List<TransferJob> claim() {
@@ -147,18 +173,6 @@ class TransferQueue {
       }
     }
     return count;
-  }
-
-  bool cancel(String id) {
-    for (var i = 0; i < jobs.length; i++) {
-      final job = jobs[i];
-      if (job.id == id) {
-        job.cancelled = true;
-        jobs.removeAt(i);
-        return true;
-      }
-    }
-    return false;
   }
 
   int clearFinished() {

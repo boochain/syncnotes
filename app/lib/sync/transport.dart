@@ -273,6 +273,8 @@ class Transport {
     required String path,
     required List<int> plaintext,
     Map<String, String> headers = const {},
+    Duration sendTimeout = requestTimeout,
+    Duration receiveTimeout = const Duration(seconds: 60),
   }) async {
     if (_sessionKey == null || sessionId == null) {
       await open();
@@ -287,8 +289,8 @@ class Transport {
     } else {
       req.bodyBytes = sealed;
     }
-    final res = await _timed(_http.send(req));
-    final bytes = await _timed(res.stream.toBytes(), const Duration(seconds: 60));
+    final res = await _timed(_http.send(req), sendTimeout);
+    final bytes = await _timed(res.stream.toBytes(), receiveTimeout);
     return (
       status: res.statusCode,
       headers: {for (final e in res.headers.entries) e.key.toLowerCase(): e.value},

@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
+import '../sync/transfers.dart';
 import '../tasks/model.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
@@ -275,9 +276,9 @@ class InboxPageState extends State<InboxPage> {
                 if (size.isNotEmpty) '${context.t('大小', 'Size')}：$size',
                 if (item.payload['mime'] != null) 'MIME：${item.payload['mime']}',
                 if (hasBlob)
-                  context.t('文件内容已就绪，可下载另存为或用系统程序打开。', 'Attachment ready to download or open.')
+                  context.t('文件已就绪，可下载另存为或用系统程序打开。', 'File ready to download or open.')
                 else
-                  context.t('此条目尚未包含文件内容（仅元数据），点击「补充文件」即可上传。', 'Metadata-only record. Click "Attach file" to upload content.'),
+                  context.t('此文件此前未上传完成，可重新选择上传或移入回收站。', 'This file did not finish uploading. Re-upload or move to Trash.'),
               ].join('\n'),
               style: AppText.body.style.copyWith(color: colors.text2),
             ),
@@ -314,7 +315,7 @@ class InboxPageState extends State<InboxPage> {
                         },
                         child: Text(context.t('用系统程序打开', 'Open with app')),
                       ),
-                  ] else
+                  ] else ...[
                     TextButton(
                       key: const Key('fileAttachButton'),
                       onPressed: () async {
@@ -327,8 +328,18 @@ class InboxPageState extends State<InboxPage> {
                           ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
                         }
                       },
-                      child: Text(context.t('补充文件内容', 'Attach file')),
+                      child: Text(context.t('重新上传', 'Re-upload')),
                     ),
+                    TextButton(
+                      onPressed: () async {
+                        final sync = AppScope.maybeOf(context);
+                        if (sync == null) return;
+                        Navigator.pop(context);
+                        await sync.trashItem(item.id);
+                      },
+                      child: Text(context.t('删除', 'Delete')),
+                    ),
+                  ],
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: Text(context.t('关闭', 'Close')),
@@ -538,8 +549,22 @@ class InboxPageState extends State<InboxPage> {
           gutter,
           showComposer ? 92 : Space.xl,
         );
+        final pendingUploads = sync == null ||
+                (_filter != InboxFilter.all && _filter != InboxFilter.files) ||
+                _query.trim().isNotEmpty ||
+                _tag != null
+            ? const <TransferJob>[]
+            : sync.transfers.jobs
+                .where(
+                  (j) =>
+                      j.direction == TransferDirection.upload &&
+                      j.phase != TransferPhase.done &&
+                      j.itemId == null &&
+                      j.parentId == _folderId,
+                )
+                .toList();
         final Widget list;
-        if (rows.isEmpty) {
+        if (rows.isEmpty && pendingUploads.isEmpty) {
           final loading =
               sync != null &&
               sync.items.isEmpty &&
@@ -550,7 +575,7 @@ class InboxPageState extends State<InboxPage> {
                   padding: EdgeInsets.only(bottom: showComposer ? 72 : 0),
                   child: _emptyState(colors, sync),
                 );
-        } else if (_view == InboxView.canvas) {
+        } else if (_view == InboxView.canvas && rows.isNotEmpty) {
           list = InboxCanvas(
             items: rows,
             sync: sync,
@@ -565,6 +590,7 @@ class InboxPageState extends State<InboxPage> {
         } else {
           list = _ItemList(
             items: rows,
+            uploading: pendingUploads,
             motion: _motion,
             drawn: _motion.merge(
               rows,
@@ -1089,6 +1115,7 @@ class _StatusLine extends StatelessWidget {
 class _ItemList extends StatelessWidget {
   const _ItemList({
     required this.items,
+    this.uploading = const [],
     required this.motion,
     required this.drawn,
     required this.sync,
@@ -1103,6 +1130,7 @@ class _ItemList extends StatelessWidget {
   });
 
   final List<Item> items;
+  final List<TransferJob> uploading;
   final KeyedListMotion<Item> motion;
   final List<({Item item, String key})> drawn;
   final SyncController? sync;
@@ -1207,6 +1235,25 @@ class _ItemList extends StatelessWidget {
             padding: padding,
             sliver: SliverMainAxisGroup(
               slivers: [
+                if (uploading.isNotEmpty)
+                  SliverMainAxisGroup(
+                    slivers: [
+                      SliverPersistentHeader(
+                        pinned: false,
+                        delegate: _SectionHeader(
+                          context.t('上传中', 'Uploading'),
+                          uploading.length,
+                          maxWidth: maxWidth,
+                        ),
+                      ),
+                      SliverList.builder(
+                        itemCount: uploading.length,
+                        itemBuilder: (context, i) => constrain(
+                          _UploadingRow(job: uploading[i], sync: sync),
+                        ),
+                      ),
+                    ],
+                  ),
                 if (pinned.isNotEmpty) section(context.t('置顶', 'Pinned'), pinned),
                 if (folders.isNotEmpty) section(context.t('文件夹', 'Folders'), folders),
                 for (final b in DateBucket.values)
@@ -1381,6 +1428,9 @@ class _InboxRow extends StatelessWidget {
 
     final urgent = item.priority == ItemPriority.urgent;
     final time = item.createdAt == 0 && item.updatedAt == 0 ? '' : relativeTime(_ItemList.stamp(item), now: now);
+    final activeUpload = item.isFile && item.payload['blob_id'] == null
+        ? sync?.transfers.activeUploadForItem(item.id)
+        : null;
     final meta = <String>[
       if (item.priority != ItemPriority.standard && !urgent) priorityLabel(item.priority),
       ?domain,
@@ -1388,7 +1438,12 @@ class _InboxRow extends StatelessWidget {
       if (item.isFolder && time.isNotEmpty) time,
       if (item.isFile && ext.isNotEmpty && ext.length <= 5) ext,
       if (item.isFile && item.fileSize != null) formatFileSize(item.fileSize),
-      if (item.isFile && item.payload['blob_id'] == null) context.t('仅元数据', 'Metadata only'),
+      if (activeUpload != null)
+        activeUpload.phase == TransferPhase.error
+            ? context.t('上传失败', 'Upload failed')
+            : context.t('上传中 ${(activeUpload.fraction * 100).round()}%', 'Uploading ${(activeUpload.fraction * 100).round()}%')
+      else if (item.isFile && item.payload['blob_id'] == null)
+        context.t('上次未传完', 'Incomplete'),
       if (item.pending) context.t('待同步', 'Pending sync'),
       for (final tag in itemTags(item)) '#$tag',
       if (path != null && path.isNotEmpty) path,
@@ -1705,7 +1760,7 @@ List<PopupMenuEntry<String>> createMenuEntries({BuildContext? context, bool file
       ],
     ),
   );
-  final file = item('file', 'inboxCreateFile', AppIcons.attach, tr('添加文件', 'Upload files'));
+  final file = item('file', 'inboxCreateFile', AppIcons.upload, tr('上传文件', 'Upload files'));
   return [
     if (fileFirst) file,
     item('note', 'inboxCreateNote', AppIcons.page, tr('新建页面', 'New page')),
@@ -1713,4 +1768,97 @@ List<PopupMenuEntry<String>> createMenuEntries({BuildContext? context, bool file
     item('folder', 'inboxCreateFolder', AppIcons.folderAdd, tr('新建文件夹', 'New folder')),
     if (!fileFirst) file,
   ];
+}
+
+class _UploadingRow extends StatelessWidget {
+  const _UploadingRow({required this.job, required this.sync});
+
+  final TransferJob job;
+  final SyncController? sync;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    final isError = job.phase == TransferPhase.error;
+    final rate = formatRate(job.bytesPerSecond);
+    final pct = job.total > 0 ? '${(job.fraction * 100).round()}%' : '';
+    final statusText = switch (job.phase) {
+      TransferPhase.queued => sync?.status == SyncStatus.offline
+          ? context.t('等待联网上传', 'Waiting for network')
+          : context.t('等待上传', 'Queued'),
+      TransferPhase.active => [
+        context.t('上传中', 'Uploading'),
+        if (pct.isNotEmpty) pct,
+        if (rate.isNotEmpty) rate,
+      ].join(' · '),
+      TransferPhase.error => diagnoseTransferError(job.error),
+      TransferPhase.done => context.t('已完成', 'Completed'),
+    };
+    return Padding(
+      padding: EdgeInsets.only(bottom: m.cardGap),
+      child: SurfaceCard(
+        key: Key('inboxUploading-${job.id}'),
+        child: ItemRowContent(
+          lead: Center(
+            child: Icon(
+              AppIcons.upload,
+              size: m.leadGlyph,
+              color: isError ? colors.danger : colors.accent,
+            ),
+          ),
+          title: Text(
+            job.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: RowText.title(context).copyWith(color: colors.text),
+          ),
+          titleTrailing: [
+            if (isError && sync != null) ...[
+              const SizedBox(width: Space.xs),
+              TextButton(
+                onPressed: () => sync!.retryTransfer(job.id),
+                child: Text(context.t('重试', 'Retry')),
+              ),
+            ],
+            if (sync != null)
+              IconButton(
+                tooltip: context.t('取消上传', 'Cancel upload'),
+                iconSize: 15,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                onPressed: () => sync!.cancelTransfer(job.id),
+                icon: Icon(Icons.close_rounded, color: colors.text3),
+              ),
+          ],
+          secondary: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(Radii.pill),
+                child: LinearProgressIndicator(
+                  minHeight: 3.5,
+                  value: job.total == 0 && job.phase == TransferPhase.active ? null : job.fraction,
+                  color: isError ? colors.danger : null,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  statusText,
+                  if (job.total > 0) formatFileSize(job.total),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: RowText.secondary(context).copyWith(
+                  color: isError ? colors.danger : colors.text2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

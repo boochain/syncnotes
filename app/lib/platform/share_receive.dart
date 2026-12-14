@@ -68,8 +68,13 @@ Future<int> saveShared(SyncController sync, SharedPayload p) async {
     count++;
   }
   for (final f in p.files) {
-    await sync.ingestLocalFile(name: f.name, path: f.path, size: f.size, mime: f.mime);
-    count++;
+    try {
+      await sync.ingestLocalFile(name: f.name, path: f.path, size: f.size, mime: f.mime);
+      count++;
+    } catch (_) {
+      // Skip unreadable/expired temporary share files instead of creating
+      // broken metadata-only shell entries.
+    }
   }
   return count;
 }

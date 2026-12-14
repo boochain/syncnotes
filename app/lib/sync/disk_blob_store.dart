@@ -56,6 +56,38 @@ class DiskBlobStore implements BlobStore {
   }
 
   @override
+  Future<int?> stageStream({
+    required String id,
+    required Stream<List<int>> stream,
+    int? maxBytes,
+  }) async {
+    await root.create(recursive: true);
+    final target = _file(id);
+    final sink = target.openWrite();
+    var total = 0;
+    try {
+      await for (final chunk in stream) {
+        total += chunk.length;
+        if (maxBytes != null && total > maxBytes) {
+          throw StateError('文件超过 4 GB 上限');
+        }
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      return total;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      if (await target.exists()) {
+        await target.delete();
+      }
+      rethrow;
+    }
+  }
+
+  @override
   Future<List<int>> readRange(String id, int start, int endExclusive) async {
     final file = _file(id);
     final raf = await file.open();

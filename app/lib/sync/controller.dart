@@ -747,57 +747,86 @@ class SyncController extends ChangeNotifier {
     );
   }
 
-  /// Copy a local file into the blob cache and queue an upload.
-  /// A missing path falls back to a metadata-only item.
-  Future<Item> ingestLocalFile({
+  /// Stage real file bytes locally and queue a resumable upload.
+  ///
+  /// The `file` item is created atomically only after upload completes so
+  /// neither this device nor other devices ever see a half-baked "metadata-only"
+  /// shell record.
+  Future<TransferJob> ingestLocalFile({
     required String name,
     String? path,
     List<int>? bytes,
+    Stream<List<int>>? stream,
     int? size,
     String? mime,
     String? parentId,
   }) async {
+    if (size != null && size > maxFileBytes) {
+      throw StateError(tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit'));
+    }
     final store = await _fileStore();
     final blobId = _uuid.v4();
-    final staged = await store.stage(id: blobId, path: path, bytes: bytes);
+    int? staged;
+    try {
+      if (bytes != null) {
+        staged = await store.stage(id: blobId, bytes: bytes);
+      } else {
+        if (path != null && path.isNotEmpty) {
+          staged = await store.stage(id: blobId, path: path);
+        }
+        if (staged == null && stream != null) {
+          staged = await store.stageStream(
+            id: blobId,
+            stream: stream,
+            maxBytes: maxFileBytes,
+          );
+        }
+      }
+    } catch (_) {
+      await store.delete(blobId);
+      rethrow;
+    }
     if (staged == null) {
-      return createFile(name: name, size: size, mime: mime, parentId: parentId);
+      await store.delete(blobId);
+      throw StateError(tr('无法读取文件「$name」', 'Could not read "$name"'));
     }
     if (staged > maxFileBytes) {
       await store.delete(blobId);
-      throw StateError('文件超过 4 GB 上限');
+      throw StateError(tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit'));
     }
-    final item = await enqueueRecord(
-      type: 'file',
-      parentId: parentId,
-      payload: {
-        'title': name,
-        'filename': name,
-        'name': name,
-        'size': staged,
-        'mime': ?mime,
-        'priority': 'default',
-        'done': false,
-      },
-    );
-    transfers.add(TransferJob(
+    final job = transfers.add(TransferJob(
       id: _uuid.v4(),
       direction: TransferDirection.upload,
       name: name,
       blobId: blobId,
-      itemId: item.id,
+      parentId: parentId,
       mime: mime,
       total: staged,
     ));
     await _saveUploads();
     notifyListeners();
     _kickTransfers();
-    return item;
+    return job;
   }
 
-  /// Persist uploads that have not been attached yet, so a restart resumes
-  /// them. Without this, quitting mid-upload left a file entry whose bytes
-  /// never reached the server.
+  /// Stage an [XFile] across all platforms (native file path copy on desktop,
+  /// zero-OOM `openRead()` streaming on Android `content://` URIs and Web).
+  Future<TransferJob> ingestXFile(XFile xfile, {String? parentId}) async {
+    final len = await xfile.length();
+    if (len > maxFileBytes) {
+      throw StateError(tr('${xfile.name} 超过 4 GB 上限', '${xfile.name} exceeds 4 GB limit'));
+    }
+    return ingestLocalFile(
+      name: xfile.name,
+      path: kIsWeb ? null : xfile.path,
+      stream: xfile.openRead(),
+      size: len,
+      mime: xfile.mimeType,
+      parentId: parentId,
+    );
+  }
+
+  /// Persist uploads that have not completed yet so a restart resumes them.
   Future<void> _saveUploads() async {
     if (session == null || local == null) return;
     await local!.saveUploads([
@@ -807,6 +836,7 @@ class SyncController extends ChangeNotifier {
             'id': job.id,
             'blob_id': job.blobId,
             'item_id': ?job.itemId,
+            'parent_id': ?job.parentId,
             'name': job.name,
             'mime': ?job.mime,
             'total': job.total,
@@ -823,6 +853,7 @@ class SyncController extends ChangeNotifier {
       final blobId = row['blob_id'];
       final total = row['total'];
       final itemId = row['item_id'];
+      final parentId = row['parent_id'];
       if (blobId is! String || total is! int || transfers.tracks(blobId)) continue;
       final item = itemId is String ? items[itemId] : null;
       if (item != null && item.payload['blob_id'] == blobId) continue;
@@ -833,6 +864,7 @@ class SyncController extends ChangeNotifier {
         name: row['name'] is String ? row['name'] as String : blobId,
         blobId: blobId,
         itemId: itemId is String ? itemId : null,
+        parentId: parentId is String ? parentId : null,
         mime: row['mime'] is String ? row['mime'] as String : null,
         total: total,
       ));
@@ -845,8 +877,8 @@ class SyncController extends ChangeNotifier {
     final blob = item.payload['blob_id'];
     if (blob is! String || blob.isEmpty) {
       return tr(
-        '该条目仅有文件名称，尚未附加文件内容。可点击「补充文件」重新上传。',
-        'This item has metadata only (no file bytes). Use "Attach file" to upload bytes.',
+        '该文件尚未上传完成，可点击右侧「重新上传」重新选择上传。',
+        'This file did not finish uploading. Use "Re-upload" to upload it again.',
       );
     }
     if (kIsWeb) {
@@ -875,7 +907,7 @@ class SyncController extends ChangeNotifier {
     if (blob is! String || blob.isEmpty) {
       return (
         ok: false,
-        message: tr('该条目还没有上传文件内容（仅元数据）', 'File content has not been uploaded yet'),
+        message: tr('该文件尚未上传完成', 'This file has not finished uploading'),
       );
     }
     final bytes = await blobBytes(blob);
@@ -901,8 +933,9 @@ class SyncController extends ChangeNotifier {
     return (ok: true, message: '${tr('已保存', 'Saved')}: $where');
   }
 
-  /// Opens native multi-file picker, performs pre-flight size/empty/network
-  /// validation, stages bytes, and queues resumable chunked uploads.
+  /// Opens native multi-file picker, validates sizes, stages bytes via
+  /// streaming (supporting Android `content://`, Web, and Desktop), and queues
+  /// resumable chunked uploads immediately.
   Future<String?> pickAndUploadFiles({String? parentId}) async {
     final picked = FileUploadPickHook.debugPick != null
         ? await FileUploadPickHook.debugPick!()
@@ -928,27 +961,7 @@ class SyncController extends ChangeNotifier {
             ),
           );
         }
-        if (len == 0) {
-          warnings.add(tr('${xfile.name} 是 0 字节空文件', '${xfile.name} is an empty 0-byte file'));
-        }
-        if (kIsWeb || xfile.path.isEmpty) {
-          final bytes = await xfile.readAsBytes();
-          await ingestLocalFile(
-            name: xfile.name,
-            bytes: bytes,
-            size: bytes.length,
-            mime: xfile.mimeType,
-            parentId: parentId,
-          );
-        } else {
-          await ingestLocalFile(
-            name: xfile.name,
-            path: xfile.path,
-            size: len,
-            mime: xfile.mimeType,
-            parentId: parentId,
-          );
-        }
+        await ingestXFile(xfile, parentId: parentId);
         added++;
       } catch (e) {
         warnings.add('${xfile.name}: $e');
@@ -960,13 +973,13 @@ class SyncController extends ChangeNotifier {
       if (status == SyncStatus.offline) {
         parts.add(
           tr(
-            '已暂存 $added 个文件到本地队列；当前离线，联网后将自动断点上传',
-            'Staged $added file(s) locally; upload will start automatically when online',
+            '已加入待传队列（$added 个文件），联网后自动上传',
+            'Queued $added file(s); will upload automatically when online',
           ),
         );
       } else {
         parts.add(
-          tr('已开始上传 $added 个文件', 'Uploading $added file(s)'),
+          tr('正在上传 $added 个文件', 'Uploading $added file(s)'),
         );
       }
     }
@@ -976,25 +989,49 @@ class SyncController extends ChangeNotifier {
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
-  /// Attaches real file bytes to a metadata-only file record (`blob_id == null`).
+  /// Re-uploads bytes for an existing incomplete file record left from an older version.
   Future<String?> reattachFileBytes(Item item) async {
     final xfile = FileUploadPickHook.debugPick != null
         ? (await FileUploadPickHook.debugPick!()).firstOrNull
         : await openFile();
     if (xfile == null) return null;
-    final bytes = await xfile.readAsBytes();
-    if (bytes.length > maxFileBytes) {
+    final len = await xfile.length();
+    if (len > maxFileBytes) {
       return tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit');
     }
-    final ok = await attachBlobToItem(
-      itemId: item.id,
-      bytes: bytes,
+    final store = await _fileStore();
+    final blobId = _uuid.v4();
+    int? staged;
+    try {
+      if (!kIsWeb && xfile.path.isNotEmpty) {
+        staged = await store.stage(id: blobId, path: xfile.path);
+      }
+      staged ??= await store.stageStream(
+        id: blobId,
+        stream: xfile.openRead(),
+        maxBytes: maxFileBytes,
+      );
+    } catch (_) {
+      await store.delete(blobId);
+      rethrow;
+    }
+    if (staged == null) {
+      await store.delete(blobId);
+      return tr('无法读取文件', 'Could not read file');
+    }
+    transfers.add(TransferJob(
+      id: _uuid.v4(),
+      direction: TransferDirection.upload,
       name: xfile.name,
+      blobId: blobId,
+      itemId: item.id,
       mime: xfile.mimeType,
-    );
-    return ok
-        ? tr('已补充文件内容并加入上传队列', 'Attached file bytes and queued upload')
-        : tr('无法附加文件内容', 'Could not attach file bytes');
+      total: staged,
+    ));
+    await _saveUploads();
+    _paintTransfers(force: true);
+    _kickTransfers();
+    return tr('已开始重新上传', 'Re-upload started');
   }
 
   /// Proactive health check for uploads, downloads, proxy limits, and local cache.
@@ -1021,14 +1058,20 @@ class SyncController extends ChangeNotifier {
     for (final f in failed.take(3)) {
       findings.add('${f.name}：${diagnoseTransferError(f.error)}');
     }
-    final metaOnly = items.values
-        .where((i) => i.type == 'file' && i.lifecycle == Lifecycle.active && (i.payload['blob_id'] == null || '${i.payload['blob_id']}'.isEmpty))
+    final incomplete = items.values
+        .where(
+          (i) =>
+              i.type == 'file' &&
+              i.lifecycle == Lifecycle.active &&
+              (i.payload['blob_id'] == null || '${i.payload['blob_id']}'.isEmpty) &&
+              transfers.activeUploadForItem(i.id) == null,
+        )
         .toList();
-    if (metaOnly.isNotEmpty) {
+    if (incomplete.isNotEmpty) {
       findings.add(
         tr(
-          '发现 ${metaOnly.length} 个文件仅有名称记录、缺少文件内容（可点击条目右侧「补充文件」修复）。',
-          'Found ${metaOnly.length} metadata-only file record(s) without binary content (use "Attach file" to fix).',
+          '发现 ${incomplete.length} 个历史未上传完成的旧记录，可在文件列表右侧重新上传或删除。',
+          'Found ${incomplete.length} incomplete legacy file record(s); re-upload or remove them in the list.',
         ),
       );
     }
@@ -1072,7 +1115,13 @@ class SyncController extends ChangeNotifier {
   }
 
   void cancelTransfer(String id) {
-    if (transfers.cancel(id)) {
+    final cancelled = transfers.cancel(id);
+    if (cancelled != null) {
+      if (cancelled.direction == TransferDirection.upload &&
+          cancelled.phase != TransferPhase.done &&
+          items[cancelled.itemId]?.payload['blob_id'] != cancelled.blobId) {
+        unawaited(_fileStore().then((s) => s.delete(cancelled.blobId)));
+      }
       unawaited(_saveUploads());
       notifyListeners();
       _kickTransfers();
@@ -1265,19 +1314,33 @@ class SyncController extends ChangeNotifier {
       if (!have.contains(index)) {
         final chunk = await store.readRange(job.blobId, offset, end);
         if (chunk.length != end - offset) {
-          throw StateError('本地暂存的文件不完整，请重新添加');
+          throw StateError('本地暂存的文件不完整，请重新选择上传');
         }
-        await _blobAuthed((access) => api.putChunk(
-              access: access,
-              id: job.blobId,
-              index: index,
-              bytes: chunk,
-            ));
+        var attempt = 0;
+        while (true) {
+          try {
+            await _blobAuthed((access) => api.putChunk(
+                  access: access,
+                  id: job.blobId,
+                  index: index,
+                  bytes: chunk,
+                ));
+            break;
+          } catch (e) {
+            attempt++;
+            final fatal = e is BlobException && (e.status == 400 || e.status == 403 || e.status == 413);
+            if (job.cancelled || fatal || attempt >= 3) rethrow;
+            if (!inFlutterTest) {
+              await Future<void>.delayed(Duration(seconds: attempt));
+            }
+          }
+        }
       }
       offset = end;
       job.note(offset, DateTime.now());
       _paintTransfers();
     }
+    if (job.cancelled) return;
     if (!finished) {
       await _blobAuthed((access) => api.complete(access: access, id: job.blobId));
     }
@@ -1286,7 +1349,28 @@ class SyncController extends ChangeNotifier {
       await enqueueUpdate(itemId, payload: {
         'blob_id': job.blobId,
         'size': job.total,
+        'filename': job.name,
+        'title': job.name,
+        'name': job.name,
+        'mime': ?job.mime,
+        'local_only_bytes': false,
       });
+    } else if (itemId == null) {
+      final createdItem = await enqueueRecord(
+        type: 'file',
+        parentId: job.parentId,
+        payload: {
+          'title': job.name,
+          'filename': job.name,
+          'name': job.name,
+          'size': job.total,
+          'mime': ?job.mime,
+          'blob_id': job.blobId,
+          'priority': 'default',
+          'done': false,
+        },
+      );
+      job.itemId = createdItem.id;
     }
   }
 

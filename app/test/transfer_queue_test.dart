@@ -3,9 +3,9 @@ import 'package:syncnotes/platform/discovery.dart';
 import 'package:syncnotes/sync/transfers.dart';
 
 void main() {
-  test('one upload and two downloads run, the rest stay queued', () {
+  test('two uploads and three downloads run concurrently, the rest stay queued', () {
     final queue = TransferQueue();
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 4; i++) {
       queue.add(TransferJob(
         id: 'up$i',
         direction: TransferDirection.upload,
@@ -14,7 +14,7 @@ void main() {
         total: 10,
       ));
     }
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 4; i++) {
       queue.add(TransferJob(
         id: 'down$i',
         direction: TransferDirection.download,
@@ -24,8 +24,8 @@ void main() {
       ));
     }
     final first = queue.claim();
-    expect(first.where((j) => j.direction == TransferDirection.upload), hasLength(1));
-    expect(first.where((j) => j.direction == TransferDirection.download), hasLength(2));
+    expect(first.where((j) => j.direction == TransferDirection.upload), hasLength(2));
+    expect(first.where((j) => j.direction == TransferDirection.download), hasLength(3));
     expect(queue.jobs.where((j) => j.phase == TransferPhase.queued), hasLength(3));
 
     queue.succeed(first.firstWhere((j) => j.direction == TransferDirection.upload));

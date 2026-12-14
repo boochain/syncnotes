@@ -1,8 +1,10 @@
 import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../l10n/strings.dart';
 import '../platform/support.dart';
 import '../sync/controller.dart';
 import '../theme/app_icons.dart';
@@ -26,36 +28,33 @@ class FileDropZone extends StatefulWidget {
 class FileDropZoneState extends State<FileDropZone> {
   bool _over = false;
 
-  bool get _enabled => widget.enabled ?? isDesktop;
+  bool get _enabled => widget.enabled ?? (isDesktop || kIsWeb);
 
-  /// 处理拖进来的文件（测试也直接调用）。返回成功添加的条目数。
+  /// 处理拖进来的文件（测试也直接调用）。返回成功开始上传的条目数。
   Future<int> handleFiles(List<XFile> files, {SyncController? sync}) async {
     if (widget.onDropped != null) return widget.onDropped!(files);
     final controller = sync ?? widget.sync ?? AppScope.maybeOf(context);
     if (controller == null) return 0;
     var count = 0;
     for (final f in files) {
-      int? len;
       try {
-        len = await f.length();
-      } catch (_) {
+        await controller.ingestXFile(f);
+        count++;
+      } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('无法读取 ${f.name}（文件夹暂不支持拖放）')),
+            SnackBar(content: Text(context.t('无法读取 ${f.name}（暂不支持拖放文件夹）', 'Could not read ${f.name}'))),
           );
         }
-        continue;
       }
-      String? mime;
-      try {
-        mime = f.mimeType;
-      } catch (_) {}
-      await controller.ingestLocalFile(name: f.name, path: f.path, size: len, mime: mime);
-      count++;
     }
     if (mounted && count > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已添加 $count 个文件，正在排队上传')),
+        SnackBar(
+          content: Text(
+            context.t('正在上传 $count 个文件', 'Uploading $count file(s)'),
+          ),
+        ),
       );
     }
     return count;
@@ -93,9 +92,9 @@ class FileDropZoneState extends State<FileDropZone> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       Icon(AppIcons.upload, size: 36, color: colors.accent),
                       const SizedBox(height: Space.m),
-                      Text('松开以添加文件', style: AppText.title.style.copyWith(color: colors.text)),
+                      Text(context.t('松开即可上传文件', 'Drop files to upload'), style: AppText.title.style.copyWith(color: colors.text)),
                       const SizedBox(height: Space.xs),
-                      Text('文件内容会排队上传', style: AppText.caption.style.copyWith(color: colors.text3)),
+                      Text(context.t('支持多选，自动断点续传', 'Multiple files supported with auto-resume'), style: AppText.caption.style.copyWith(color: colors.text3)),
                     ]),
                   ),
                 ),

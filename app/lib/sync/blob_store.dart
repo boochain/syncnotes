@@ -6,6 +6,14 @@ abstract class BlobStore {
   /// when the source path is missing and no bytes were given.
   Future<int?> stage({required String id, String? path, List<int>? bytes});
 
+  /// Stream chunks directly into the store without loading the full file into
+  /// memory (essential for Android `content://` URIs and large files).
+  Future<int?> stageStream({
+    required String id,
+    required Stream<List<int>> stream,
+    int? maxBytes,
+  });
+
   Future<List<int>> readRange(String id, int start, int endExclusive);
 
   Future<void> writeAt(String id, int offset, List<int> bytes);
@@ -28,6 +36,26 @@ class MemoryBlobStore implements BlobStore {
     if (bytes == null) return null;
     _files[id] = Uint8List.fromList(bytes);
     return bytes.length;
+  }
+
+  @override
+  Future<int?> stageStream({
+    required String id,
+    required Stream<List<int>> stream,
+    int? maxBytes,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in stream) {
+      total += chunk.length;
+      if (maxBytes != null && total > maxBytes) {
+        throw StateError('文件超过 4 GB 上限');
+      }
+      builder.add(chunk);
+    }
+    final data = builder.takeBytes();
+    _files[id] = data;
+    return data.length;
   }
 
   @override

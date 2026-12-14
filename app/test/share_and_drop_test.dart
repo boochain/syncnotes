@@ -1,9 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:syncnotes/app.dart';
+import 'package:syncnotes/pages/inbox_page.dart';
+import 'package:syncnotes/pages/transfers_page.dart';
 import 'package:syncnotes/platform/share_out.dart';
 import 'package:syncnotes/platform/share_receive.dart';
 import 'package:syncnotes/sync/blob_store.dart';
@@ -71,18 +76,17 @@ void main() {
     expect(count, 2);
     final items = sync.items.values.toList();
     expect(items.any((i) => i.type == 'message' && i.bodyText.contains('从其它应用分享的一段话')), isTrue);
-    final file = items.firstWhere((i) => i.type == 'file');
-    expect(file.payload['filename'], 'photo.jpg');
-    expect(file.payload['size'], disk.lengthSync());
-    expect(file.payload['local_only_bytes'], isNot(true));
+    // Upload-first: no half-baked metadata-only file record is created before upload finishes.
+    expect(items.where((i) => i.type == 'file'), isEmpty);
     expect(sync.transfers.jobs, hasLength(1));
     expect(sync.transfers.jobs.single.direction, TransferDirection.upload);
+    expect(sync.transfers.jobs.single.name, 'photo.jpg');
     expect(sync.transfers.jobs.single.total, disk.lengthSync());
     final stored = await sync.debugFiles!.readRange(sync.transfers.jobs.single.blobId, 0, disk.lengthSync());
     expect(String.fromCharCodes(stored), 'shared-bytes');
   });
 
-  testWidgets('saveShared keeps metadata when the shared path is missing', (tester) async {
+  testWidgets('saveShared skips missing paths instead of creating metadata-only shells', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final sync = testSync(prefs);
@@ -93,22 +97,91 @@ void main() {
         files: [(name: 'missing.jpg', path: '/no/such/syncnotes-share.jpg', size: 4, mime: 'image/jpeg')],
       ),
     );
-    expect(count, 1);
-    final file = sync.items.values.single;
-    expect(file.payload['local_only_bytes'], isTrue);
+    expect(count, 0);
+    expect(sync.items, isEmpty);
     expect(sync.transfers.jobs, isEmpty);
   });
 
-  test('dropped files become metadata-only file items', () async {
+  test('Android content:// XFile streams into DiskBlobStore with zero metadata-only shells', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final sync = testSync(prefs);
+    final dir = Directory.systemTemp.createTempSync('sn-content-uri-');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final store = DiskBlobStore(dir);
+    final sync = testSync(prefs, files: store);
     addTearDown(sync.dispose);
-    final item = await sync.createFile(name: 'note.txt', size: 2, mime: 'text/plain');
-    expect(item.type, 'file');
-    expect(item.payload['filename'], 'note.txt');
-    expect(item.payload['size'], 2);
-    expect(item.payload['local_only_bytes'], isTrue);
+
+    final payload = Uint8List.fromList(utf8.encode('android-content-stream-bytes'));
+    final xfile = _FakeContentXFile(
+      bytes: payload,
+      name: 'invoice.pdf',
+      mimeType: 'application/pdf',
+      path: 'content://com.android.providers.downloads.documents/document/42',
+    );
+    final job = await sync.ingestXFile(xfile);
+    expect(job.name, 'invoice.pdf');
+    expect(job.total, payload.length);
+    expect(job.itemId, isNull);
+    expect(sync.items.values.where((i) => i.type == 'file'), isEmpty);
+    expect(store.hasComplete(job.blobId, payload.length), isTrue);
+    expect(
+      utf8.decode(await store.readRange(job.blobId, 0, payload.length)),
+      'android-content-stream-bytes',
+    );
+
+    // Cancelling cleans up staged bytes and leaves zero ghost items.
+    sync.cancelTransfer(job.id);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(sync.transfers.jobs, isEmpty);
+    expect(store.hasComplete(job.blobId, payload.length), isFalse);
+  });
+
+  testWidgets('pending upload renders cleanly in TransfersPage and InboxPage without metadata-only warnings', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final sync = testSync(prefs)..status = SyncStatus.online;
+    addTearDown(sync.dispose);
+
+    final job = await sync.ingestLocalFile(
+      name: 'slides.pptx',
+      bytes: utf8.encode('deck-bytes'),
+      mime: 'application/vnd.ms-powerpoint',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppScope(
+          controller: sync,
+          child: const Scaffold(body: TransfersPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(Key('transfer-job-${job.id}')), findsOneWidget);
+    expect(find.text('slides.pptx'), findsOneWidget);
+    expect(find.textContaining('仅元数据'), findsNothing);
+    expect(find.textContaining('补充文件'), findsNothing);
+    expect(find.byKey(const Key('transferIssueBanner')), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppScope(
+          controller: sync,
+          child: const Scaffold(body: InboxPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('inboxUploading-${job.id}')), findsOneWidget);
+    expect(find.text('slides.pptx'), findsOneWidget);
   });
 
   testWidgets('file drop zone reports files through the test hook', (tester) async {
@@ -153,4 +226,43 @@ void main() {
     expect(captured?.text, '可分享的正文');
     expect(captured?.subject, '标题');
   });
+}
+
+/// Mirrors `file_selector_android` XFile: non-existent `content://` path paired
+/// with real display [name] and readable [openRead] byte stream.
+class _FakeContentXFile extends XFile {
+  _FakeContentXFile({
+    required Uint8List bytes,
+    required String name,
+    required String path,
+    String? mimeType,
+  }) : _bytes = bytes,
+       _name = name,
+       _path = path,
+       _mimeType = mimeType,
+       super(path, name: name, mimeType: mimeType, bytes: bytes, length: bytes.length);
+
+  final Uint8List _bytes;
+  final String _name;
+  final String _path;
+  final String? _mimeType;
+
+  @override
+  String get name => _name;
+
+  @override
+  String get path => _path;
+
+  @override
+  String? get mimeType => _mimeType;
+
+  @override
+  Future<int> length() async => _bytes.length;
+
+  @override
+  Stream<Uint8List> openRead([int? start, int? end]) {
+    final s = start ?? 0;
+    final e = end ?? _bytes.length;
+    return Stream<Uint8List>.value(Uint8List.sublistView(_bytes, s, e));
+  }
 }

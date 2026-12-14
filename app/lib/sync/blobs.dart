@@ -30,6 +30,9 @@ class BlobApi {
   BlobApi(this.transport);
   final Transport transport;
 
+  static const _metaTimeout = Duration(seconds: 30);
+  static const _chunkTimeout = Duration(seconds: 120);
+
   Future<Map<String, dynamic>> create({
     required String access,
     required String id,
@@ -44,7 +47,7 @@ class BlobApi {
       'content_type': contentType ?? 'application/octet-stream',
       'id': id,
     }));
-    return _json('POST', '/v1/blobs', plain);
+    return _json('POST', '/v1/blobs', plain, sendTimeout: _metaTimeout);
   }
 
   Future<void> putChunk({
@@ -54,7 +57,7 @@ class BlobApi {
     required List<int> bytes,
   }) async {
     final path = '/v1/blobs/$id/chunks/$index';
-    await _json('PUT', path, chunkPlaintext(access, bytes));
+    await _json('PUT', path, chunkPlaintext(access, bytes), sendTimeout: _chunkTimeout);
   }
 
   Future<Map<String, dynamic>> complete({
@@ -63,7 +66,7 @@ class BlobApi {
   }) async {
     final path = '/v1/blobs/$id/complete';
     final plain = utf8.encode(jsonEncode({'authorization': 'Bearer $access'}));
-    return _json('POST', path, plain);
+    return _json('POST', path, plain, sendTimeout: _metaTimeout);
   }
 
   Future<BlobDownload> download({
@@ -79,7 +82,14 @@ class BlobApi {
       headers['Range'] = 'bytes=$start-$end';
     }
     final plain = utf8.encode(jsonEncode({'authorization': 'Bearer $access'}));
-    final res = await transport.exchange(method: 'GET', path: path, plaintext: plain, headers: headers);
+    final res = await transport.exchange(
+      method: 'GET',
+      path: path,
+      plaintext: plain,
+      headers: headers,
+      sendTimeout: _metaTimeout,
+      receiveTimeout: _chunkTimeout,
+    );
     if (res.status >= 400) {
       throw BlobException(res.status, _errorText(res.body));
     }
@@ -97,8 +107,18 @@ class BlobApi {
     return BlobDownload(bytes: bytes, total: total, start: rangeStart, end: rangeEnd);
   }
 
-  Future<Map<String, dynamic>> _json(String method, String path, List<int> plain) async {
-    final res = await transport.exchange(method: method, path: path, plaintext: plain);
+  Future<Map<String, dynamic>> _json(
+    String method,
+    String path,
+    List<int> plain, {
+    Duration sendTimeout = _metaTimeout,
+  }) async {
+    final res = await transport.exchange(
+      method: method,
+      path: path,
+      plaintext: plain,
+      sendTimeout: sendTimeout,
+    );
     if (res.status >= 400) {
       throw BlobException(res.status, _errorText(res.body));
     }
