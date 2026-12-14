@@ -1,9 +1,9 @@
 name: syncnotes
 description: "SyncNotes - 多设备实时同步笔记/消息"
 publish_to: "none"
-# Product version on this rewrite branch. Build number 36 follows 0.9.2+35
+# Product version on this rewrite branch. Build number 37 follows 0.9.3+36
 # (and 0.8.5+32) so Android one-tap upgrades over the official cert work seamlessly.
-version: 0.9.3+36
+version: 0.9.4+37
 
 environment:
   sdk: ^3.12.2
