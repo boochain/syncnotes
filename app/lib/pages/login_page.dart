@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -27,7 +28,7 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final _server = TextEditingController(text: 'http://127.0.0.1:7700');
+  late final TextEditingController _server = TextEditingController(text: _initialServerUrl());
   final _username = TextEditingController();
   final _password = TextEditingController();
   final _recovery = TextEditingController();
@@ -35,6 +36,18 @@ class _LoginPageState extends State<LoginPage> {
   bool _recovering = false;
   bool _busy = false;
   String? _error;
+
+  String _initialServerUrl() {
+    final saved = widget.controller.prefs.getString('syncnotes9.last_server');
+    if (saved != null && saved.trim().isNotEmpty) return saved.trim();
+    if (kIsWeb) {
+      final origin = Uri.base.origin;
+      if (origin.startsWith('http://') || origin.startsWith('https://')) {
+        return origin;
+      }
+    }
+    return 'http://127.0.0.1:7700';
+  }
 
   @override
   void dispose() {
@@ -52,13 +65,16 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      await action(acceptNewPin: false);
-    } on PinMismatch catch (e) {
-      final accept = await _confirmPin(e);
-      if (accept == true) {
-        await action(acceptNewPin: true);
-      } else {
-        rethrow;
+      try {
+        await action(acceptNewPin: false);
+      } on PinMismatch catch (e) {
+        if (!mounted) return;
+        final accept = await _confirmPin(e);
+        if (accept == true) {
+          await action(acceptNewPin: true);
+        } else {
+          if (mounted) setState(() => _error = e.toString());
+        }
       }
     } on ApiError catch (e) {
       if (mounted) {

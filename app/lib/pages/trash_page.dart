@@ -424,7 +424,7 @@ class TrashPageState extends State<TrashPage> {
                             children: [
                               if (sync != null)
                                 IconButton(
-                                  tooltip: '恢复',
+                                  tooltip: tr('恢复', 'Restore'),
                                   icon: Icon(AppIcons.restore, size: m.icon + 2, color: colors.accentFill),
                                   style: IconButton.styleFrom(
                                     minimumSize: Size.square(m.trailing - 4),
@@ -437,7 +437,7 @@ class TrashPageState extends State<TrashPage> {
                               Builder(
                                 builder: (btnCtx) => IconButton(
                                   key: Key('trashMore-${item.id}'),
-                                  tooltip: '更多操作',
+                                  tooltip: tr('更多操作', 'More actions'),
                                   icon: Icon(AppIcons.more, size: m.icon + 3),
                                   style: IconButton.styleFrom(
                                     minimumSize: Size.square(m.trailing - 4),

@@ -794,7 +794,7 @@ class TasksPageState extends State<TasksPage> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    tooltip: task.isDone ? '标为未完成' : '标为已完成',
+                                    tooltip: task.isDone ? tr('标为未完成', 'Mark incomplete') : tr('标为已完成', 'Mark complete'),
                                     icon: Icon(
                                       task.isDone ? AppIcons.undo : AppIcons.check,
                                       size: m.icon + 2,

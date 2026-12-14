@@ -108,12 +108,12 @@ class CalendarEditorState extends State<CalendarEditor> {
 
   void _onText() => _scheduleSave();
 
-  void _scheduleSave() {
+  void _scheduleSave({bool rebuild = false}) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
       unawaited(flush());
     });
-    setState(() {});
+    if (rebuild && mounted) setState(() {});
   }
 
   CalendarEntry _draft() {
@@ -249,8 +249,8 @@ class CalendarEditorState extends State<CalendarEditor> {
   Future<void> _addCustomReminder() async {
     final raw = await promptText(
       context: context,
-      title: '自定义提前提醒',
-      label: '提前天数',
+      title: tr('自定义提前提醒', 'Custom reminder'),
+      label: tr('提前天数', 'Days before'),
       fieldKey: const Key('calendarReminderDays'),
       submitKey: const Key('calendarReminderSubmit'),
     );
@@ -336,7 +336,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 Text(
                   [
                     billingStatusLabel(status),
-                    if (nextCharge != null) '下次 ${formatIsoDate(nextCharge)}',
+                    if (nextCharge != null) '${tr('下次', 'Next')} ${formatIsoDate(nextCharge)}',
                     if (_entry.billing?.amount != null)
                       formatMoney(_entry.billing!.amount!, _entry.billing!.currency ?? '—'),
                   ].join(' · '),
@@ -481,18 +481,18 @@ class CalendarEditorState extends State<CalendarEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: Space.m),
-        Text('重复', style: AppText.caption.style.copyWith(color: colors.text3)),
+        Text(tr('重复', 'Repeat'), style: AppText.caption.style.copyWith(color: colors.text3)),
         Wrap(
           spacing: Space.s,
           children: [
             for (final freq in RecurFreq.values)
               ChoiceChip(
                 label: Text(switch (freq) {
-                  RecurFreq.none => '不重复',
-                  RecurFreq.daily => '每天',
-                  RecurFreq.weekly => '每周',
-                  RecurFreq.monthly => '每月',
-                  RecurFreq.yearly => '每年',
+                  RecurFreq.none => tr('不重复', 'Never'),
+                  RecurFreq.daily => tr('每天', 'Daily'),
+                  RecurFreq.weekly => tr('每周', 'Weekly'),
+                  RecurFreq.monthly => tr('每月', 'Monthly'),
+                  RecurFreq.yearly => tr('每年', 'Yearly'),
                 }),
                 selected: _entry.recur.freq == freq,
                 onSelected: (_) {
@@ -506,8 +506,8 @@ class CalendarEditorState extends State<CalendarEditor> {
           SwitchListTile(
             key: const Key('calendarLunarBirthday'),
             contentPadding: EdgeInsets.zero,
-            title: Text('按农历重复', style: AppText.body.style.copyWith(color: colors.text)),
-            subtitle: Text('生日按农历月日计算，不是公历每年同一天', style: AppText.caption.style.copyWith(color: colors.text3)),
+            title: Text(tr('按农历重复', 'Repeat by lunar calendar'), style: AppText.body.style.copyWith(color: colors.text)),
+            subtitle: Text(tr('生日按农历月日计算，不是公历每年同一天', 'Calculates date by lunar month and day each year'), style: AppText.caption.style.copyWith(color: colors.text3)),
             value: _entry.recur.lunar,
             onChanged: (value) {
               setState(() => _entry = _entry.copyWith(
@@ -524,8 +524,8 @@ class CalendarEditorState extends State<CalendarEditor> {
         if (_entry.recur.isRecurring)
           _actionRow(
             colors,
-            '重复到',
-            _entry.recur.until == null ? '无限期' : formatIsoDate(_entry.recur.until!),
+            tr('重复到', 'Repeat until'),
+            _entry.recur.until == null ? tr('无限期', 'Forever') : formatIsoDate(_entry.recur.until!),
             _pickUntil,
           ),
       ],
@@ -538,7 +538,7 @@ class CalendarEditorState extends State<CalendarEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: Space.m),
-        Text('订阅周期', style: AppText.caption.style.copyWith(color: colors.text3)),
+        Text(tr('订阅周期', 'Billing cycle'), style: AppText.caption.style.copyWith(color: colors.text3)),
         Wrap(
           spacing: Space.s,
           children: [
@@ -560,10 +560,10 @@ class CalendarEditorState extends State<CalendarEditor> {
               for (final unit in IntervalUnit.values)
                 ChoiceChip(
                   label: Text(switch (unit) {
-                    IntervalUnit.day => '按天',
-                    IntervalUnit.week => '按周',
-                    IntervalUnit.month => '按月',
-                    IntervalUnit.year => '按年',
+                    IntervalUnit.day => tr('按天', 'Days'),
+                    IntervalUnit.week => tr('按周', 'Weeks'),
+                    IntervalUnit.month => tr('按月', 'Months'),
+                    IntervalUnit.year => tr('按年', 'Years'),
                   }),
                   selected: billing.intervalUnit == unit,
                   onSelected: (_) {
@@ -578,24 +578,24 @@ class CalendarEditorState extends State<CalendarEditor> {
           controller: _amount,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-          decoration: const InputDecoration(labelText: '金额（可留空，表示免费）'),
+          decoration: InputDecoration(labelText: tr('金额（可留空，表示免费）', 'Amount (leave empty if free)')),
         ),
         const SizedBox(height: Space.s),
         TextField(
           controller: _currency,
-          decoration: const InputDecoration(labelText: '货币（CNY / USD / EUR / JPY / HKD / TWD / GBP 等；不做汇率换算）'),
+          decoration: InputDecoration(labelText: tr('货币（CNY / USD / EUR / JPY / HKD / TWD / GBP 等；不做汇率换算）', 'Currency (CNY / USD / EUR / JPY, etc.)')),
         ),
         const SizedBox(height: Space.s),
         _toggle(
           colors,
-          label: '自动续费',
+          label: tr('自动续费', 'Auto-renew'),
           value: billing.autoRenew,
           onChanged: (v) {
             setState(() => _entry = _entry.copyWith(billing: billing.copyWith(autoRenew: v)));
             unawaited(flush());
           },
         ),
-        Text('状态', style: AppText.caption.style.copyWith(color: colors.text3)),
+        Text(tr('状态', 'Status'), style: AppText.caption.style.copyWith(color: colors.text3)),
         Wrap(
           spacing: Space.s,
           children: [
@@ -613,11 +613,14 @@ class CalendarEditorState extends State<CalendarEditor> {
         if (status != null && status != billing.status)
           Padding(
             padding: const EdgeInsets.only(top: Space.xs),
-            child: Text('当前显示为「${billingStatusLabel(status)}」', style: AppText.caption.style.copyWith(color: colors.text2)),
+            child: Text(
+              tr('当前显示为「${billingStatusLabel(status)}」', 'Currently shown as "${billingStatusLabel(status)}"'),
+              style: AppText.caption.style.copyWith(color: colors.text2),
+            ),
           ),
         _dateAction(
           colors,
-          '试用结束',
+          tr('试用结束', 'Trial ends'),
           billing.trialEnds,
           () async {
             final date = await showDatePicker(context: context, initialDate: billing.trialEnds ?? DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2100));
@@ -628,7 +631,7 @@ class CalendarEditorState extends State<CalendarEditor> {
         ),
         _dateAction(
           colors,
-          '上次付款',
+          tr('上次付款', 'Last paid'),
           billing.lastPaid,
           () async {
             final date = await showDatePicker(context: context, initialDate: billing.lastPaid ?? _entry.startDate ?? DateTime.now(), firstDate: DateTime(1900), lastDate: DateTime(2100));
@@ -652,16 +655,16 @@ class CalendarEditorState extends State<CalendarEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: Space.m),
-        Text('倒数', style: AppText.caption.style.copyWith(color: colors.text3)),
+        Text(tr('倒数', 'Countdown'), style: AppText.caption.style.copyWith(color: colors.text3)),
         Wrap(
           spacing: Space.s,
           children: [
             for (final mode in CountMode.values)
               ChoiceChip(
                 label: Text(switch (mode) {
-                  CountMode.both => '倒数与累计',
-                  CountMode.countdown => '倒数',
-                  CountMode.countup => '累计',
+                  CountMode.both => tr('倒数与累计', 'Countdown & Elapsed'),
+                  CountMode.countdown => tr('倒数', 'Countdown'),
+                  CountMode.countup => tr('累计', 'Elapsed'),
                 }),
                 selected: count.mode == mode,
                 onSelected: (_) {
@@ -673,7 +676,7 @@ class CalendarEditorState extends State<CalendarEditor> {
         ),
         _toggle(
           colors,
-          label: '每年重复',
+          label: tr('每年重复', 'Repeat yearly'),
           value: count.repeatYearly || _entry.recur.freq == RecurFreq.yearly,
           onChanged: (v) {
             setState(() {
@@ -687,7 +690,7 @@ class CalendarEditorState extends State<CalendarEditor> {
         ),
         _toggle(
           colors,
-          label: '显示岁数',
+          label: tr('显示岁数', 'Show age / years'),
           value: count.showAge,
           onChanged: (v) {
             setState(() => _entry = _entry.copyWith(count: CountInfo(mode: count.mode, repeatYearly: count.repeatYearly, showAge: v)));
@@ -732,8 +735,8 @@ class CalendarEditorState extends State<CalendarEditor> {
     );
   }
 
-  Widget _dateRow(AppColors colors, String label, DateTime? date, VoidCallback onTap, {String empty = '未设置', VoidCallback? onClear}) {
-    final value = date == null ? empty : formatIsoDate(date);
+  Widget _dateRow(AppColors colors, String label, DateTime? date, VoidCallback onTap, {String? empty, VoidCallback? onClear}) {
+    final value = date == null ? (empty ?? tr('未设置', 'Not set')) : formatIsoDate(date);
     if (onClear == null) return _actionRow(colors, label, value, onTap);
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -744,7 +747,7 @@ class CalendarEditorState extends State<CalendarEditor> {
           Text(value, style: AppText.body.style.copyWith(color: colors.text2)),
           IconButton(
             key: const Key('calendarEndClear'),
-            tooltip: '清除结束日',
+            tooltip: tr('清除结束日', 'Clear end date'),
             icon: Icon(Icons.close, size: 16, color: colors.text3),
             onPressed: onClear,
           ),
@@ -755,7 +758,7 @@ class CalendarEditorState extends State<CalendarEditor> {
   }
 
   Widget _dateAction(AppColors colors, String label, DateTime? date, VoidCallback onTap) {
-    return _actionRow(colors, label, date == null ? '未设置' : formatIsoDate(date), onTap);
+    return _actionRow(colors, label, date == null ? tr('未设置', 'Not set') : formatIsoDate(date), onTap);
   }
 
   Widget _actionRow(AppColors colors, String label, String value, VoidCallback onTap) {

@@ -3,6 +3,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/strings.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
@@ -51,7 +52,7 @@ Future<void> showItemMenu(
   if (secondary.isNotEmpty) {
     moreEntry = ItemMenuEntry(
       key: 'actionMoreSubmenu',
-      label: '更多…',
+      label: tr('更多…', 'More…'),
       icon: AppIcons.more,
       group: 3,
       onSelected: () {},
@@ -114,7 +115,7 @@ Future<void> showItemMenu(
             ),
         ],
         position: at,
-        title: '更多操作',
+        title: tr('更多操作', 'More actions'),
       );
       return;
     }
@@ -199,7 +200,7 @@ Future<void> showItemMenu(
             onSelected: s.onSelected,
           ),
       ],
-      title: '更多操作',
+      title: tr('更多操作', 'More actions'),
     );
     return;
   }
@@ -412,8 +413,12 @@ class ItemCardState extends State<ItemCard> with SingleTickerProviderStateMixin 
 
     final actions = <CustomSemanticsAction, VoidCallback>{
       if (widget.onToggleDone != null)
-        CustomSemanticsAction(label: widget.done ? widget.reopenLabel : widget.completeLabel): widget.onToggleDone!,
-      const CustomSemanticsAction(label: '更多操作'): () => openMenu(),
+        CustomSemanticsAction(
+          label: widget.done
+              ? (widget.reopenLabel == '标为未完成' ? tr('标为未完成', 'Mark incomplete') : widget.reopenLabel)
+              : (widget.completeLabel == '标为已完成' ? tr('标为已完成', 'Mark complete') : widget.completeLabel),
+        ): widget.onToggleDone!,
+      CustomSemanticsAction(label: tr('更多操作', 'More actions')): () => openMenu(),
     };
 
     return RepaintBoundary(

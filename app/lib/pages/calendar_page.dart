@@ -77,6 +77,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   final _boardFocus = FocusNode(debugLabel: 'calendarBoard');
   SyncController? _listening;
   int _syncRev = 0;
+  String? _lastReminderSig;
   Object? _monthCacheKey;
   _MonthSnapshot? _monthCache;
   Object? _upcomingCacheKey;
@@ -147,10 +148,21 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     } catch (_) {}
   }
 
-  Future<void> _reschedule() async {
+  Future<void> _reschedule({bool force = false}) async {
     final sync = _listening;
     if (sync == null) return;
-    await calendarReminders.reschedule(sync.items.values);
+    final keys = <String>[
+      for (final item in sync.items.values)
+        if (item.lifecycle == Lifecycle.active && (isCalendarType(item.type) || TaskRecord.isTaskItem(item)))
+          '${item.id}@${item.revision}@${item.updatedAt}',
+    ]..sort();
+    final sig = '${sync.appSettings.notificationsEnabled ? 1 : 0}:${keys.join(';')}';
+    if (force || sig != _lastReminderSig) {
+      _lastReminderSig = sig;
+      if (sync.appSettings.notificationsEnabled) {
+        await calendarReminders.reschedule(sync.items.values);
+      }
+    }
     final open = calendarReminders.takePendingOpen();
     if (open != null && mounted) openItemId(open);
     if (mounted) setState(() {});
@@ -354,7 +366,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 key: const Key('calendarSentence'),
                 controller: text,
                 autofocus: true,
-                decoration: InputDecoration(hintText: tr('下周五网飞续费', '明天下午3点开会 / 下周五网飞续费')),
+                decoration: InputDecoration(
+                  hintText: tr('明天下午3点开会 / 下周五网飞续费', 'Tomorrow 3pm meeting / Next Friday Netflix'),
+                ),
                 onSubmitted: (value) => Navigator.pop(context, value.trim()),
               ),
               const SizedBox(height: Space.m),
@@ -377,7 +391,16 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     if (parsed == null) {
       ScaffoldMessenger.maybeOf(
         context,
-      )?.showSnackBar(const SnackBar(content: Text('没有认出日期。可以写「明天下午3点开会」或「下周五网飞续费」。')));
+      )?.showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              '没有认出日期。可以写「明天下午3点开会」或「下周五网飞续费」。',
+              'Could not parse a date. Try "Tomorrow 3pm meeting" or "Next Friday Netflix".',
+            ),
+          ),
+        ),
+      );
       return;
     }
     final payload = <String, dynamic>{
@@ -390,7 +413,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       if (parsed.recur.isRecurring) 'recur': parsed.recur.toJson(),
       if (parsed.role == CalendarRole.subscription)
         'billing': BillingInfo(
-          cycle: parsed.recur.freq == RecurFreq.monthly ? BillingCycle.monthly : BillingCycle.monthly,
+          cycle: switch (parsed.recur.freq) {
+            RecurFreq.yearly => BillingCycle.yearly,
+            RecurFreq.weekly => BillingCycle.weekly,
+            RecurFreq.daily => BillingCycle.custom,
+            RecurFreq.monthly || RecurFreq.none => BillingCycle.monthly,
+          },
           amount: parsed.amount,
           currency: parsed.currency ?? 'CNY',
         ).toJson(),
@@ -416,11 +444,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     try {
       drafts = importIcs(utf8.decode(await file.readAsBytes(), allowMalformed: true));
     } catch (e) {
-      _toast('无法读取这个 ICS 文件：$e');
+      _toast('${tr('无法读取这个 ICS 文件', 'Could not read ICS file')}：$e');
       return;
     }
     if (drafts.isEmpty) {
-      _toast('文件里没有可导入的日程');
+      _toast(tr('文件里没有可导入的日程', 'No calendar entries found in ICS file'));
       return;
     }
     // Re-importing our own export must not duplicate entries: an event whose

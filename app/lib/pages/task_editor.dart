@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
@@ -10,6 +11,7 @@ import '../tasks/actions.dart';
 import '../tasks/model.dart';
 import 'inbox_actions.dart';
 import 'task_plan_dialog.dart';
+import 'trash_page.dart';
 import '../tasks/progress.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
@@ -54,12 +56,12 @@ class TaskEditorState extends State<TaskEditor> {
     _title.addListener(() {
       if (_task.title == _title.text) return;
       _task.title = _title.text;
-      _schedule();
+      _schedule(rebuild: false);
     });
     _notes.addListener(() {
       if (_task.notes == _notes.text) return;
       _task.notes = _notes.text;
-      _schedule();
+      _schedule(rebuild: false);
     });
   }
 
@@ -85,12 +87,19 @@ class TaskEditorState extends State<TaskEditor> {
 
   Map<String, TaskRecord> get _byId => taskIndex(widget.sync.items);
 
-  void _schedule() {
+  void _schedule({bool rebuild = true}) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
       unawaited(flush());
     });
-    setState(() {});
+    if (rebuild && mounted) setState(() {});
+  }
+
+  Future<void> _delete() async {
+    _debounce?.cancel();
+    await widget.sync.trashItem(_task.id);
+    if (mounted) showTrashUndoBar(context, widget.sync, [_task.id]);
+    if (mounted) widget.onClose();
   }
 
   Future<void> flush() async {
@@ -172,36 +181,49 @@ class TaskEditorState extends State<TaskEditor> {
     final source = _task.sourceBlockId == null ? null : widget.sync.items[_task.sourceBlockId!];
     final size = MediaQuery.sizeOf(context);
     final hPad = PageInsets.marginFor(size);
-    return Material(
-      color: colors.background,
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Column(
-              key: const Key('taskEditor'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.xs, hPad, 0),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        key: const Key('taskBack'),
-                        tooltip: tr('返回', 'Back'),
-                        onPressed: () => unawaited(close()),
-                        icon: Icon(AppIcons.back),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(close()),
+      },
+      child: Focus(
+        autofocus: false,
+        child: Material(
+          color: colors.background,
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Column(
+                  key: const Key('taskEditor'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.xs, (hPad - 8).clamp(8.0, 24.0), 0),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            key: const Key('taskBack'),
+                            tooltip: tr('返回', 'Back'),
+                            onPressed: () => unawaited(close()),
+                            icon: Icon(AppIcons.back),
+                          ),
+                          ProgressRing(value: progress, size: 28, showPercent: true),
+                          const SizedBox(width: Space.s),
+                          Expanded(
+                            child: Text(tr('任务', 'Task'), style: AppText.title.style.copyWith(color: colors.text)),
+                          ),
+                          Text(healthLabel(health), style: AppText.caption.style.copyWith(color: colors.text2)),
+                          const SizedBox(width: Space.xs),
+                          IconButton(
+                            key: const Key('taskDelete'),
+                            tooltip: tr('移入回收站', 'Move to Trash'),
+                            onPressed: () => unawaited(_delete()),
+                            icon: Icon(AppIcons.trash()),
+                          ),
+                        ],
                       ),
-                      ProgressRing(value: progress, size: 28, showPercent: true),
-                      const SizedBox(width: Space.s),
-                      Expanded(
-                        child: Text(tr('任务', 'Task'), style: AppText.title.style.copyWith(color: colors.text)),
-                      ),
-                      Text(healthLabel(health), style: AppText.caption.style.copyWith(color: colors.text2)),
-                    ],
-                  ),
-                ),
+                    ),
                 Expanded(
                   child: ListView(
                     padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.xxxl),
@@ -363,7 +385,10 @@ class TaskEditorState extends State<TaskEditor> {
                   padding: const EdgeInsets.only(top: Space.s),
                   child: Text(
                     key: const Key('taskDateWarning'),
-                    '日期提示：${warnings.join('；')}（仍可保存）',
+                    tr(
+                      '日期提示：${warnings.join('；')}（仍可保存）',
+                      'Date hint: ${warnings.join('; ')} (still saveable)',
+                    ),
                     style: AppText.caption.style.copyWith(color: colors.warning),
                   ),
                 ),
@@ -493,11 +518,13 @@ class TaskEditorState extends State<TaskEditor> {
             ],
           ),
         ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -608,12 +635,13 @@ class TaskEditorState extends State<TaskEditor> {
 
   Future<void> _addSubtask() async {
     await flush();
-    final child = await widget.sync.createTask(title: '未命名子任务', parentId: _task.id);
+    final defaultTitle = tr('未命名子任务', 'Untitled subtask');
+    final child = await widget.sync.createTask(title: defaultTitle, parentId: _task.id);
     // Link as a subtask progress item so weight can be adjusted later; unlisted
     // children already count with weight 1, so this is optional.
     _task.items.add(ProgressItem(
       id: _uuid.v4(),
-      title: child.payload['title'] as String? ?? '未命名子任务',
+      title: child.payload['title'] as String? ?? defaultTitle,
       kind: ProgressItemKind.subtask,
       subtaskId: child.id,
       weight: 1,
