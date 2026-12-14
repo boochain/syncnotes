@@ -11,6 +11,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../l10n/strings.dart';
 import '../platform/open_path.dart';
 import '../platform/save_file.dart';
+import '../platform/support.dart';
 
 import '../editor/block_tree.dart';
 import 'api.dart';
@@ -54,8 +55,23 @@ class SyncController extends ChangeNotifier {
     BackupIo? backupIo,
     BlobStore? files,
     this.liveUpdates = true,
+    bool? autoReconnect,
+    List<Duration>? reconnectBackoff,
+    this.wsPingInterval = const Duration(seconds: 25),
   }) : _http = httpClient ?? http.Client(),
        _ownsHttp = httpClient == null,
+       _autoReconnect = autoReconnect ?? (pollInterval > Duration.zero),
+       _reconnectBackoff =
+           reconnectBackoff ??
+           const [
+             Duration(seconds: 1),
+             Duration(seconds: 2),
+             Duration(seconds: 4),
+             Duration(seconds: 8),
+             Duration(seconds: 15),
+             Duration(seconds: 20),
+             Duration(seconds: 30),
+           ],
        store = SessionStore(prefs),
        backupIo = backupIo ?? const FileBackupIo() {
     _files = files;
@@ -76,6 +92,9 @@ class SyncController extends ChangeNotifier {
   /// Open the `/v1/sync` WebSocket. Tests turn it off to observe pull-only
   /// behavior deterministically.
   final bool liveUpdates;
+  final bool _autoReconnect;
+  final List<Duration> _reconnectBackoff;
+  final Duration wsPingInterval;
   final _uuid = const Uuid();
   final TransferQueue transfers = TransferQueue(maxUploadSlots: 2, maxDownloadSlots: 3);
   BlobStore? _files;
@@ -91,15 +110,29 @@ class SyncController extends ChangeNotifier {
   String? statusDetail;
   String? lastError;
   PinMismatch? pinChallenge;
+  bool authExpired = false;
+  int reconnectAttempt = 0;
+  Duration? nextReconnectDelay;
   bool ready = false;
   String? pendingRecoveryCode;
 
   WebSocketChannel? _ws;
   StreamSubscription? _wsSub;
   Timer? _poll;
+  Timer? _wsPingTimer;
+  Timer? _reconnectTimer;
+  int _wsGen = 0;
+  bool _wsReady = false;
+  bool _wsConnecting = false;
+  bool _awaitingPong = false;
   bool _flushing = false;
   bool _flushAgain = false;
   bool _closed = false;
+  bool _hasConnectedOnce = false;
+  Future<void>? _refreshing;
+  Future<SyncNowResult>? _reconnecting;
+
+  bool get isWsConnected => _wsReady;
 
   /// Mutation ids copied into the push that is currently on the wire.
   /// A follow-up edit must not rewrite those rows; it queues a new change
@@ -247,33 +280,143 @@ class SyncController extends ChangeNotifier {
     if (session == null || _closed) return;
     await _resumeUploads();
     if (_closed) return;
+    _ensurePollTimer();
     notifyListeners();
+    await reconnect(manual: false, acceptNewPin: acceptNewPin);
+  }
+
+  /// Actively re-establishes transport, auth tokens, HTTP sync, live WebSocket,
+  /// and pending file transfers. Safe to call repeatedly from a manual
+  /// "Reconnect" button, automatic backoff timer, or app foreground resume.
+  Future<SyncNowResult> reconnect({
+    bool manual = true,
+    bool acceptNewPin = false,
+  }) {
+    final active = _reconnecting;
+    if (active != null && !acceptNewPin) return active;
+    late final Future<SyncNowResult> task;
+    task = _reconnectImpl(
+      manual: manual,
+      acceptNewPin: acceptNewPin,
+      onDone: () {
+        if (identical(_reconnecting, task)) _reconnecting = null;
+      },
+    );
+    _reconnecting = task;
+    return task;
+  }
+
+  Future<SyncNowResult> _reconnectImpl({
+    required bool manual,
+    required bool acceptNewPin,
+    required VoidCallback onDone,
+  }) async {
     try {
-      pinChallenge = null;
-      await _connect(acceptNewPin: acceptNewPin);
-      if (_closed) return;
-      if (!session!.accessValid) {
-        await refreshTokens();
+      if (session == null || _closed) {
+        return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
       }
-      if (_closed) return;
-      await syncNow();
-      if (_closed) return;
-      _listenWs();
-      _kickTransfers();
-    } on PinMismatch catch (e) {
-      if (_closed) return;
-      pinChallenge = e;
-      lastError = e.toString();
-      status = SyncStatus.offline;
-      statusDetail = '服务器公钥已变更，请在设置中确认后再同步';
-      notifyListeners();
-    } catch (e) {
-      if (_closed) return;
-      lastError = e.toString();
-      status = SyncStatus.offline;
-      statusDetail = '离线，将使用本地队列';
-      notifyListeners();
+      _hasConnectedOnce = true;
+      _cancelReconnectTimer();
+      if (manual || acceptNewPin) {
+        reconnectAttempt = 0;
+        authExpired = false;
+        if (acceptNewPin) pinChallenge = null;
+        status = SyncStatus.connecting;
+        statusDetail = '正在重新连接…';
+        notifyListeners();
+      }
+      _ensurePollTimer();
+      try {
+        await _closeWs();
+        if (_closed || session == null) {
+          return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+        }
+        if (transport == null ||
+            api == null ||
+            transport!.sessionId == null ||
+            manual ||
+            acceptNewPin) {
+          await _connect(acceptNewPin: acceptNewPin);
+        }
+        if (_closed || session == null) {
+          return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+        }
+        if (!session!.accessValid) {
+          await refreshTokens();
+        }
+        if (_closed || session == null) {
+          return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+        }
+        final res = await syncNow();
+        if (_closed || session == null) return res;
+        if (res.ok || status == SyncStatus.online) {
+          reconnectAttempt = 0;
+          nextReconnectDelay = null;
+          authExpired = false;
+          _ensurePollTimer();
+          if (liveUpdates && !_wsReady && !_wsConnecting) {
+            unawaited(_openWs());
+          }
+          transfers.retryAllFailed();
+          _kickTransfers();
+        }
+        return res;
+      } on PinMismatch catch (e) {
+        if (_closed) {
+          return SyncNowResult(ok: false, uploaded: 0, message: e.toString());
+        }
+        pinChallenge = e;
+        lastError = e.toString();
+        status = SyncStatus.offline;
+        statusDetail = '服务器公钥已变更，请在设置中确认后再同步';
+        _cancelReconnectTimer();
+        notifyListeners();
+        return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
+      } on ApiError catch (e) {
+        if (_closed) {
+          return SyncNowResult(ok: false, uploaded: 0, message: e.toString());
+        }
+        lastError = e.toString();
+        status = SyncStatus.offline;
+        if (e.status == 401 && authExpired) {
+          statusDetail = '登录已过期，请重新登录';
+          _cancelReconnectTimer();
+        } else {
+          _scheduleReconnect();
+          statusDetail = _offlineDetail();
+        }
+        notifyListeners();
+        return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
+      } catch (e) {
+        if (_closed) {
+          return SyncNowResult(ok: false, uploaded: 0, message: e.toString());
+        }
+        lastError = e.toString();
+        status = SyncStatus.offline;
+        _scheduleReconnect();
+        statusDetail = _offlineDetail();
+        notifyListeners();
+        return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
+      }
+    } finally {
+      onDone();
     }
+  }
+
+  /// Called when the app returns to foreground or restores from system tray.
+  /// Immediately probes or re-establishes the server connection without waiting
+  /// for the next backoff tick or periodic poll.
+  void onAppResumed() {
+    if (_closed || !signedIn || pinChallenge != null || authExpired) return;
+    if (status == SyncStatus.offline ||
+        !_wsReady ||
+        transport == null ||
+        transport!.sessionId == null) {
+      unawaited(reconnect(manual: false));
+      return;
+    }
+    unawaited(_sendWsPing());
+    unawaited(syncNow());
   }
 
   Future<void> restore({bool acceptNewPin = false}) async {
@@ -337,18 +480,41 @@ class SyncController extends ChangeNotifier {
     await _signedIn(server, tokens);
   }
 
-  Future<void> refreshTokens() async {
-    final s = session;
-    if (s == null || api == null) {
-      throw StateError('未登录');
+  Future<void> refreshTokens() {
+    final active = _refreshing;
+    if (active != null) return active;
+    late final Future<void> task;
+    task = _refreshTokensImpl(onDone: () {
+      if (identical(_refreshing, task)) _refreshing = null;
+    });
+    _refreshing = task;
+    return task;
+  }
+
+  Future<void> _refreshTokensImpl({required VoidCallback onDone}) async {
+    try {
+      final s = session;
+      if (s == null || api == null) {
+        throw StateError('未登录');
+      }
+      try {
+        final tokens = await api!.refresh(
+          refreshToken: s.refreshToken,
+          deviceId: s.deviceId,
+        );
+        s.applyTokens(tokens);
+        authExpired = false;
+        await store.save(s);
+        notifyListeners();
+      } on ApiError catch (e) {
+        if (e.status == 401) {
+          authExpired = true;
+        }
+        rethrow;
+      }
+    } finally {
+      onDone();
     }
-    final tokens = await api!.refresh(
-      refreshToken: s.refreshToken,
-      deviceId: s.deviceId,
-    );
-    s.applyTokens(tokens);
-    await store.save(s);
-    notifyListeners();
   }
 
   Future<void> changePassword({
@@ -1165,7 +1331,10 @@ class SyncController extends ChangeNotifier {
     try {
       return await fn(session!.accessToken);
     } on BlobException catch (e) {
-      if (e.status == 401 && e.message.contains('会话') && transport != null) {
+      if (e.status == 401 &&
+          (e.message.contains('会话') || e.message.contains('握手')) &&
+          transport != null) {
+        transport!.invalidateSession();
         await transport!.open();
         return fn(session!.accessToken);
       }
@@ -1352,19 +1521,37 @@ class SyncController extends ChangeNotifier {
   }
 
   Future<SyncNowResult> syncNow() async {
-    if (session == null || api == null) {
+    if (session == null || _closed) {
       return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+    }
+    if ((transport == null || api == null) && !_hasConnectedOnce && !_autoReconnect) {
+      return const SyncNowResult(ok: false, uploaded: 0, message: '未连接');
+    }
+    if (pinChallenge != null) {
+      return SyncNowResult(
+        ok: false,
+        uploaded: 0,
+        message: statusDetail ?? pinChallenge.toString(),
+      );
     }
     if (_flushing) {
       _flushAgain = true;
       return const SyncNowResult(ok: true, uploaded: 0, message: '正在同步');
     }
     _flushing = true;
+    final wasOffline = status == SyncStatus.offline;
     status = SyncStatus.syncing;
     notifyListeners();
     final pending = outbox.length;
     ApiError? rejected;
     try {
+      if (transport == null || api == null || transport!.sessionId == null) {
+        await _connect(acceptNewPin: false);
+      }
+      if (_closed || session == null) {
+        return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+      }
+      _ensurePollTimer();
       await _ensureAccess();
       if (outbox.isNotEmpty) {
         _coalesceOutbox();
@@ -1402,6 +1589,16 @@ class SyncController extends ChangeNotifier {
       await store.save(session!);
       await _persist();
       status = SyncStatus.online;
+      authExpired = false;
+      reconnectAttempt = 0;
+      _cancelReconnectTimer();
+      if (liveUpdates && !_wsReady && !_wsConnecting) {
+        unawaited(_openWs());
+      }
+      if (wasOffline) {
+        transfers.retryAllFailed();
+      }
+      _kickTransfers();
       if (rejected != null) {
         lastError = rejected.toString();
         statusDetail = '服务器拒绝了尚未同步的修改：${rejected.message}';
@@ -1412,10 +1609,29 @@ class SyncController extends ChangeNotifier {
       final message = uploaded == 0 ? '没有尚未同步的修改' : '已上传 $uploaded 条尚未同步的修改';
       statusDetail = message;
       return SyncNowResult(ok: true, uploaded: uploaded, message: message);
+    } on PinMismatch catch (e) {
+      pinChallenge = e;
+      lastError = e.toString();
+      status = SyncStatus.offline;
+      statusDetail = '服务器公钥已变更，请在设置中确认后再同步';
+      _cancelReconnectTimer();
+      return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
+    } on ApiError catch (e) {
+      lastError = e.toString();
+      status = SyncStatus.offline;
+      if (e.status == 401 && authExpired) {
+        statusDetail = '登录已过期，请重新登录';
+        _cancelReconnectTimer();
+      } else {
+        _scheduleReconnect();
+        statusDetail = _offlineDetail();
+      }
+      return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
     } catch (e) {
       lastError = e.toString();
       status = SyncStatus.offline;
-      statusDetail = '离线：已保留本地队列（${outbox.length}）';
+      _scheduleReconnect();
+      statusDetail = _offlineDetail();
       return SyncNowResult(ok: false, uploaded: 0, message: statusDetail!);
     } finally {
       _flushing = false;
@@ -1624,8 +1840,9 @@ class SyncController extends ChangeNotifier {
   Future<void> disposeController() async {
     _closed = true;
     _poll?.cancel();
-    await _wsSub?.cancel();
-    await _ws?.sink.close();
+    _poll = null;
+    _cancelReconnectTimer();
+    await _closeWs();
     transport?.close();
     if (_ownsHttp) _http.close();
   }
@@ -1653,6 +1870,7 @@ class SyncController extends ChangeNotifier {
     api = SyncApi(transport!);
     status = SyncStatus.connecting;
     notifyListeners();
+    _hasConnectedOnce = true;
     await transport!.open(acceptNewPin: acceptNewPin);
     final health = transport!.lastHealth;
     if (health != null) trashRetentionDays = health.trashRetentionDays;
@@ -1662,17 +1880,23 @@ class SyncController extends ChangeNotifier {
   }
 
   Future<void> _signedIn(String server, AuthTokens tokens) async {
+    final normalized = normalizeServer(server);
     session = Session.fromTokens(
-      serverUrl: normalizeServer(server),
+      serverUrl: normalized,
       tokens: tokens,
       deviceId: deviceId,
       deviceName: deviceName,
       transportPin: transport?.pinnedPin,
     );
+    authExpired = false;
+    pinChallenge = null;
+    reconnectAttempt = 0;
+    _cancelReconnectTimer();
     pendingRecoveryCode = tokens.recoveryCode;
     _bindLocal();
     await _resumeUploads();
     await store.save(session!);
+    await prefs.setString('syncnotes9.last_server', normalized);
     status = SyncStatus.online;
     ready = true;
     notifyListeners();
@@ -1685,6 +1909,7 @@ class SyncController extends ChangeNotifier {
     final s = session!;
     status = SyncStatus.connecting;
     notifyListeners();
+    transport?.close();
     transport = Transport(
       baseUrl: s.serverUrl,
       httpClient: _http,
@@ -1692,6 +1917,7 @@ class SyncController extends ChangeNotifier {
           s.transportPin ?? prefs.getString('syncnotes9.pin.${s.serverUrl}'),
     );
     api = SyncApi(transport!);
+    _hasConnectedOnce = true;
     await transport!.open(acceptNewPin: acceptNewPin);
     final health = transport!.lastHealth;
     if (health != null) trashRetentionDays = health.trashRetentionDays;
@@ -1726,12 +1952,11 @@ class SyncController extends ChangeNotifier {
   Future<void> _tearDown({required bool clearLocal}) async {
     _poll?.cancel();
     _poll = null;
-    await _wsSub?.cancel();
-    _wsSub = null;
-    try {
-      await _ws?.sink.close();
-    } catch (_) {}
-    _ws = null;
+    _cancelReconnectTimer();
+    await _closeWs();
+    transport?.close();
+    transport = null;
+    api = null;
     if (clearLocal) await local?.clear();
     await store.clear();
     session = null;
@@ -1744,6 +1969,9 @@ class SyncController extends ChangeNotifier {
     status = SyncStatus.signedOut;
     statusDetail = null;
     lastError = null;
+    pinChallenge = null;
+    authExpired = false;
+    reconnectAttempt = 0;
     notifyListeners();
   }
 
@@ -1900,33 +2128,175 @@ class SyncController extends ChangeNotifier {
     return int.tryParse(cursor) ?? 0;
   }
 
+  void _ensurePollTimer() {
+    if (_closed || pollInterval <= Duration.zero || _poll != null) return;
+    _poll = Timer.periodic(pollInterval, (_) {
+      if (_closed || !signedIn || pinChallenge != null || authExpired) return;
+      if (status == SyncStatus.offline) {
+        if (_reconnecting == null && _reconnectTimer == null) {
+          unawaited(reconnect(manual: false));
+        }
+        return;
+      }
+      if (!_flushing) unawaited(syncNow());
+    });
+  }
+
   void _listenWs() {
     final s = session;
     final t = transport;
     if (s == null || t == null || t.sessionId == null || _closed) return;
-    _poll?.cancel();
-    if (pollInterval > Duration.zero) {
-      _poll = Timer.periodic(pollInterval, (_) {
-        if (!_flushing && !_closed) unawaited(syncNow());
-      });
-    }
+    _ensurePollTimer();
     unawaited(_openWs());
+  }
+
+  Future<void> _closeWs() async {
+    _wsGen++;
+    _wsReady = false;
+    _wsConnecting = false;
+    _awaitingPong = false;
+    _wsPingTimer?.cancel();
+    _wsPingTimer = null;
+    final sub = _wsSub;
+    _wsSub = null;
+    final ws = _ws;
+    _ws = null;
+    try {
+      await sub?.cancel();
+    } catch (_) {}
+    try {
+      await ws?.sink.close();
+    } catch (_) {}
+  }
+
+  void _cancelReconnectTimer() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    nextReconnectDelay = null;
+  }
+
+  String _offlineDetail() {
+    if (outbox.isNotEmpty) {
+      return '离线：已保留本地队列（${outbox.length}）';
+    }
+    final delay = nextReconnectDelay;
+    if (delay != null && delay.inSeconds > 0) {
+      return '离线：${delay.inSeconds} 秒后自动重连';
+    }
+    return '离线，将使用本地队列';
+  }
+
+  void _scheduleReconnect({bool immediate = false}) {
+    if (_closed ||
+        !signedIn ||
+        !_autoReconnect ||
+        pinChallenge != null ||
+        authExpired) {
+      return;
+    }
+    if (!immediate && _reconnectTimer != null) return;
+    _reconnectTimer?.cancel();
+    final delay = immediate
+        ? const Duration(milliseconds: 250)
+        : _reconnectBackoff[reconnectAttempt.clamp(0, _reconnectBackoff.length - 1)];
+    if (!immediate) reconnectAttempt++;
+    nextReconnectDelay = delay;
+    _reconnectTimer = Timer(delay, () {
+      _reconnectTimer = null;
+      nextReconnectDelay = null;
+      if (_closed || !signedIn || pinChallenge != null || authExpired) return;
+      unawaited(reconnect(manual: false));
+    });
+  }
+
+  void _startWsPing(int gen) {
+    _wsPingTimer?.cancel();
+    _wsPingTimer = null;
+    _awaitingPong = false;
+    if (!_autoReconnect || wsPingInterval <= Duration.zero || _closed) return;
+    _wsPingTimer = Timer.periodic(wsPingInterval, (_) {
+      if (_closed || gen != _wsGen || !_wsReady) {
+        _wsPingTimer?.cancel();
+        _wsPingTimer = null;
+        return;
+      }
+      if (_awaitingPong) {
+        // Half-open TCP socket (no pong since previous ping): drop & reconnect immediately.
+        lastError = 'WebSocket 心跳超时';
+        status = SyncStatus.offline;
+        unawaited(_closeWs());
+        _scheduleReconnect(immediate: true);
+        statusDetail = _offlineDetail();
+        notifyListeners();
+        return;
+      }
+      unawaited(_sendWsPing());
+    });
+  }
+
+  Future<void> _sendWsPing() async {
+    final t = transport;
+    final ws = _ws;
+    if (_closed || !_wsReady || t == null || t.sessionId == null || ws == null) {
+      return;
+    }
+    try {
+      _awaitingPong = true;
+      final (n, b) = await t.sealBytes(utf8.encode(jsonEncode({'type': 'ping'})));
+      if (_closed || !identical(_ws, ws) || t.sessionId == null) return;
+      ws.sink.add(
+        jsonEncode({
+          'session_id': t.sessionId,
+          'nonce': base64Encode(n),
+          'ciphertext': base64Encode(b),
+        }),
+      );
+    } catch (_) {
+      _awaitingPong = false;
+      if (!_closed && signedIn) {
+        status = SyncStatus.offline;
+        unawaited(_closeWs());
+        _scheduleReconnect(immediate: true);
+        statusDetail = _offlineDetail();
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> _openWs() async {
     final s = session;
     final t = transport;
-    if (s == null || t == null || t.sessionId == null || _closed || !liveUpdates) return;
+    if (s == null || t == null || _closed || !liveUpdates) return;
+    await _closeWs();
+    if (_closed || session == null) return;
+    final gen = _wsGen;
+    _wsConnecting = true;
     try {
+      if (t.sessionId == null) {
+        await t.open();
+      }
       await _ensureAccess();
+      if (_closed || gen != _wsGen) return;
       final hello = jsonEncode({
         'type': 'hello',
         'access_token': s.accessToken,
         'device_id': s.deviceId,
       });
       final (nonce, box) = await t.sealBytes(utf8.encode(hello));
+      if (_closed || gen != _wsGen) return;
       final ch = WebSocketChannel.connect(Uri.parse(syncWsUrl(s.serverUrl)));
       _ws = ch;
+      if (!inFlutterTest) {
+        await ch.ready.timeout(const Duration(seconds: 10));
+      } else {
+        await ch.ready;
+      }
+      if (_closed || gen != _wsGen || !identical(_ws, ch)) {
+        try {
+          await ch.sink.close();
+        } catch (_) {}
+        return;
+      }
       ch.sink.add(
         jsonEncode({
           'session_id': t.sessionId,
@@ -1934,30 +2304,58 @@ class SyncController extends ChangeNotifier {
           'ciphertext': base64Encode(box),
         }),
       );
-      await _wsSub?.cancel();
       _wsSub = ch.stream.listen(
-        (raw) => unawaited(_onWsFrame(raw)),
+        (raw) {
+          if (gen != _wsGen || _closed) return;
+          unawaited(_onWsFrame(raw, gen));
+        },
         onError: (Object e) {
+          if (gen != _wsGen || _closed) return;
+          _wsReady = false;
+          _wsConnecting = false;
+          _wsPingTimer?.cancel();
+          _wsPingTimer = null;
           lastError = e.toString();
           status = SyncStatus.offline;
+          _scheduleReconnect();
+          statusDetail = _offlineDetail();
           notifyListeners();
         },
         onDone: () {
-          if (!_closed && signedIn) {
-            status = SyncStatus.offline;
-            notifyListeners();
-          }
+          if (gen != _wsGen || _closed || !signedIn) return;
+          _wsReady = false;
+          _wsConnecting = false;
+          _wsPingTimer?.cancel();
+          _wsPingTimer = null;
+          status = SyncStatus.offline;
+          _scheduleReconnect();
+          statusDetail = _offlineDetail();
+          notifyListeners();
         },
       );
     } catch (e) {
-      // HTTP poll remains the fallback.
+      if (gen != _wsGen || _closed) return;
+      _wsReady = false;
+      _wsConnecting = false;
       lastError = e.toString();
+      if (status != SyncStatus.online) {
+        status = SyncStatus.offline;
+        _scheduleReconnect();
+        statusDetail = _offlineDetail();
+        notifyListeners();
+      } else {
+        // HTTP sync succeeded but WS upgrade failed (e.g. transient proxy hiccup):
+        // retry WS reconnect aggressively without flashing offline unnecessarily.
+        _scheduleReconnect();
+      }
+    } finally {
+      if (gen == _wsGen) _wsConnecting = false;
     }
   }
 
-  Future<void> _onWsFrame(dynamic raw) async {
+  Future<void> _onWsFrame(dynamic raw, int gen) async {
     final t = transport;
-    if (t == null) return;
+    if (t == null || gen != _wsGen || _closed) return;
     try {
       final text = raw is String
           ? raw
@@ -1965,15 +2363,39 @@ class SyncController extends ChangeNotifier {
       final j = jsonDecode(text);
       if (j is! Map) return;
       final map = Map<String, dynamic>.from(j);
+      // Unencrypted server-level error (e.g. expired transport session_id).
+      if (map['nonce'] == null && map['error'] is String) {
+        final err = map['error'] as String;
+        lastError = err;
+        if (err.contains('会话') || err.contains('握手')) {
+          t.invalidateSession();
+        }
+        status = SyncStatus.offline;
+        await _closeWs();
+        _scheduleReconnect(immediate: true);
+        statusDetail = _offlineDetail();
+        notifyListeners();
+        return;
+      }
       final opened = await t.openBytes(
         base64Decode(map['nonce'] as String),
         base64Decode(map['ciphertext'] as String),
       );
+      if (gen != _wsGen || _closed) return;
       final msg = jsonDecode(utf8.decode(opened));
       if (msg is! Map) return;
+      _awaitingPong = false;
       switch (msg['type']) {
+        case 'pong':
+          return;
         case 'hello_ok':
+          _wsReady = true;
+          _wsConnecting = false;
+          reconnectAttempt = 0;
+          _cancelReconnectTimer();
           status = SyncStatus.online;
+          lastError = null;
+          _startWsPing(gen);
           notifyListeners();
           if (session?.cursor != null) {
             final (n, b) = await t.sealBytes(
@@ -1981,13 +2403,31 @@ class SyncController extends ChangeNotifier {
                 jsonEncode({'type': 'pull', 'cursor': session!.cursor}),
               ),
             );
-            _ws?.sink.add(
-              jsonEncode({
-                'session_id': t.sessionId,
-                'nonce': base64Encode(n),
-                'ciphertext': base64Encode(b),
-              }),
-            );
+            if (gen == _wsGen && !_closed && t.sessionId != null) {
+              _ws?.sink.add(
+                jsonEncode({
+                  'session_id': t.sessionId,
+                  'nonce': base64Encode(n),
+                  'ciphertext': base64Encode(b),
+                }),
+              );
+            }
+          }
+        case 'hello_error':
+          final err = (msg['message'] ?? 'WebSocket 认证失败').toString();
+          lastError = err;
+          session?.accessExpiresAt = 0;
+          await _closeWs();
+          _scheduleReconnect(immediate: true);
+          notifyListeners();
+        case 'error':
+          final err = (msg['message'] ?? '').toString();
+          if (err.contains('过期') || err.contains('登录')) {
+            lastError = err;
+            session?.accessExpiresAt = 0;
+            await _closeWs();
+            _scheduleReconnect(immediate: true);
+            notifyListeners();
           }
         case 'apply':
           if (msg['item'] is Map) {

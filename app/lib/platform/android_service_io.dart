@@ -167,18 +167,38 @@ class _BackgroundSession {
 
   Future<void> tick({required bool first}) async {
     try {
+      // Pick up refreshed tokens rotated by the foreground UI isolate so the
+      // background isolate never tries to reuse a spent refresh token.
+      final prefs = await SharedPreferences.getInstance();
+      final latest = SessionStore(prefs).load();
+      if (latest != null && latest.userId == session.userId && latest.serverUrl == session.serverUrl) {
+        final keepCursor = session.cursor;
+        session = latest;
+        if (keepCursor != null && keepCursor.isNotEmpty) {
+          session.cursor = keepCursor;
+        }
+      }
       if (_transport.sessionId == null) {
         await _transport.open();
         status = '正在验证会话…';
         await FlutterForegroundTask.updateService(notificationText: status);
       }
-      if (!session.accessValid) {
+      Future<void> refreshAndSave() async {
         final tokens = await _api.refresh(refreshToken: session.refreshToken, deviceId: session.deviceId);
         session.applyTokens(tokens);
-        final prefs = await SharedPreferences.getInstance();
         await SessionStore(prefs).save(session);
       }
-      final pulled = await _api.pull(access: session.accessToken, cursor: first ? null : session.cursor);
+      if (!session.accessValid) {
+        await refreshAndSave();
+      }
+      ({List<Item> items, String cursor}) pulled;
+      try {
+        pulled = await _api.pull(access: session.accessToken, cursor: first ? null : session.cursor);
+      } on ApiError catch (e) {
+        if (e.status != 401) rethrow;
+        await refreshAndSave();
+        pulled = await _api.pull(access: session.accessToken, cursor: first ? null : session.cursor);
+      }
       session.cursor = pulled.cursor;
       final fresh = <Item>[];
       for (final item in pulled.items) {
@@ -205,13 +225,13 @@ class _BackgroundSession {
       }
       status = '已连接 · 实时同步中';
       await FlutterForegroundTask.updateService(notificationText: status);
+    } on PinMismatch {
+      status = '服务器公钥已变更，请打开应用确认';
+      try {
+        await FlutterForegroundTask.updateService(notificationText: status);
+      } catch (_) {}
     } catch (e) {
-      final pin = e.toString();
-      if (pin.contains('指纹')) {
-        status = '服务器指纹已变更，请打开应用';
-      } else {
-        status = '网络中断，正在重试';
-      }
+      status = '网络中断，正在重试';
       try {
         await FlutterForegroundTask.updateService(notificationText: status);
       } catch (_) {}

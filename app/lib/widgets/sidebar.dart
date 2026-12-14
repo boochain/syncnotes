@@ -46,6 +46,9 @@ class AppSidebar extends StatelessWidget {
     this.onAvatarTap,
     this.statusLabel,
     this.statusColor,
+    this.isOffline = false,
+    this.isSyncing = false,
+    this.onReconnect,
     this.onToggleTheme,
     this.overWallpaper = false,
   });
@@ -73,6 +76,9 @@ class AppSidebar extends StatelessWidget {
   final VoidCallback? onAvatarTap;
   final String? statusLabel;
   final Color? statusColor;
+  final bool isOffline;
+  final bool isSyncing;
+  final VoidCallback? onReconnect;
   final VoidCallback? onToggleTheme;
   final bool overWallpaper;
 
@@ -168,8 +174,21 @@ class AppSidebar extends StatelessWidget {
     if (collapsed) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(0, Space.m, 0, Space.s),
-        child: Center(
-          child: Tooltip(message: '$name · ${statusLabel ?? ''}', child: avatar),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Tooltip(message: '$name · ${statusLabel ?? ''}', child: avatar),
+            if (isOffline && onReconnect != null) ...[
+              const SizedBox(height: Space.xs),
+              _iconButton(
+                key: const Key('sidebarReconnect'),
+                tooltip: context.t('重新连接服务器', 'Reconnect to server'),
+                icon: AppIcons.sync,
+                color: colors.danger,
+                onPressed: onReconnect!,
+              ),
+            ],
+          ],
         ),
       );
     }
@@ -181,28 +200,65 @@ class AppSidebar extends StatelessWidget {
           avatar,
           const SizedBox(width: Space.m - 2),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  name,
-                  key: const Key('sidebarAccount'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.bodyStrong.style.copyWith(color: colors.text),
-                ),
-                if (statusLabel != null)
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onReconnect,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    statusLabel!,
-                    key: const Key('sidebarSyncStatus'),
+                    name,
+                    key: const Key('sidebarAccount'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.style.copyWith(color: colors.text2, fontSize: 11.5),
+                    style: AppText.bodyStrong.style.copyWith(color: colors.text),
                   ),
-              ],
+                  if (statusLabel != null)
+                    Text(
+                      statusLabel!,
+                      key: const Key('sidebarSyncStatus'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.style.copyWith(
+                        color: isOffline ? colors.danger : colors.text2,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
+          if (onReconnect != null)
+            IconButton(
+              key: const Key('sidebarReconnect'),
+              tooltip: isOffline
+                  ? context.t('重新连接服务器', 'Reconnect to server')
+                  : context.t('立即同步 / 重连', 'Sync / reconnect'),
+              onPressed: isSyncing ? null : onReconnect,
+              icon: isSyncing
+                  ? SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: colors.accentFill,
+                      ),
+                    )
+                  : Icon(
+                      AppIcons.sync,
+                      size: 17,
+                      color: isOffline ? colors.danger : colors.text2,
+                    ),
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                minimumSize: const Size(28, 28),
+                fixedSize: const Size(28, 28),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                backgroundColor: isOffline ? colors.danger.withValues(alpha: 0.12) : null,
+              ),
+            ),
           if (onToggleTheme != null)
             _iconButton(
               key: const Key('sidebarThemeToggle'),
@@ -351,13 +407,14 @@ class AppSidebar extends StatelessWidget {
     required String tooltip,
     required IconData icon,
     required VoidCallback onPressed,
+    Color? color,
     double size = 30,
   }) {
     return IconButton(
       key: key,
       tooltip: tooltip,
       onPressed: onPressed,
-      icon: Icon(icon, size: 18),
+      icon: Icon(icon, size: 18, color: color),
       style: IconButton.styleFrom(
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         minimumSize: Size(size, size),

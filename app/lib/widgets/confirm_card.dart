@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/strings.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -9,12 +10,14 @@ Future<bool> showConfirmCard({
   required BuildContext context,
   required String title,
   required String body,
-  String confirmLabel = '确认',
-  String cancelLabel = '取消',
+  String? confirmLabel,
+  String? cancelLabel,
   bool danger = false,
   Rect? anchor,
   String? confirmKey,
 }) async {
+  final confirmText = confirmLabel ?? tr('确认', 'Confirm');
+  final cancelText = cancelLabel ?? tr('取消', 'Cancel');
   final ok = await showOverlayCard<bool>(
     context: context,
     anchor: anchor,
@@ -32,7 +35,7 @@ Future<bool> showConfirmCard({
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(onPressed: () => Navigator.pop(context, false), child: Text(cancelLabel)),
+                TextButton(onPressed: () => Navigator.pop(context, false), child: Text(cancelText)),
                 const SizedBox(width: Space.s),
                 FilledButton(
                   key: confirmKey == null ? null : Key(confirmKey),
@@ -40,7 +43,7 @@ Future<bool> showConfirmCard({
                       ? FilledButton.styleFrom(backgroundColor: colors.danger, foregroundColor: Colors.white)
                       : null,
                   onPressed: () => Navigator.pop(context, true),
-                  child: Text(confirmLabel),
+                  child: Text(confirmText),
                 ),
               ],
             ),
@@ -58,12 +61,16 @@ Future<void> showWorkCard({
   required BuildContext context,
   required String title,
   required Future<String> Function(void Function(String status) report) work,
-  String closeLabel = '完成',
+  String? closeLabel,
 }) {
   return showOverlayCard<void>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => _WorkCard(title: title, work: work, closeLabel: closeLabel),
+    builder: (context) => _WorkCard(
+      title: title,
+      work: work,
+      closeLabel: closeLabel ?? tr('完成', 'Done'),
+    ),
   );
 }
 
@@ -78,7 +85,7 @@ class _WorkCard extends StatefulWidget {
 }
 
 class _WorkCardState extends State<_WorkCard> {
-  String _status = '处理中…';
+  late String _status = tr('处理中…', 'Working…');
   String? _error;
   String? _success;
   bool _busy = true;
@@ -86,7 +93,9 @@ class _WorkCardState extends State<_WorkCard> {
   @override
   void initState() {
     super.initState();
-    _run();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _run();
+    });
   }
 
   Future<void> _run() async {
@@ -129,7 +138,7 @@ class _WorkCardState extends State<_WorkCard> {
             ] else if (_error != null)
               Text(_error!, key: const Key('workError'), style: AppText.body.style.copyWith(color: colors.danger))
             else
-              Text(_success ?? '完成', key: const Key('workSuccess'), style: AppText.body.style.copyWith(color: colors.text)),
+              Text(_success ?? tr('完成', 'Done'), key: const Key('workSuccess'), style: AppText.body.style.copyWith(color: colors.text)),
             const SizedBox(height: Space.m),
             Align(
               alignment: Alignment.centerRight,

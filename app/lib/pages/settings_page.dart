@@ -133,7 +133,8 @@ class SettingsPageState extends State<SettingsPage> {
         footer: context.t(
           '内置思源黑体与霞鹜文楷屏幕版（SIL OFL 1.1 开源免版权字体），切换实时生效。材质只用普通毛玻璃，没有液态玻璃、流体背景或折射。'
           '${sync?.appSettings.wallpaperPath != null ? 'Windows 上不使用背景模糊。' : ''}',
-          'Bundled Noto Sans SC & WenKai Screen (SIL OFL 1.1 open-source fonts) with live switching. Frosted glass only, no liquid glass.',
+          'Bundled Noto Sans SC & WenKai Screen (SIL OFL 1.1 open-source fonts) with live switching. Frosted glass only, no liquid glass.'
+          '${sync?.appSettings.wallpaperPath != null ? ' Backdrop blur is disabled on Windows.' : ''}',
         ),
         children: [
           _SettingRow(
@@ -315,6 +316,17 @@ class SettingsPageState extends State<SettingsPage> {
         SectionCard(
           title: context.t('同步与数据', 'Sync & Data'),
           children: [
+            action(
+              const Key('settingsReconnect'),
+              AppIcons.sync,
+              'task',
+              context.t('重新连接服务器', 'Reconnect to server'),
+              () => _reconnect(context, sync),
+              subtitle: context.t(
+                '重新建立加密会话与实时推送通道，并恢复暂停的传输',
+                'Re-establish encrypted transport, live WebSocket, and paused transfers',
+              ),
+            ),
             action(
               const Key('settingsSyncNow'),
               AppIcons.sync,
@@ -797,6 +809,15 @@ class SettingsPageState extends State<SettingsPage> {
                   ),
                   if (!compactAccount) ...[
                     const SizedBox(width: Space.m),
+                    if (sync.status == SyncStatus.offline && sync.pinChallenge == null && !sync.authExpired) ...[
+                      FilledButton.icon(
+                        key: const Key('settingsReconnectButton'),
+                        onPressed: () => unawaited(sync.reconnect(manual: true)),
+                        icon: Icon(AppIcons.sync, size: 16),
+                        label: Text(context.t('立即重连', 'Reconnect')),
+                      ),
+                      const SizedBox(width: Space.s),
+                    ],
                     OutlinedButton.icon(
                       key: const Key('settingsLogout'),
                       onPressed: sync.logout,
@@ -808,22 +829,32 @@ class SettingsPageState extends State<SettingsPage> {
               ),
               if (compactAccount) ...[
                 const SizedBox(height: Space.m),
-                Row(
-                  children: [
-                    const SizedBox(width: 52 + Space.l),
-                    OutlinedButton(
-                      key: const Key('settingsEditAvatar'),
-                      onPressed: () => showAvatarPickerDialog(context, sync),
-                      child: Text(context.t('设置头像', 'Avatar')),
-                    ),
-                    const SizedBox(width: Space.s),
-                    OutlinedButton.icon(
-                      key: const Key('settingsLogout'),
-                      onPressed: sync.logout,
-                      icon: Icon(AppIcons.logout, size: 16),
-                      label: Text(context.t('退出登录', 'Sign out')),
-                    ),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.only(left: 52 + Space.l),
+                  child: Wrap(
+                    spacing: Space.s,
+                    runSpacing: Space.xs,
+                    children: [
+                      if (sync.status == SyncStatus.offline && sync.pinChallenge == null && !sync.authExpired)
+                        FilledButton.icon(
+                          key: const Key('settingsReconnectButton'),
+                          onPressed: () => unawaited(sync.reconnect(manual: true)),
+                          icon: Icon(AppIcons.sync, size: 16),
+                          label: Text(context.t('立即重连', 'Reconnect')),
+                        ),
+                      OutlinedButton(
+                        key: const Key('settingsEditAvatar'),
+                        onPressed: () => showAvatarPickerDialog(context, sync),
+                        child: Text(context.t('设置头像', 'Avatar')),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('settingsLogout'),
+                        onPressed: sync.logout,
+                        icon: Icon(AppIcons.logout, size: 16),
+                        label: Text(context.t('退出登录', 'Sign out')),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ],
@@ -833,13 +864,28 @@ class SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _reconnect(BuildContext context, SyncController sync) async {
+    await showWorkCard(
+      context: context,
+      title: context.t('重新连接服务器', 'Reconnect to server'),
+      work: (report) async {
+        report(tr('正在重新握手并同步…', 'Re-handshaking and syncing…'));
+        final result = await sync.reconnect(manual: true);
+        if (!result.ok) throw StateError(result.message);
+        return tr('已重新连接并完成同步', 'Reconnected and synced');
+      },
+    );
+  }
+
   Future<void> _syncNow(BuildContext context, SyncController sync) async {
     await showWorkCard(
       context: context,
       title: context.t('立即同步', 'Sync now'),
       work: (report) async {
         report(context.t('正在上传尚未同步的修改…', 'Syncing pending changes…'));
-        final result = await sync.syncNow();
+        final result = sync.status == SyncStatus.offline
+            ? await sync.reconnect(manual: true)
+            : await sync.syncNow();
         if (!result.ok) throw StateError(result.message);
         return result.message;
       },
@@ -1128,10 +1174,23 @@ Future<void> _promptChangePassword(
       },
     );
     if (ok == true) {
-      await sync.changePassword(
-        currentPassword: current.text,
-        newPassword: next.text,
-      );
+      try {
+        await sync.changePassword(
+          currentPassword: current.text,
+          newPassword: next.text,
+        );
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text(tr('密码已修改', 'Password updated'))),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('${tr('修改密码失败', 'Failed to change password')}：$e')),
+          );
+        }
+      }
     }
   } finally {
     current.dispose();
@@ -1194,7 +1253,17 @@ Future<void> _promptNewRecovery(
       },
     );
     if (ok != true || !context.mounted) return;
-    final code = await sync.newRecoveryCode(password.text);
+    final String code;
+    try {
+      code = await sync.newRecoveryCode(password.text);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('${tr('生成恢复码失败', 'Failed to regenerate recovery code')}：$e')),
+        );
+      }
+      return;
+    }
     if (!context.mounted) return;
     await showOverlayCard<void>(
       context: context,

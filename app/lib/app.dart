@@ -167,7 +167,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     DesktopShell.instance.onRestore = c == null
         ? null
         : () {
-            unawaited(c.syncNow());
+            c.onAppResumed();
           };
   }
 

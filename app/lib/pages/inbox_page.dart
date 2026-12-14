@@ -1052,21 +1052,42 @@ class _StatusLine extends StatelessWidget {
       if (unread > 0) context.isEn ? '$unread unread' : '$unread 未读',
       if (sync.outbox.isNotEmpty) context.isEn ? '${sync.outbox.length} pending' : '待发送 ${sync.outbox.length}',
     ];
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        StatusDot(color: syncStatusColor(sync.status, colors), size: 7),
-        const SizedBox(width: Space.s - 2),
-        Flexible(
-          child: Text(
-            key: const Key('inboxSyncStatus'),
-            parts.join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.caption.style.copyWith(color: colors.text2),
+    return Tooltip(
+      message: sync.status == SyncStatus.offline
+          ? context.t('点击立即重新连接服务器', 'Tap to reconnect to server')
+          : context.t('点击立即同步', 'Tap to sync now'),
+      child: InkWell(
+        key: const Key('inboxSyncStatusTap'),
+        borderRadius: BorderRadius.circular(Radii.small),
+        onTap: sync.status == SyncStatus.connecting || sync.status == SyncStatus.syncing
+            ? null
+            : () {
+                if (sync.status == SyncStatus.offline) {
+                  unawaited(sync.reconnect(manual: true));
+                } else {
+                  unawaited(sync.syncNow());
+                }
+              },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatusDot(color: syncStatusColor(sync.status, colors), size: 7),
+              const SizedBox(width: Space.s - 2),
+              Flexible(
+                child: Text(
+                  key: const Key('inboxSyncStatus'),
+                  parts.join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.caption.style.copyWith(color: colors.text2),
+                ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -1508,7 +1529,7 @@ class _InboxRow extends StatelessWidget {
                   children: [
                     if (item.conflict)
                       TextSpan(
-                        text: '冲突副本${preview == null ? '' : ' · '}',
+                        text: '${tr('冲突副本', 'Conflict copy')}${preview == null ? '' : ' · '}',
                         style: TextStyle(color: colors.danger, fontWeight: FontWeight.w500),
                       ),
                     if (preview != null) TextSpan(text: preview),

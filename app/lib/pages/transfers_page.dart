@@ -287,7 +287,7 @@ class _TransfersPageState extends State<TransfersPage> {
                                   onRetryAll: sync?.retryAllTransfers,
                                   onReconnect: sync == null
                                       ? null
-                                      : () => unawaited(sync.syncNow()),
+                                      : () => unawaited(sync.reconnect(manual: true)),
                                 ),
                               if (active.isNotEmpty)
                                 SectionCard(

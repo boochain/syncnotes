@@ -1,5 +1,7 @@
 //! Real-time sync over `WebSocket /v1/sync`.
 
+use std::time::Duration;
+
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{State, WebSocketUpgrade};
 use axum::response::IntoResponse;
@@ -91,6 +93,12 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
         _ => None,
     };
 
+    // Periodic server-side WebSocket ping keeps connections alive through
+    // reverse proxies (e.g. Nginx 60s proxy_read_timeout) and mobile NATs.
+    let mut keepalive = tokio::time::interval(Duration::from_secs(30));
+    keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    keepalive.tick().await;
+
     loop {
         // `(frame, already_opened)`: only the opener's payload was unsealed above.
         let incoming: Option<(String, bool)> = if let Some(p) = pending.take() {
@@ -101,9 +109,12 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
                     match incoming {
                         Some(Ok(Message::Text(t))) => Some((t, false)),
                         Some(Ok(Message::Ping(p))) => {
-                            let _ = sink.send(Message::Pong(p)).await;
+                            if sink.send(Message::Pong(p)).await.is_err() {
+                                break;
+                            }
                             continue;
                         }
+                        Some(Ok(Message::Pong(_))) => continue,
                         Some(Ok(Message::Close(_))) | None => break,
                         Some(Ok(_)) => continue,
                         Some(Err(e)) => {
@@ -117,6 +128,12 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
                         if sink.send(sealed_frame(&msg, &key)).await.is_err() {
                             break;
                         }
+                    }
+                    continue;
+                }
+                _ = keepalive.tick() => {
+                    if sink.send(Message::Ping(Vec::new())).await.is_err() {
+                        break;
                     }
                     continue;
                 }

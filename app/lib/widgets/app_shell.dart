@@ -56,7 +56,7 @@ class AppShell extends StatefulWidget {
 }
 
 class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  final ValueNotifier<Widget?> _phoneStatus = ValueNotifier<Widget?>(null);
+  final _PhoneStatusNotifier _phoneStatus = _PhoneStatusNotifier();
 
   ShellDestination _dest = ShellDestination.inbox;
   bool _collapsed = false;
@@ -77,6 +77,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   GlobalKey<CalendarEditorState>? _activeCalendarKey;
   GlobalKey<TaskEditorState>? _activeTaskKey;
   SyncController? _sync;
+  String? _lastReminderSig;
+  int _lastUnreadCount = -1;
 
   ShellDestination get destination => _dest;
   bool get sidebarCollapsed => _collapsed;
@@ -124,16 +126,38 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     ShareReceiver.incoming.removeListener(_onShare);
     DesktopShell.instance.expanded.removeListener(_onWindowMode);
     WidgetsBinding.instance.removeObserver(this);
+    _phoneStatus.dispose();
     _drawer.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_rescheduleReminders());
+    if (state == AppLifecycleState.resumed) {
+      _sync?.onAppResumed();
+      unawaited(_rescheduleReminders(force: true));
+    }
   }
 
   void _onSync() {
+    final sync = _sync;
+    if (sync != null && _editorStack.isNotEmpty) {
+      final stale = _editorStack.any((e) {
+        final it = sync.items[e.itemId];
+        return it == null || it.lifecycle != Lifecycle.active;
+      });
+      if (stale && mounted) {
+        setState(() {
+          _editorStack.removeWhere((e) {
+            final it = sync.items[e.itemId];
+            return it == null || it.lifecycle != Lifecycle.active;
+          });
+          if (_editorStack.isNotEmpty) {
+            _assignFreshEditorKey(_editorStack.last);
+          }
+        });
+      }
+    }
     unawaited(_rescheduleReminders());
     _updateTrayUnread();
   }
@@ -146,13 +170,19 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     if (!isDesktop || inFlutterTest) return;
     final sync = _sync;
     if (sync == null) {
-      unawaited(DesktopShell.instance.updateUnread(0));
+      if (_lastUnreadCount != 0) {
+        _lastUnreadCount = 0;
+        unawaited(DesktopShell.instance.updateUnread(0));
+      }
       return;
     }
     final unread = sync.items.values
         .where((item) => item.lifecycle == Lifecycle.active && sync.itemAppearsUnread(item))
         .length;
-    unawaited(DesktopShell.instance.updateUnread(unread));
+    if (unread != _lastUnreadCount) {
+      _lastUnreadCount = unread;
+      unawaited(DesktopShell.instance.updateUnread(unread));
+    }
   }
 
   void _onShare() {
@@ -180,18 +210,53 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     );
   }
 
-  Future<void> _rescheduleReminders() async {
-    if (_sync == null) return;
+  String _reminderSignature(SyncController sync) {
+    final buf = StringBuffer(sync.appSettings.notificationsEnabled ? '1:' : '0:');
+    final keys = <String>[];
+    for (final item in sync.items.values) {
+      if (item.lifecycle != Lifecycle.active) continue;
+      if (isCalendarType(item.type) || TaskRecord.isTaskItem(item)) {
+        keys.add('${item.id}@${item.revision}@${item.updatedAt}');
+      }
+    }
+    keys.sort();
+    for (final k in keys) {
+      buf.write(k);
+      buf.write(';');
+    }
+    return buf.toString();
+  }
+
+  Future<void> _rescheduleReminders({bool force = false}) async {
+    final sync = _sync;
+    if (sync == null) return;
+    final sig = _reminderSignature(sync);
+    if (!force && sig == _lastReminderSig) return;
+    _lastReminderSig = sig;
     final platform = await createPlatformNotificationSink(onTap: calendarReminders.openFromNotification);
     if (platform != null) calendarReminders.attachSink(platform);
-    if (!(_sync!.appSettings.notificationsEnabled)) {
+    if (!(sync.appSettings.notificationsEnabled)) {
       await calendarReminders.sink.cancelAll();
       calendarReminders.plan = const [];
     } else {
-      await calendarReminders.reschedule(_sync!.items.values);
+      await calendarReminders.reschedule(sync.items.values);
     }
     final open = calendarReminders.takePendingOpen();
     if (open != null && mounted) _openFromReminder(open);
+  }
+
+  void _manualReconnect() {
+    final sync = _sync ?? AppScope.maybeOf(context);
+    if (sync == null || !sync.signedIn) return;
+    if (sync.pinChallenge != null) {
+      select(ShellDestination.settings);
+      return;
+    }
+    if (sync.authExpired) {
+      unawaited(sync.logout());
+      return;
+    }
+    unawaited(sync.reconnect(manual: true));
   }
 
   void _openFromReminder(String id) {
@@ -499,6 +564,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       onAvatarTap: sync == null ? null : () => unawaited(showAvatarPickerDialog(context, sync)),
       statusLabel: sync == null ? context.t('本地预览', 'Local preview') : syncStatusLabel(sync.status),
       statusColor: sync == null ? null : syncStatusColor(sync.status, colors),
+      isOffline: sync != null && sync.signedIn && sync.status == SyncStatus.offline,
+      isSyncing: sync != null && (sync.status == SyncStatus.connecting || sync.status == SyncStatus.syncing),
+      onReconnect: sync == null || !sync.signedIn ? null : _manualReconnect,
       onToggleTheme: _toggleTheme,
       overWallpaper: wallpaper,
       windowExpanded: isDesktop ? windowExpanded : null,
@@ -508,6 +576,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     final contentColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (sync != null && sync.signedIn)
+          _ConnectionBanner(
+            sync: sync,
+            onReconnect: _manualReconnect,
+            onOpenSettings: () => select(ShellDestination.settings),
+          ),
         Expanded(
           child: SharedAxisSwitcher(
             child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
@@ -815,10 +889,128 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
 enum _EditorKind { page, calendar, task }
 
+class _PhoneStatusNotifier extends ValueNotifier<Widget?> {
+  _PhoneStatusNotifier() : super(null);
+  bool _disposed = false;
+
+  @override
+  set value(Widget? newValue) {
+    if (_disposed) return;
+    super.value = newValue;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
 class _EditorEntry {
   const _EditorEntry(this.kind, this.itemId);
   final _EditorKind kind;
   final String itemId;
+}
+
+/// Actionable top strip shown whenever the signed-in client is offline,
+/// awaiting a server public-key pin confirmation, or has an expired login.
+class _ConnectionBanner extends StatelessWidget {
+  const _ConnectionBanner({
+    required this.sync,
+    required this.onReconnect,
+    required this.onOpenSettings,
+  });
+
+  final SyncController sync;
+  final VoidCallback onReconnect;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final show = sync.pinChallenge != null || sync.authExpired || sync.status == SyncStatus.offline;
+    if (!show) return const SizedBox.shrink();
+    final colors = AppColors.ofContext(context);
+    final isPin = sync.pinChallenge != null;
+    final isAuth = sync.authExpired;
+    final tone = isPin || isAuth ? colors.danger : colors.warning;
+    final pending = sync.outbox.length;
+    final delaySec = sync.nextReconnectDelay?.inSeconds;
+    final String message;
+    final String actionLabel;
+    final VoidCallback action;
+    if (isPin) {
+      message = context.t(
+        '服务器公钥已变更，已暂停同步保护数据',
+        'Server public key changed; sync paused',
+      );
+      actionLabel = context.t('前往确认', 'Review');
+      action = onOpenSettings;
+    } else if (isAuth) {
+      message = context.t(
+        '登录状态已过期，请重新登录以继续同步',
+        'Session expired; sign in again to sync',
+      );
+      actionLabel = context.t('重新登录', 'Sign in');
+      action = () => unawaited(sync.logout());
+    } else {
+      final parts = <String>[
+        context.t('与服务器断开连接', 'Disconnected from server'),
+        if (delaySec != null && delaySec > 0)
+          context.t('$delaySec 秒后自动重连', 'Auto-retrying in ${delaySec}s'),
+        if (pending > 0)
+          context.t('待同步 $pending 项', '$pending pending'),
+      ];
+      message = parts.join(' · ');
+      actionLabel = context.t('立即重连', 'Reconnect');
+      action = onReconnect;
+    }
+    return Material(
+      key: const Key('shellConnectionBanner'),
+      color: tone.withValues(alpha: colors.isDark ? 0.16 : 0.10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: tone.withValues(alpha: 0.28))),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xs),
+          child: Row(
+            children: [
+              Icon(
+                isPin || isAuth ? AppIcons.shieldAlert : AppIcons.sync,
+                size: 16,
+                color: tone,
+              ),
+              const SizedBox(width: Space.s),
+              Expanded(
+                child: Text(
+                  message,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.caption.style.copyWith(
+                    color: colors.text,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: Space.s),
+              TextButton(
+                key: const Key('shellReconnectButton'),
+                onPressed: action,
+                style: TextButton.styleFrom(
+                  foregroundColor: isPin || isAuth ? colors.danger : colors.accent,
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(actionLabel),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// v0.8.5-inspired live file transfer strip docked at the bottom of the shell

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:http/http.dart' as http;
 
 import '../platform/support.dart';
@@ -59,6 +60,14 @@ class Transport {
   SecretKey? _sessionKey;
   List<int>? _serverPub;
   HealthInfo? lastHealth;
+  Future<void>? _opening;
+
+  /// Clears the cached transport session so the next request performs a fresh
+  /// X25519 handshake (e.g. after server restart or WebSocket session expiry).
+  void invalidateSession() {
+    sessionId = null;
+    _sessionKey = null;
+  }
 
   static final _x25519 = X25519();
   static final _aead = Chacha20.poly1305Aead();
@@ -117,57 +126,77 @@ class Transport {
     return info;
   }
 
-  Future<void> open({bool acceptNewPin = false}) async {
-    final info = await health();
-    if (info.protocol != 'syncnotes-9') {
-      throw StateError('服务器协议是 ${info.protocol}，需要 syncnotes-9');
-    }
-    if (pinnedPin != null && pinnedPin!.isNotEmpty && pinnedPin != info.pin) {
-      if (!acceptNewPin) throw PinMismatch(pinnedPin!, info.pin);
-    }
-    pinnedPin = info.pin;
+  Future<void> open({bool acceptNewPin = false}) {
+    final active = _opening;
+    if (active != null && !acceptNewPin) return active;
+    late final Future<void> task;
+    task = _openImpl(acceptNewPin: acceptNewPin, onDone: () {
+      if (identical(_opening, task)) _opening = null;
+    });
+    _opening = task;
+    return task;
+  }
 
-    final kp = await _x25519.newKeyPair();
-    final pub = await kp.extractPublicKey();
-    final res = await _timed(
-      _http.post(
-        Uri.parse('$baseUrl/v1/open'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'client_eph_pub': base64Encode(pub.bytes)}),
-      ),
-    );
-    if (res.statusCode != 200) {
-      throw TransportError(res.statusCode, res.body);
-    }
-    final j = jsonDecode(res.body) as Map<String, dynamic>;
-    sessionId = j['session_id'] as String;
-    final serverEph = base64Decode(j['server_eph_pub'] as String);
-    final nonce = base64Decode(j['nonce'] as String);
-    final box = base64Decode(j['ciphertext'] as String);
+  Future<void> _openImpl({
+    required bool acceptNewPin,
+    required VoidCallback onDone,
+  }) async {
+    try {
+      final info = await health();
+      if (info.protocol != 'syncnotes-9') {
+        throw StateError('服务器协议是 ${info.protocol}，需要 syncnotes-9');
+      }
+      if (pinnedPin != null && pinnedPin!.isNotEmpty && pinnedPin != info.pin) {
+        if (!acceptNewPin) throw PinMismatch(pinnedPin!, info.pin);
+      }
+      pinnedPin = info.pin;
 
-    final serverStatic = SimplePublicKey(_serverPub!, type: KeyPairType.x25519);
-    final serverEphKey = SimplePublicKey(serverEph, type: KeyPairType.x25519);
-    final dhStatic = await _x25519.sharedSecretKey(
-      keyPair: kp,
-      remotePublicKey: serverStatic,
-    );
-    final dhEph = await _x25519.sharedSecretKey(
-      keyPair: kp,
-      remotePublicKey: serverEphKey,
-    );
-    final ikm = <int>[
-      ...await dhStatic.extractBytes(),
-      ...await dhEph.extractBytes(),
-    ];
-    _sessionKey = await _hkdf.deriveKey(
-      secretKey: SecretKey(ikm),
-      nonce: utf8.encode(sessionId!),
-      info: utf8.encode('syncnotes-9-transport v1'),
-    );
-    final opened = await _openBox(nonce, box);
-    final hello = jsonDecode(utf8.decode(opened)) as Map<String, dynamic>;
-    if (hello['ok'] != true) {
-      throw StateError('握手确认失败');
+      final kp = await _x25519.newKeyPair();
+      final pub = await kp.extractPublicKey();
+      final res = await _timed(
+        _http.post(
+          Uri.parse('$baseUrl/v1/open'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'client_eph_pub': base64Encode(pub.bytes)}),
+        ),
+      );
+      if (res.statusCode != 200) {
+        throw TransportError(res.statusCode, res.body);
+      }
+      final j = jsonDecode(res.body) as Map<String, dynamic>;
+      final newSessionId = j['session_id'] as String;
+      final serverEph = base64Decode(j['server_eph_pub'] as String);
+      final nonce = base64Decode(j['nonce'] as String);
+      final box = base64Decode(j['ciphertext'] as String);
+
+      final serverStatic = SimplePublicKey(_serverPub!, type: KeyPairType.x25519);
+      final serverEphKey = SimplePublicKey(serverEph, type: KeyPairType.x25519);
+      final dhStatic = await _x25519.sharedSecretKey(
+        keyPair: kp,
+        remotePublicKey: serverStatic,
+      );
+      final dhEph = await _x25519.sharedSecretKey(
+        keyPair: kp,
+        remotePublicKey: serverEphKey,
+      );
+      final ikm = <int>[
+        ...await dhStatic.extractBytes(),
+        ...await dhEph.extractBytes(),
+      ];
+      final newSessionKey = await _hkdf.deriveKey(
+        secretKey: SecretKey(ikm),
+        nonce: utf8.encode(newSessionId),
+        info: utf8.encode('syncnotes-9-transport v1'),
+      );
+      final opened = await _openBoxWith(newSessionKey, nonce, box);
+      final hello = jsonDecode(utf8.decode(opened)) as Map<String, dynamic>;
+      if (hello['ok'] != true) {
+        throw StateError('握手确认失败');
+      }
+      sessionId = newSessionId;
+      _sessionKey = newSessionKey;
+    } finally {
+      onDone();
     }
   }
 
@@ -278,7 +307,15 @@ class Transport {
     return (nonce, [...box.cipherText, ...box.mac.bytes]);
   }
 
-  Future<List<int>> _openBox(List<int> nonce, List<int> box, {List<int> aad = const []}) async {
+  Future<List<int>> _openBox(List<int> nonce, List<int> box, {List<int> aad = const []}) =>
+      _openBoxWith(_sessionKey!, nonce, box, aad: aad);
+
+  Future<List<int>> _openBoxWith(
+    SecretKey key,
+    List<int> nonce,
+    List<int> box, {
+    List<int> aad = const [],
+  }) async {
     if (box.length < 16) {
       throw StateError('密文过短');
     }
@@ -286,7 +323,7 @@ class Transport {
     final mac = Mac(box.sublist(box.length - 16));
     return _aead.decrypt(
       SecretBox(ct, nonce: nonce, mac: mac),
-      secretKey: _sessionKey!,
+      secretKey: key,
       aad: aad,
     );
   }
