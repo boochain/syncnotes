@@ -179,8 +179,8 @@ class _TransfersPageState extends State<TransfersPage> {
         ? 'Active ${active.length} · Files ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}'
         : '进行中 ${active.length} · 文件 ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}';
     final transferFooter = context.t(
-      '支持多选或直接拖入窗口上传 · 网络中断后自动断点续传。',
-      'Select multiple files or drag & drop to upload · Auto-resumes on reconnect.',
+      '文件按需下载，不自动占用流量与内存 · 支持多选或拖入上传并断点续传。',
+      'Files download on demand · Select multiple or drag & drop to upload with auto-resume.',
     );
     final issues = _inlineIssues(sync, active);
 
@@ -429,6 +429,7 @@ class _TransfersPageState extends State<TransfersPage> {
     final size = formatFileSize(file.fileSize);
     final blobRaw = file.payload['blob_id'];
     final ready = blobRaw is String && blobRaw.isNotEmpty;
+    final activeDownload = ready ? sync?.transfers.activeDownloadForBlob(blobRaw) : null;
     final name = file.displayTitle;
     final dot = name.lastIndexOf('.');
     final ext = dot > 0 && dot < name.length - 1
@@ -558,12 +559,14 @@ class _TransfersPageState extends State<TransfersPage> {
             if (size.isNotEmpty) size,
             if (file.pending) context.t('待同步', 'Pending sync'),
             if (ext.isNotEmpty) ext.toUpperCase(),
+            if (activeDownload != null)
+              context.t('下载中 ${(activeDownload.fraction * 100).round()}%', 'Downloading ${(activeDownload.fraction * 100).round()}%'),
             if (!ready) context.t('上次未传完', 'Upload incomplete'),
           ].join(' · '),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: RowText.secondary(context).copyWith(
-            color: ready ? colors.text2 : colors.warning,
+            color: ready ? (activeDownload != null ? colors.accent : colors.text2) : colors.warning,
           ),
         ),
       ),

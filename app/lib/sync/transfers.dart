@@ -105,6 +105,30 @@ class TransferQueue {
     return null;
   }
 
+  TransferJob? activeDownloadForBlob(String blobId) {
+    for (final job in jobs) {
+      if (job.direction == TransferDirection.download &&
+          job.blobId == blobId &&
+          !job.cancelled &&
+          (job.phase == TransferPhase.queued || job.phase == TransferPhase.active)) {
+        return job;
+      }
+    }
+    return null;
+  }
+
+  TransferJob? activeDownloadForItem(String itemId) {
+    for (final job in jobs) {
+      if (job.direction == TransferDirection.download &&
+          job.itemId == itemId &&
+          !job.cancelled &&
+          (job.phase == TransferPhase.queued || job.phase == TransferPhase.active)) {
+        return job;
+      }
+    }
+    return null;
+  }
+
   TransferJob? cancel(String id) {
     for (var i = 0; i < jobs.length; i++) {
       final job = jobs[i];

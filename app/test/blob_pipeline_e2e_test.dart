@@ -106,25 +106,23 @@ void main() {
     final receiver = SyncController(prefs: otherPrefs, httpClient: ioClient, pollInterval: Duration.zero, deviceName: 'Receiver');
     addTearDown(receiver.dispose);
     await receiver.login(server: baseUrl, username: 'blobuser', password: 'password1');
-    final downDeadline = DateTime.now().add(const Duration(seconds: 20));
-    while (DateTime.now().isBefore(downDeadline)) {
-      final jobs = receiver.transfers.jobs.where((j) => j.direction == TransferDirection.download);
-      if (jobs.isNotEmpty && jobs.every((j) => j.phase == TransferPhase.done)) break;
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    final download = receiver.transfers.jobs.singleWhere((j) => j.direction == TransferDirection.download);
-    expect(download.phase, TransferPhase.done, reason: download.error);
+    // Pulling the inbox must NEVER auto-download file bytes eagerly.
+    expect(receiver.transfers.jobs, isEmpty);
     final blobId = uploaded.payload['blob_id'] as String;
-    final bytes = await receiver.debugFiles!.readRange(blobId, 0, disk.lengthSync());
-    expect(String.fromCharCodes(bytes), 'pipeline-bytes');
+    final receivedItem = receiver.items.values.firstWhere((i) => i.payload['blob_id'] == blobId);
     var opened = '';
     OpenPathHook.debugOpen = (path, {mime}) async {
       opened = path;
       return true;
     };
     addTearDown(() => OpenPathHook.debugOpen = null);
-    final message = await receiver.openSavedFile(receiver.items.values.firstWhere((i) => i.payload['blob_id'] == blobId));
+    // Opening the file triggers one visible on-demand download, verifies bytes, and opens it.
+    final message = await receiver.openSavedFile(receivedItem);
     expect(message, isNull);
+    final download = receiver.transfers.jobs.singleWhere((j) => j.direction == TransferDirection.download);
+    expect(download.phase, TransferPhase.done, reason: download.error);
+    final bytes = await receiver.debugFiles!.readRange(blobId, 0, disk.lengthSync());
+    expect(String.fromCharCodes(bytes), 'pipeline-bytes');
     expect(opened, isNotEmpty);
     expect(File(opened).readAsStringSync(), 'pipeline-bytes');
   });

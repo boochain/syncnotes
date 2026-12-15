@@ -267,7 +267,14 @@ class InboxPageState extends State<InboxPage> {
             Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text)),
             if (hasBlob && _isPreviewableImage(item)) ...[
               const SizedBox(height: Space.s),
-              _BlobImagePreview(sync: AppScope.maybeOf(context), blobId: item.payload['blob_id'] as String),
+              _BlobImagePreview(
+                sync: AppScope.maybeOf(context),
+                blobId: item.payload['blob_id'] as String,
+                expectedSize: item.fileSize,
+                name: item.fileName ?? item.displayTitle,
+                itemId: item.id,
+                mime: item.payload['mime'] is String ? item.payload['mime'] as String : null,
+              ),
             ],
             const SizedBox(height: Space.s),
             Text(
@@ -1424,12 +1431,19 @@ class _InboxRow extends StatelessWidget {
     final path = searching && item.parentId != null
         ? folderAncestors(item.parentId, all).map((f) => f.displayTitle).join(' / ')
         : null;
-    final ext = item.isFile ? (item.fileName ?? '').split('.').last.toUpperCase() : '';
+    final rawFileName = item.isFile ? (item.fileName ?? '') : '';
+    final extDot = rawFileName.lastIndexOf('.');
+    final ext = extDot > 0 && extDot < rawFileName.length - 1
+        ? rawFileName.substring(extDot + 1).toUpperCase()
+        : '';
 
     final urgent = item.priority == ItemPriority.urgent;
     final time = item.createdAt == 0 && item.updatedAt == 0 ? '' : relativeTime(_ItemList.stamp(item), now: now);
     final activeUpload = item.isFile && item.payload['blob_id'] == null
         ? sync?.transfers.activeUploadForItem(item.id)
+        : null;
+    final activeDownload = item.isFile && item.payload['blob_id'] != null
+        ? sync?.transfers.activeDownloadForItem(item.id)
         : null;
     final meta = <String>[
       if (item.priority != ItemPriority.standard && !urgent) priorityLabel(item.priority),
@@ -1442,6 +1456,8 @@ class _InboxRow extends StatelessWidget {
         activeUpload.phase == TransferPhase.error
             ? context.t('上传失败', 'Upload failed')
             : context.t('上传中 ${(activeUpload.fraction * 100).round()}%', 'Uploading ${(activeUpload.fraction * 100).round()}%')
+      else if (activeDownload != null)
+        context.t('下载中 ${(activeDownload.fraction * 100).round()}%', 'Downloading ${(activeDownload.fraction * 100).round()}%')
       else if (item.isFile && item.payload['blob_id'] == null)
         context.t('上次未传完', 'Incomplete'),
       if (item.pending) context.t('待同步', 'Pending sync'),
@@ -1684,9 +1700,20 @@ bool _isPreviewableImage(Item item) {
 }
 
 class _BlobImagePreview extends StatefulWidget {
-  const _BlobImagePreview({required this.sync, required this.blobId});
+  const _BlobImagePreview({
+    required this.sync,
+    required this.blobId,
+    this.expectedSize,
+    this.name,
+    this.itemId,
+    this.mime,
+  });
   final SyncController? sync;
   final String blobId;
+  final int? expectedSize;
+  final String? name;
+  final String? itemId;
+  final String? mime;
 
   @override
   State<_BlobImagePreview> createState() => _BlobImagePreviewState();
@@ -1705,7 +1732,15 @@ class _BlobImagePreviewState extends State<_BlobImagePreview> {
       return;
     }
     unawaited(
-      sync.blobBytes(widget.blobId).then((bytes) {
+      sync
+          .blobBytes(
+            widget.blobId,
+            expectedSize: widget.expectedSize,
+            name: widget.name,
+            itemId: widget.itemId,
+            mime: widget.mime,
+          )
+          .then((bytes) {
         if (!mounted) return;
         setState(() {
           _bytes = bytes;

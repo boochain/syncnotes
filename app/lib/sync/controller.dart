@@ -99,6 +99,8 @@ class SyncController extends ChangeNotifier {
   final TransferQueue transfers = TransferQueue(maxUploadSlots: 2, maxDownloadSlots: 3);
   BlobStore? _files;
   DateTime? _transferPaint;
+  final Map<String, int> _verifiedBlobSizes = {};
+  final Map<String, Completer<bool>> _downloadWaiters = {};
 
   Session? session;
   Transport? transport;
@@ -794,6 +796,7 @@ class SyncController extends ChangeNotifier {
       await store.delete(blobId);
       throw StateError(tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit'));
     }
+    _verifiedBlobSizes[blobId] = staged;
     final job = transfers.add(TransferJob(
       id: _uuid.v4(),
       direction: TransferDirection.upload,
@@ -885,19 +888,27 @@ class SyncController extends ChangeNotifier {
       final saved = await saveFileToDevice(item);
       return saved.ok ? null : saved.message;
     }
-    final store = await _fileStore();
-    final size = item.fileSize ?? 0;
-    if (!store.hasComplete(blob, size)) {
-      _considerDownload(item);
-      return tr('已加入下载队列，下载完成后即可打开', 'Added to download queue');
+    final name = item.fileName ?? item.displayTitle;
+    final mime = item.payload['mime'] is String ? item.payload['mime'] as String : null;
+    final okDownload = await ensureBlobDownloaded(
+      blobId: blob,
+      name: name,
+      itemId: item.id,
+      mime: mime,
+      expectedSize: item.fileSize,
+    );
+    if (!okDownload) {
+      return status == SyncStatus.offline
+          ? tr('当前处于离线状态且本机未缓存此文件，请联网后重试', 'Offline and file is not cached locally')
+          : tr('下载未完成或已取消，请在传输页查看', 'Download did not complete; check Transfers');
     }
+    final store = await _fileStore();
     final path = store.filesystemPath(blob);
     if (path == null) {
       final saved = await saveFileToDevice(item);
       return saved.ok ? null : saved.message;
     }
-    final mime = item.payload['mime'];
-    final ok = await openLocalPath(path, mime: mime is String ? mime : null);
+    final ok = await openLocalPath(path, mime: mime);
     return ok ? null : tr('没有找到可以打开这个文件的程序，可使用「另存为」导出', 'No app found to open this file. Try Save As.');
   }
 
@@ -910,17 +921,23 @@ class SyncController extends ChangeNotifier {
         message: tr('该文件尚未上传完成', 'This file has not finished uploading'),
       );
     }
-    final bytes = await blobBytes(blob);
+    final suggested = item.fileName ?? item.displayTitle;
+    final mime = item.payload['mime'] is String ? item.payload['mime'] as String : 'application/octet-stream';
+    final bytes = await blobBytes(
+      blob,
+      expectedSize: item.fileSize,
+      name: suggested,
+      itemId: item.id,
+      mime: mime,
+    );
     if (bytes == null) {
       return (
         ok: false,
         message: status == SyncStatus.offline
             ? tr('当前处于离线状态且本机未缓存此文件，请联网后重试', 'Offline and file is not cached locally')
-            : tr('无法从服务器下载此文件，请在传输页检查错误详情', 'Could not download file from server; check Transfers'),
+            : tr('下载未完成或已取消，请在传输页查看', 'Could not download file; check Transfers'),
       );
     }
-    final suggested = item.fileName ?? item.displayTitle;
-    final mime = item.payload['mime'] is String ? item.payload['mime'] as String : 'application/octet-stream';
     final where = await saveBytesAs(
       suggestedName: suggested,
       bytes: bytes,
@@ -1019,6 +1036,7 @@ class SyncController extends ChangeNotifier {
       await store.delete(blobId);
       return tr('无法读取文件', 'Could not read file');
     }
+    _verifiedBlobSizes[blobId] = staged;
     transfers.add(TransferJob(
       id: _uuid.v4(),
       direction: TransferDirection.upload,
@@ -1120,11 +1138,22 @@ class SyncController extends ChangeNotifier {
       if (cancelled.direction == TransferDirection.upload &&
           cancelled.phase != TransferPhase.done &&
           items[cancelled.itemId]?.payload['blob_id'] != cancelled.blobId) {
+        _verifiedBlobSizes.remove(cancelled.blobId);
         unawaited(_fileStore().then((s) => s.delete(cancelled.blobId)));
+      }
+      if (cancelled.direction == TransferDirection.download) {
+        _resolveDownloadWaiter(cancelled.blobId, false);
       }
       unawaited(_saveUploads());
       notifyListeners();
       _kickTransfers();
+    }
+  }
+
+  void _resolveDownloadWaiter(String blobId, bool ok) {
+    final waiter = _downloadWaiters.remove(blobId);
+    if (waiter != null && !waiter.isCompleted) {
+      waiter.complete(ok);
     }
   }
 
@@ -1153,6 +1182,7 @@ class SyncController extends ChangeNotifier {
       await store.delete(blobId);
       return false;
     }
+    _verifiedBlobSizes[blobId] = staged;
     await enqueueUpdate(itemId, payload: {
       'blob_id': blobId,
       'size': staged,
@@ -1174,42 +1204,81 @@ class SyncController extends ChangeNotifier {
     return true;
   }
 
-  /// Bytes of a completed local copy, fetching it from the server first when
-  /// this device does not have it yet. Null when it cannot be had.
-  Future<Uint8List?> blobBytes(String blobId) async {
-    if (blobId.isEmpty) return null;
+  /// Ensures [blobId] is completely downloaded and verified in the local
+  /// [BlobStore], queueing one deduplicated visible [TransferJob] on demand.
+  ///
+  /// Files are NEVER auto-downloaded when pulling the inbox; callers invoke
+  /// this only when the user actually opens, saves, or previews a file.
+  Future<bool> ensureBlobDownloaded({
+    required String blobId,
+    required String name,
+    String? itemId,
+    String? mime,
+    int? expectedSize,
+  }) async {
+    if (blobId.isEmpty) return false;
     final store = await _fileStore();
-    Future<Uint8List?> local() async {
-      final length = await store.lengthOf(blobId);
-      if (length <= 0 || !store.hasComplete(blobId, length)) return null;
-      return Uint8List.fromList(await store.readRange(blobId, 0, length));
+    final targetSize = expectedSize ?? _verifiedBlobSizes[blobId];
+    if (targetSize != null && store.hasComplete(blobId, targetSize)) {
+      _verifiedBlobSizes[blobId] = targetSize;
+      return true;
     }
-
-    final have = await local();
-    if (have != null) return have;
-    if (transport == null || session == null) return null;
-    final running = transfers.jobs.where((j) => j.blobId == blobId).firstOrNull;
-    if (running != null) {
-      for (var i = 0;
-          i < 600 && transfers.jobs.contains(running) && running.phase != TransferPhase.done && running.phase != TransferPhase.error;
-          i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      return local();
+    if (_closed || transport == null || session == null) return false;
+    final active = transfers.activeDownloadForBlob(blobId);
+    if (active != null) {
+      final waiter = _downloadWaiters[blobId] ??= Completer<bool>();
+      return waiter.future;
     }
-    final job = TransferJob(
+    transfers.jobs.removeWhere(
+      (j) =>
+          j.direction == TransferDirection.download &&
+          j.blobId == blobId &&
+          (j.phase == TransferPhase.done || j.phase == TransferPhase.error),
+    );
+    final waiter = _downloadWaiters[blobId] ??= Completer<bool>();
+    transfers.add(TransferJob(
       id: _uuid.v4(),
       direction: TransferDirection.download,
-      name: blobId,
+      name: name,
       blobId: blobId,
-      total: 0,
-    );
-    try {
-      await _download(job, store);
-    } catch (_) {
-      return null;
+      itemId: itemId,
+      mime: mime,
+      total: expectedSize ?? 0,
+    ));
+    _paintTransfers(force: true);
+    _kickTransfers();
+    return waiter.future;
+  }
+
+  /// Bytes of a verified complete local copy, downloading on demand through the
+  /// visible transfer queue when needed. Never returns truncated partial bytes.
+  Future<Uint8List?> blobBytes(
+    String blobId, {
+    int? expectedSize,
+    String? name,
+    String? itemId,
+    String? mime,
+  }) async {
+    if (blobId.isEmpty) return null;
+    final store = await _fileStore();
+    Future<Uint8List?> readVerified() async {
+      final target = expectedSize ?? _verifiedBlobSizes[blobId];
+      if (target == null || !store.hasComplete(blobId, target)) return null;
+      if (target == 0) return Uint8List(0);
+      return Uint8List.fromList(await store.readRange(blobId, 0, target));
     }
-    return local();
+
+    final have = await readVerified();
+    if (have != null) return have;
+    final ok = await ensureBlobDownloaded(
+      blobId: blobId,
+      name: name ?? blobId,
+      itemId: itemId,
+      mime: mime,
+      expectedSize: expectedSize,
+    );
+    if (!ok) return null;
+    return readVerified();
   }
 
   Future<BlobStore> _fileStore() async => _files ??= await openDefaultBlobStore();
@@ -1236,29 +1305,6 @@ class SyncController extends ChangeNotifier {
     return out;
   }
 
-  void _considerDownload(Item item) {
-    if (item.lifecycle == Lifecycle.purged) return;
-    // Image blocks carry their bytes as attachments too.
-    if (item.type != 'file' && !(item.type == 'block' && item.payload['block_type'] == 'image')) return;
-    final blob = item.payload['blob_id'];
-    if (blob is! String || blob.isEmpty) return;
-    final size = item.fileSize ?? 0;
-    final store = _files;
-    if (store != null && store.hasComplete(blob, size)) return;
-    if (transfers.tracks(blob)) return;
-    transfers.add(TransferJob(
-      id: _uuid.v4(),
-      direction: TransferDirection.download,
-      name: item.fileName ?? item.displayTitle,
-      blobId: blob,
-      itemId: item.id,
-      mime: item.payload['mime'] is String ? item.payload['mime'] as String : null,
-      total: size,
-    ));
-    _paintTransfers(force: true);
-    _kickTransfers();
-  }
-
   void _kickTransfers() {
     if (_closed || transport == null || session == null) return;
     final started = transfers.claim();
@@ -1268,6 +1314,7 @@ class SyncController extends ChangeNotifier {
   }
 
   Future<void> _runTransfer(TransferJob job) async {
+    var succeeded = false;
     try {
       final store = await _fileStore();
       if (job.direction == TransferDirection.upload) {
@@ -1277,11 +1324,18 @@ class SyncController extends ChangeNotifier {
       }
       if (!job.cancelled) {
         transfers.succeed(job);
+        if (job.direction == TransferDirection.download) {
+          _verifiedBlobSizes[job.blobId] = job.total;
+        }
+        succeeded = true;
       }
     } catch (e) {
       if (!job.cancelled) {
         transfers.fail(job, diagnoseTransferError(e.toString()));
       }
+    }
+    if (job.direction == TransferDirection.download) {
+      _resolveDownloadWaiter(job.blobId, succeeded);
     }
     if (job.direction == TransferDirection.upload && transfers.jobs.contains(job)) {
       await _saveUploads();
@@ -1376,7 +1430,10 @@ class SyncController extends ChangeNotifier {
 
   Future<void> _download(TransferJob job, BlobStore store) async {
     final api = BlobApi(transport!);
-    if (job.total > 0 && store.hasComplete(job.blobId, job.total)) return;
+    if (job.total > 0 && store.hasComplete(job.blobId, job.total)) {
+      _verifiedBlobSizes[job.blobId] = job.total;
+      return;
+    }
     // Resume from what is already on disk (a previous run or a retry).
     var offset = await store.lengthOf(job.blobId);
     if (job.total <= 0 || offset > job.total) {
@@ -1387,12 +1444,27 @@ class SyncController extends ChangeNotifier {
     while (true) {
       if (job.cancelled) return;
       final end = offset + blobChunkSize - 1;
-      final part = await _blobAuthed((access) => api.download(
-            access: access,
-            id: job.blobId,
-            start: offset,
-            endInclusive: end,
-          ));
+      late BlobDownload part;
+      var attempt = 0;
+      while (true) {
+        try {
+          part = await _blobAuthed((access) => api.download(
+                access: access,
+                id: job.blobId,
+                start: offset,
+                endInclusive: end,
+              ));
+          break;
+        } catch (e) {
+          attempt++;
+          final fatal = e is BlobException && (e.status == 400 || e.status == 403 || e.status == 404);
+          if (job.cancelled || fatal || attempt >= 3) rethrow;
+          if (!inFlutterTest) {
+            await Future<void>.delayed(Duration(seconds: attempt));
+          }
+        }
+      }
+      if (job.cancelled) return;
       if (part.total == 0) {
         await store.writeAt(job.blobId, 0, const []);
         job.total = 0;
@@ -1563,6 +1635,10 @@ class SyncController extends ChangeNotifier {
 
   Future<void> trashItem(String id) async {
     final ids = [id, ...descendantIds(id, items)];
+    for (final targetId in ids) {
+      final dl = transfers.activeDownloadForItem(targetId);
+      if (dl != null) cancelTransfer(dl.id);
+    }
     for (var i = 0; i < ids.length; i++) {
       await enqueueUpdate(
         ids[i],
@@ -2048,6 +2124,10 @@ class SyncController extends ChangeNotifier {
     // Jobs belong to the account that queued them. Pending uploads stay in
     // that account's local store and resume on its next sign-in.
     transfers.jobs.clear();
+    _verifiedBlobSizes.clear();
+    for (final id in _downloadWaiters.keys.toList()) {
+      _resolveDownloadWaiter(id, false);
+    }
     items.clear();
     outbox.clear();
     status = SyncStatus.signedOut;
@@ -2189,7 +2269,6 @@ class SyncController extends ChangeNotifier {
     if (advanceCursor && session != null && (cur == null || _rev(cur) < item.revision)) {
       session!.cursor = 'r:${item.revision}';
     }
-    _considerDownload(item);
   }
 
   /// Test hook: deliver a server snapshot the way pull / the websocket would.

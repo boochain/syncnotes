@@ -16,6 +16,7 @@ import 'package:syncnotes/sync/disk_blob_store.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/transfers.dart';
 import 'package:syncnotes/sync/inbox.dart';
+import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
 import 'package:syncnotes/widgets/file_drop.dart';
 
@@ -182,6 +183,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(Key('inboxUploading-${job.id}')), findsOneWidget);
     expect(find.text('slides.pptx'), findsOneWidget);
+  });
+
+  test('pulling inbox items with files never auto-downloads active or trashed blobs', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final dir = Directory.systemTemp.createTempSync('sn-pull-no-auto-');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final store = DiskBlobStore(dir);
+    final sync = testSync(prefs, files: store);
+    addTearDown(sync.dispose);
+
+    // Simulate pulling both an active 100 MB file and a trashed file from server.
+    sync.debugApplyServerItem(
+      Item(
+        id: 'f-active',
+        type: 'file',
+        revision: 10,
+        lifecycle: Lifecycle.active,
+        payload: {'title': 'movie.mp4', 'filename': 'movie.mp4', 'blob_id': 'blob-movie', 'size': 100 * 1024 * 1024},
+      ),
+    );
+    sync.debugApplyServerItem(
+      Item(
+        id: 'f-trashed',
+        type: 'file',
+        revision: 11,
+        lifecycle: Lifecycle.trashed,
+        payload: {'title': 'old.zip', 'filename': 'old.zip', 'blob_id': 'blob-old', 'size': 50 * 1024 * 1024},
+      ),
+    );
+    // Subsequent metadata update (pin/read) must also never trigger background downloads.
+    sync.debugApplyServerItem(
+      Item(
+        id: 'f-active',
+        type: 'file',
+        revision: 12,
+        lifecycle: Lifecycle.active,
+        payload: {
+          'title': 'movie.mp4',
+          'filename': 'movie.mp4',
+          'blob_id': 'blob-movie',
+          'size': 100 * 1024 * 1024,
+          'pinned': true,
+        },
+      ),
+    );
+
+    expect(sync.items.containsKey('f-active'), isTrue);
+    expect(sync.transfers.jobs, isEmpty);
+  });
+
+  test('blobBytes never returns truncated partial disk cache as complete', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final dir = Directory.systemTemp.createTempSync('sn-partial-check-');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final store = DiskBlobStore(dir);
+    // Write only 4 bytes of a 12-byte file (simulating an interrupted download).
+    await store.writeAt('blob-part', 0, utf8.encode('part'));
+    final sync = testSync(prefs, files: store);
+    addTearDown(sync.dispose);
+
+    // Offline + partial bytes: must return null instead of corrupted 4-byte file!
+    expect(await sync.blobBytes('blob-part', expectedSize: 12), isNull);
+    // Once all 12 bytes are present, expectedSize matches and returns full content.
+    await store.writeAt('blob-part', 4, utf8.encode('ial-done'));
+    final full = await sync.blobBytes('blob-part', expectedSize: 12);
+    expect(full, isNotNull);
+    expect(utf8.decode(full!), 'partial-done');
   });
 
   testWidgets('file drop zone reports files through the test hook', (tester) async {

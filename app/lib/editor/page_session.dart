@@ -212,7 +212,17 @@ class PageSession extends ChangeNotifier {
   Future<Uint8List?> imageBytes(String blockId) {
     final blobId = imageBlobOf(blockId);
     if (blobId == null) return Future.value(null);
-    return sync.blobBytes(blobId);
+    final payload = sync.items[blockId]?.payload;
+    final size = (payload?['size'] as num?)?.toInt();
+    final name = payload?['filename'] as String? ?? 'image';
+    final mime = payload?['mime'] as String?;
+    return sync.blobBytes(
+      blobId,
+      expectedSize: size != null && size > 0 ? size : null,
+      name: name,
+      itemId: blockId,
+      mime: mime,
+    );
   }
 
   /// An upload finished (or another device attached one): copy the item's
