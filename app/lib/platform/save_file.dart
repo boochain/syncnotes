@@ -30,12 +30,13 @@ Future<SavedTo?> saveBytesAs({
   }
   if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
     final dir = await getTemporaryDirectory();
-    final path = '${dir.path}/$suggestedName';
-    await XFile.fromData(data, name: suggestedName, mimeType: mimeType).saveTo(path);
+    final safeName = suggestedName.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_');
+    final path = '${dir.path}/$safeName';
+    await XFile.fromData(data, name: safeName, mimeType: mimeType).saveTo(path);
     await SharePlus.instance.share(
-      ShareParams(files: [XFile(path, mimeType: mimeType, name: suggestedName)], fileNameOverrides: [suggestedName]),
+      ShareParams(files: [XFile(path, mimeType: mimeType, name: safeName)], fileNameOverrides: [safeName]),
     );
-    return '系统分享面板（$suggestedName）';
+    return '系统分享面板（$safeName）';
   }
   final location = await getSaveLocation(suggestedName: suggestedName, acceptedTypeGroups: [typeGroup]);
   if (location == null) return null;

@@ -25,6 +25,11 @@ class PageSession extends ChangeNotifier {
   final _removed = <String>{};
   Timer? _debounce;
   bool _closed = false;
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
   bool _flushAgain = false;
   bool saving = false;
   String? lastError;
@@ -58,7 +63,7 @@ class PageSession extends ChangeNotifier {
     }
     _refreshImageBlobs();
     _lastUpload = _uploadSignature();
-    notifyListeners();
+    _notify();
     if (_dirty.isNotEmpty || _pageDirty) {
       await flush();
     }
@@ -69,7 +74,7 @@ class PageSession extends ChangeNotifier {
   void markPageDirty() {
     _pageDirty = true;
     scheduleFlush();
-    notifyListeners();
+    _notify();
   }
 
   void markBlockDirty(String id) {
@@ -90,16 +95,17 @@ class PageSession extends ChangeNotifier {
     });
   }
 
-  Future<void> flush() async {
+  Future<void> flush({bool awaitSync = true}) async {
     _debounce?.cancel();
     if (_closed) return;
+    if (!_pageDirty && _dirty.isEmpty && _removed.isEmpty) return;
     if (saving) {
       _flushAgain = true;
       return;
     }
     saving = true;
     lastError = null;
-    notifyListeners();
+    _notify();
     try {
       final page = sync.items[pageId];
       if (page != null && _pageDirty) {
@@ -159,13 +165,16 @@ class PageSession extends ChangeNotifier {
           block.revision = sync.items[id]?.revision ?? block.revision;
         }
       }
-      // If we created blocks with enqueueRecord, ids diverged. Use a dedicated API.
-      await sync.syncNow();
+      if (awaitSync) {
+        await sync.syncNow();
+      } else {
+        unawaited(sync.syncNow());
+      }
     } catch (e) {
       lastError = e.toString();
     } finally {
       saving = false;
-      notifyListeners();
+      _notify();
       if (_flushAgain && !_closed) {
         _flushAgain = false;
         unawaited(flush());
@@ -183,7 +192,7 @@ class PageSession extends ChangeNotifier {
     _imageCleared.add(blockId);
     _dirty.add(blockId);
     scheduleFlush();
-    notifyListeners();
+    _notify();
   }
 
   String? imageBlobOf(String blockId) => doc.byId(blockId)?.imageBlobId;
@@ -205,7 +214,7 @@ class PageSession extends ChangeNotifier {
       block.setImageBlob(blobId, size: (item?.payload['size'] as num?)?.toInt() ?? bytes.length, mime: mime, name: name);
     }
     _lastUpload = _uploadSignature();
-    notifyListeners();
+    _notify();
     return true;
   }
 
@@ -256,12 +265,14 @@ class PageSession extends ChangeNotifier {
     final sig = _uploadSignature();
     if (sig != _lastUpload) {
       _lastUpload = sig;
-      notifyListeners();
+      _notify();
     }
   }
 
   @override
   void dispose() {
+    _closed = true;
+    _disposed = true;
     if (_listening) {
       sync.removeListener(_onSyncChanged);
       _listening = false;
@@ -286,10 +297,10 @@ class PageSession extends ChangeNotifier {
 
   Future<void> close() async {
     _debounce?.cancel();
-    await flush();
+    await flush(awaitSync: false);
     var guard = 0;
     while (guard++ < 5 && (_dirty.isNotEmpty || _pageDirty || _removed.isNotEmpty)) {
-      await flush();
+      await flush(awaitSync: false);
     }
     _closed = true;
     if (_listening) {

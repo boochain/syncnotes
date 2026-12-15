@@ -196,42 +196,42 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     final lang = resolveAppLang(_localeMode);
     AppI18n.current = lang;
     final home = _home();
-    final wrapped = controller == null ? home : AppScope(controller: controller!, child: home);
     final lockPrefs = widget.prefs ?? controller?.prefs;
+    final materialApp = MaterialApp(
+      title: 'SyncNotes',
+      debugShowCheckedModeBanner: false,
+      scrollBehavior: const AppScrollBehavior(),
+      theme: buildAppTheme(Brightness.light),
+      darkTheme: buildAppTheme(Brightness.dark),
+      themeMode: _mode,
+      locale: AppI18n.flutterLocale,
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en_US'), Locale('en')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      builder: (context, child) {
+        final brightness = Theme.of(context).brightness;
+        if (isDesktop && !inFlutterTest) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            unawaited(DesktopShell.instance.syncWindowTheme(brightness));
+          });
+        }
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: systemOverlayFor(brightness, AppColors.of(brightness)),
+          child: lockPrefs == null
+              ? (child ?? const SizedBox.shrink())
+              : AppLockGate(lock: AppLock(lockPrefs), child: child ?? const SizedBox.shrink()),
+        );
+      },
+      home: home,
+    );
     return AppPreferencesScope(
       lang: lang,
       localeMode: _localeMode,
       fontKey: fontPresetWire(_fontPreset),
-      child: MaterialApp(
-        title: 'SyncNotes',
-        debugShowCheckedModeBanner: false,
-        scrollBehavior: const AppScrollBehavior(),
-        theme: buildAppTheme(Brightness.light),
-        darkTheme: buildAppTheme(Brightness.dark),
-        themeMode: _mode,
-        locale: AppI18n.flutterLocale,
-        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US'), Locale('en')],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        builder: (context, child) {
-          final brightness = Theme.of(context).brightness;
-          if (isDesktop && !inFlutterTest) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              unawaited(DesktopShell.instance.syncWindowTheme(brightness));
-            });
-          }
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: systemOverlayFor(brightness, AppColors.of(brightness)),
-            child: lockPrefs == null
-                ? (child ?? const SizedBox.shrink())
-                : AppLockGate(lock: AppLock(lockPrefs), child: child ?? const SizedBox.shrink()),
-          );
-        },
-        home: wrapped,
-      ),
+      child: controller == null ? materialApp : AppScope(controller: controller!, child: materialApp),
     );
   }
 

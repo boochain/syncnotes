@@ -129,10 +129,20 @@ class _OpenFromOriginState extends State<OpenFromOrigin>
   @override
   void initState() {
     super.initState();
+    _c.addStatusListener(_onStatus);
     if (widget.open) {
       _held = widget.foreground;
       _heldOrigin = widget.origin;
       _c.value = 1;
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.open && _held != null && mounted) {
+      setState(() {
+        _held = null;
+        _heldOrigin = null;
+      });
     }
   }
 

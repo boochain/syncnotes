@@ -377,6 +377,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   }
 
   void _openDrawer() {
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() => _sidebarMoving = true);
     _drawer
         .animateTo(
@@ -391,6 +392,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
   void _onDrawerDragUpdate(DragUpdateDetails d, double drawerWidth) {
     if (drawerWidth <= 0) return;
+    if (_drawer.value == 0 && d.delta.dx > 0) {
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    }
     if (!_sidebarMoving) setState(() => _sidebarMoving = true);
     _drawer.value = (_drawer.value + d.delta.dx / drawerWidth).clamp(0.0, 1.0);
   }
@@ -703,6 +707,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
             foreground: activeEditor,
           );
 
+    final baseTheme = Theme.of(context);
+    final sidebarWidth = _collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth;
+    final snackInsets = wide
+        ? _desktopSnackBarInsets(width, sidebarWidth)
+        : const EdgeInsets.fromLTRB(16, 0, 16, 16);
+
     return CallbackShortcuts(
       bindings: shellShortcutBindings(
         toggleSidebar: toggleSidebar,
@@ -714,17 +724,29 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
         onPopInvokedWithResult: _onBack,
         child: FileDropZone(
           sync: sync,
-          child: Scaffold(
-            backgroundColor: wallpaper ? colors.sidebar : colors.canvas,
-            body: WallpaperLayer(
-              path: wallpaperPath,
-              color: wallpaper ? colors.sidebar : colors.canvas,
-              child: wallpaper ? _BaseWash(child: body) : body,
+          child: Theme(
+            data: baseTheme.copyWith(
+              snackBarTheme: baseTheme.snackBarTheme.copyWith(insetPadding: snackInsets),
+            ),
+            child: Scaffold(
+              backgroundColor: wallpaper ? colors.sidebar : colors.canvas,
+              body: WallpaperLayer(
+                path: wallpaperPath,
+                color: wallpaper ? colors.sidebar : colors.canvas,
+                child: wallpaper ? _BaseWash(child: body) : body,
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  static EdgeInsets _desktopSnackBarInsets(double totalWidth, double sidebarWidth) {
+    final contentWidth = math.max(0.0, totalWidth - sidebarWidth);
+    final toastWidth = math.min(420.0, math.max(240.0, contentWidth - 32.0));
+    final sidePad = math.max(16.0, (contentWidth - toastWidth) / 2);
+    return EdgeInsets.fromLTRB(sidebarWidth + sidePad, 0, sidePad, 16);
   }
 
   Widget _narrowBar(AppColors colors, SyncController? sync) {

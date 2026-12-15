@@ -254,109 +254,109 @@ class InboxPageState extends State<InboxPage> {
 
   Future<void> _showFileInfo(Item item) async {
     final colors = AppColors.ofContext(context);
+    final outerSync = AppScope.maybeOf(context);
     final size = formatFileSize(item.fileSize);
     final hasBlob = item.payload['blob_id'] is String && (item.payload['blob_id'] as String).isNotEmpty;
     await showOverlayCard<void>(
       context: context,
-      builder: (context) => OverlayCard(
-        child: Column(
-          key: const Key('fileInfoDialog'),
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text)),
-            if (hasBlob && _isPreviewableImage(item)) ...[
+      builder: (context) {
+        final sync = outerSync ?? AppScope.maybeOf(context);
+        return OverlayCard(
+          child: Column(
+            key: const Key('fileInfoDialog'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text)),
+              if (hasBlob && _isPreviewableImage(item)) ...[
+                const SizedBox(height: Space.s),
+                _BlobImagePreview(
+                  sync: sync,
+                  blobId: item.payload['blob_id'] as String,
+                  expectedSize: item.fileSize,
+                  name: item.fileName ?? item.displayTitle,
+                  itemId: item.id,
+                  mime: item.payload['mime'] is String ? item.payload['mime'] as String : null,
+                ),
+              ],
               const SizedBox(height: Space.s),
-              _BlobImagePreview(
-                sync: AppScope.maybeOf(context),
-                blobId: item.payload['blob_id'] as String,
-                expectedSize: item.fileSize,
-                name: item.fileName ?? item.displayTitle,
-                itemId: item.id,
-                mime: item.payload['mime'] is String ? item.payload['mime'] as String : null,
+              Text(
+                [
+                  context.t('类型：文件', 'Type: File'),
+                  if (size.isNotEmpty) '${context.t('大小', 'Size')}：$size',
+                  if (item.payload['mime'] != null) 'MIME：${item.payload['mime']}',
+                  if (hasBlob)
+                    context.t('文件已就绪，可下载另存为或用系统程序打开。', 'File ready to download or open.')
+                  else
+                    context.t('此文件此前未上传完成，可重新选择上传或移入回收站。', 'This file did not finish uploading. Re-upload or move to Trash.'),
+                ].join('\n'),
+                style: AppText.body.style.copyWith(color: colors.text2),
               ),
-            ],
-            const SizedBox(height: Space.s),
-            Text(
-              [
-                context.t('类型：文件', 'Type: File'),
-                if (size.isNotEmpty) '${context.t('大小', 'Size')}：$size',
-                if (item.payload['mime'] != null) 'MIME：${item.payload['mime']}',
-                if (hasBlob)
-                  context.t('文件已就绪，可下载另存为或用系统程序打开。', 'File ready to download or open.')
-                else
-                  context.t('此文件此前未上传完成，可重新选择上传或移入回收站。', 'This file did not finish uploading. Re-upload or move to Trash.'),
-              ].join('\n'),
-              style: AppText.body.style.copyWith(color: colors.text2),
-            ),
-            const SizedBox(height: Space.m),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Wrap(
-                spacing: Space.xs,
-                children: [
-                  if (hasBlob) ...[
-                    TextButton(
-                      key: const Key('fileSaveAsButton'),
-                      onPressed: () async {
-                        final sync = AppScope.maybeOf(context);
-                        if (sync == null) return;
-                        final res = await sync.saveFileToDevice(item);
-                        if (!context.mounted) return;
-                        Navigator.pop(context);
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(res.message)));
-                      },
-                      child: Text(context.t('下载另存为', 'Save as…')),
-                    ),
-                    if (!kIsWeb)
+              const SizedBox(height: Space.m),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  spacing: Space.xs,
+                  children: [
+                    if (hasBlob) ...[
                       TextButton(
-                        key: const Key('fileOpenButton'),
+                        key: const Key('fileSaveAsButton'),
                         onPressed: () async {
-                          final sync = AppScope.maybeOf(context);
-                          final message = sync == null ? tr('未登录', 'Signed out') : await sync.openSavedFile(item);
+                          if (sync == null) return;
+                          final res = await sync.saveFileToDevice(item);
                           if (!context.mounted) return;
                           Navigator.pop(context);
-                          if (message != null) {
-                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(res.message)));
+                        },
+                        child: Text(context.t('下载另存为', 'Save as…')),
+                      ),
+                      if (!kIsWeb)
+                        TextButton(
+                          key: const Key('fileOpenButton'),
+                          onPressed: () async {
+                            final message = sync == null ? tr('未登录', 'Signed out') : await sync.openSavedFile(item);
+                            if (!context.mounted) return;
+                            Navigator.pop(context);
+                            if (message != null) {
+                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+                            }
+                          },
+                          child: Text(context.t('用系统程序打开', 'Open with app')),
+                        ),
+                    ] else ...[
+                      TextButton(
+                        key: const Key('fileAttachButton'),
+                        onPressed: () async {
+                          if (sync == null) return;
+                          final msg = await sync.reattachFileBytes(item);
+                          if (!context.mounted) return;
+                          Navigator.pop(context);
+                          if (msg != null) {
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
                           }
                         },
-                        child: Text(context.t('用系统程序打开', 'Open with app')),
+                        child: Text(context.t('重新上传', 'Re-upload')),
                       ),
-                  ] else ...[
+                      TextButton(
+                        onPressed: () async {
+                          if (sync == null) return;
+                          Navigator.pop(context);
+                          await sync.trashItem(item.id);
+                        },
+                        child: Text(context.t('删除', 'Delete')),
+                      ),
+                    ],
                     TextButton(
-                      key: const Key('fileAttachButton'),
-                      onPressed: () async {
-                        final sync = AppScope.maybeOf(context);
-                        if (sync == null) return;
-                        final msg = await sync.reattachFileBytes(item);
-                        if (!context.mounted) return;
-                        Navigator.pop(context);
-                        if (msg != null) {
-                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
-                        }
-                      },
-                      child: Text(context.t('重新上传', 'Re-upload')),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        final sync = AppScope.maybeOf(context);
-                        if (sync == null) return;
-                        Navigator.pop(context);
-                        await sync.trashItem(item.id);
-                      },
-                      child: Text(context.t('删除', 'Delete')),
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(context.t('关闭', 'Close')),
                     ),
                   ],
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(context.t('关闭', 'Close')),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 

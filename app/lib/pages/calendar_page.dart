@@ -38,6 +38,7 @@ import '../widgets/overlay_card.dart';
 import '../widgets/page_motion.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
+import 'inbox_actions.dart';
 import 'calendar_bars.dart';
 import 'calendar_editor.dart';
 import 'task_editor.dart';
@@ -350,42 +351,14 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   Future<void> _createFromSentence({DateTime? day}) async {
     final sync = _listening;
     if (sync == null) return;
-    final text = TextEditingController();
-    final sentence = await showOverlayCard<String>(
+    final sentence = await promptText(
       context: context,
-      builder: (context) {
-        final colors = AppColors.ofContext(context);
-        return OverlayCard(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(tr('用一句话新建', 'Quick natural entry'), style: AppText.title.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.s),
-              TextField(
-                key: const Key('calendarSentence'),
-                controller: text,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: tr('明天下午3点开会 / 下周五网飞续费', 'Tomorrow 3pm meeting / Next Friday Netflix'),
-                ),
-                onSubmitted: (value) => Navigator.pop(context, value.trim()),
-              ),
-              const SizedBox(height: Space.m),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  key: const Key('calendarSentenceSubmit'),
-                  onPressed: () => Navigator.pop(context, text.text.trim()),
-                  child: Text(tr('创建', 'Create')),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      title: tr('用一句话新建', 'Quick natural entry'),
+      hintText: tr('明天下午3点开会 / 下周五网飞续费', 'Tomorrow 3pm meeting / Next Friday Netflix'),
+      confirm: tr('创建', 'Create'),
+      fieldKey: const Key('calendarSentence'),
+      submitKey: const Key('calendarSentenceSubmit'),
     );
-    text.dispose();
     if (sentence == null || sentence.isEmpty || !mounted) return;
     final parsed = parseNaturalEvent(sentence, today: day ?? DateTime.now());
     if (parsed == null) {

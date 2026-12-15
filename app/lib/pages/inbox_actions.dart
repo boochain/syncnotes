@@ -340,52 +340,97 @@ Future<String?> promptText({
   required BuildContext context,
   required String title,
   String? label,
+  String? hintText,
   String? confirm,
   String initial = '',
   Key? fieldKey,
   Key? submitKey,
-}) async {
-  final resolvedLabel = label ?? tr('名称', 'Name');
-  final resolvedConfirm = confirm ?? tr('创建', 'Create');
-  final controller = TextEditingController(text: initial);
-  try {
-    return await showOverlayCard<String>(
-      context: context,
-      builder: (context) {
-        final colors = AppColors.ofContext(context);
-        return OverlayCard(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+}) {
+  return showOverlayCard<String>(
+    context: context,
+    builder: (context) => _PromptTextCard(
+      title: title,
+      label: label ?? tr('名称', 'Name'),
+      hintText: hintText,
+      confirm: confirm ?? tr('创建', 'Create'),
+      initial: initial,
+      fieldKey: fieldKey,
+      submitKey: submitKey,
+    ),
+  );
+}
+
+class _PromptTextCard extends StatefulWidget {
+  const _PromptTextCard({
+    required this.title,
+    required this.label,
+    required this.confirm,
+    required this.initial,
+    this.hintText,
+    this.fieldKey,
+    this.submitKey,
+  });
+
+  final String title;
+  final String label;
+  final String? hintText;
+  final String confirm;
+  final String initial;
+  final Key? fieldKey;
+  final Key? submitKey;
+
+  @override
+  State<_PromptTextCard> createState() => _PromptTextCardState();
+}
+
+class _PromptTextCardState extends State<_PromptTextCard> {
+  late final TextEditingController _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    return OverlayCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.title, style: AppText.title.style.copyWith(color: colors.text)),
+          const SizedBox(height: Space.m),
+          TextField(
+            key: widget.fieldKey,
+            controller: _controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: widget.hintText == null ? widget.label : null,
+              hintText: widget.hintText,
+            ),
+            onSubmitted: (v) => Navigator.pop(context, v.trim()),
+          ),
+          const SizedBox(height: Space.m),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              Text(title, style: AppText.title.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.m),
-              TextField(
-                key: fieldKey,
-                controller: controller,
-                autofocus: true,
-                decoration: InputDecoration(labelText: resolvedLabel),
-                onSubmitted: (v) => Navigator.pop(context, v.trim()),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(context.t('取消', 'Cancel')),
               ),
-              const SizedBox(height: Space.m),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
-                  FilledButton(
-                    key: submitKey,
-                    onPressed: () => Navigator.pop(context, controller.text.trim()),
-                    child: Text(resolvedConfirm),
-                  ),
-                ],
+              const SizedBox(width: Space.xs),
+              FilledButton(
+                key: widget.submitKey,
+                onPressed: () => Navigator.pop(context, _controller.text.trim()),
+                child: Text(widget.confirm),
               ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
-  } finally {
-    controller.dispose();
   }
 }
 

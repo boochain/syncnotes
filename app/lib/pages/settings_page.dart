@@ -1115,83 +1115,99 @@ Future<void> _promptChangePassword(
   BuildContext context,
   SyncController sync,
 ) async {
-  final current = TextEditingController();
-  final next = TextEditingController();
+  final result = await showOverlayCard<({String current, String next})>(
+    context: context,
+    anchor: globalRectOf(context),
+    builder: (context) => const _ChangePasswordCard(),
+  );
+  if (result == null) return;
   try {
-    final ok = await showOverlayCard<bool>(
-      context: context,
-      anchor: globalRectOf(context),
-      builder: (context) {
-        final colors = AppColors.ofContext(context);
-        return OverlayCard(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+    await sync.changePassword(
+      currentPassword: result.current,
+      newPassword: result.next,
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(tr('密码已修改', 'Password updated'))),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('${tr('修改密码失败', 'Failed to change password')}：$e')),
+      );
+    }
+  }
+}
+
+class _ChangePasswordCard extends StatefulWidget {
+  const _ChangePasswordCard();
+
+  @override
+  State<_ChangePasswordCard> createState() => _ChangePasswordCardState();
+}
+
+class _ChangePasswordCardState extends State<_ChangePasswordCard> {
+  final _current = TextEditingController();
+  final _next = TextEditingController();
+
+  @override
+  void dispose() {
+    _current.dispose();
+    _next.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    return OverlayCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.t('修改密码', 'Change password'),
+            style: AppText.title.style.copyWith(color: colors.text),
+          ),
+          const SizedBox(height: Space.m),
+          TextField(
+            key: const Key('changePasswordCurrent'),
+            controller: _current,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: context.t('当前密码', 'Current password'),
+            ),
+          ),
+          const SizedBox(height: Space.s),
+          TextField(
+            key: const Key('changePasswordNext'),
+            controller: _next,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: context.t('新密码', 'New password'),
+            ),
+            onSubmitted: (_) => Navigator.pop(context, (current: _current.text, next: _next.text)),
+          ),
+          const SizedBox(height: Space.m),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              Text(
-                context.t('修改密码', 'Change password'),
-                style: AppText.title.style.copyWith(color: colors.text),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(context.t('取消', 'Cancel')),
               ),
-              const SizedBox(height: Space.m),
-              TextField(
-                key: const Key('changePasswordCurrent'),
-                controller: current,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: context.t('当前密码', 'Current password'),
-                ),
-              ),
-              const SizedBox(height: Space.s),
-              TextField(
-                key: const Key('changePasswordNext'),
-                controller: next,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: context.t('新密码', 'New password'),
-                ),
-              ),
-              const SizedBox(height: Space.m),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text(context.t('取消', 'Cancel')),
-                  ),
-                  FilledButton(
-                    key: const Key('changePasswordSubmit'),
-                    onPressed: () => Navigator.pop(context, true),
-                    child: Text(context.t('保存', 'Save')),
-                  ),
-                ],
+              const SizedBox(width: Space.xs),
+              FilledButton(
+                key: const Key('changePasswordSubmit'),
+                onPressed: () => Navigator.pop(context, (current: _current.text, next: _next.text)),
+                child: Text(context.t('保存', 'Save')),
               ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
-    if (ok == true) {
-      try {
-        await sync.changePassword(
-          currentPassword: current.text,
-          newPassword: next.text,
-        );
-        if (context.mounted) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text(tr('密码已修改', 'Password updated'))),
-          );
-        }
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text('${tr('修改密码失败', 'Failed to change password')}：$e')),
-          );
-        }
-      }
-    }
-  } finally {
-    current.dispose();
-    next.dispose();
   }
 }
 
@@ -1199,70 +1215,25 @@ Future<void> _promptNewRecovery(
   BuildContext context,
   SyncController sync,
 ) async {
-  final password = TextEditingController();
+  final password = await showOverlayCard<String>(
+    context: context,
+    anchor: globalRectOf(context),
+    builder: (context) => const _NewRecoveryCard(),
+  );
+  if (password == null || !context.mounted) return;
+  final String code;
   try {
-    final ok = await showOverlayCard<bool>(
-      context: context,
-      anchor: globalRectOf(context),
-      builder: (context) {
-        final colors = AppColors.ofContext(context);
-        return OverlayCard(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t('重新生成恢复码', 'Regenerate recovery code'),
-                style: AppText.title.style.copyWith(color: colors.text),
-              ),
-              const SizedBox(height: Space.s),
-              Text(
-                context.t('旧恢复码将立即失效。请输入当前密码。', 'Your old recovery code will stop working immediately. Enter your current password.'),
-                style: AppText.body.style.copyWith(color: colors.text2),
-              ),
-              const SizedBox(height: Space.m),
-              TextField(
-                key: const Key('newRecoveryPassword'),
-                controller: password,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: context.t('当前密码', 'Current password'),
-                ),
-              ),
-              const SizedBox(height: Space.m),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text(context.t('取消', 'Cancel')),
-                  ),
-                  FilledButton(
-                    key: const Key('newRecoverySubmit'),
-                    onPressed: () => Navigator.pop(context, true),
-                    child: Text(context.t('生成', 'Generate')),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-    if (ok != true || !context.mounted) return;
-    final String code;
-    try {
-      code = await sync.newRecoveryCode(password.text);
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('${tr('生成恢复码失败', 'Failed to regenerate recovery code')}：$e')),
-        );
-      }
-      return;
+    code = await sync.newRecoveryCode(password);
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('${tr('生成恢复码失败', 'Failed to regenerate recovery code')}：$e')),
+      );
     }
-    if (!context.mounted) return;
-    await showOverlayCard<void>(
+    return;
+  }
+  if (!context.mounted) return;
+  await showOverlayCard<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) {
@@ -1295,8 +1266,71 @@ Future<void> _promptNewRecovery(
         );
       },
     );
-  } finally {
-    password.dispose();
+}
+
+class _NewRecoveryCard extends StatefulWidget {
+  const _NewRecoveryCard();
+
+  @override
+  State<_NewRecoveryCard> createState() => _NewRecoveryCardState();
+}
+
+class _NewRecoveryCardState extends State<_NewRecoveryCard> {
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    return OverlayCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.t('重新生成恢复码', 'Regenerate recovery code'),
+            style: AppText.title.style.copyWith(color: colors.text),
+          ),
+          const SizedBox(height: Space.s),
+          Text(
+            context.t('旧恢复码将立即失效。请输入当前密码。', 'Your old recovery code will stop working immediately. Enter your current password.'),
+            style: AppText.body.style.copyWith(color: colors.text2),
+          ),
+          const SizedBox(height: Space.m),
+          TextField(
+            key: const Key('newRecoveryPassword'),
+            controller: _password,
+            obscureText: true,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: context.t('当前密码', 'Current password'),
+            ),
+            onSubmitted: (_) => Navigator.pop(context, _password.text),
+          ),
+          const SizedBox(height: Space.m),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(context.t('取消', 'Cancel')),
+              ),
+              const SizedBox(width: Space.xs),
+              FilledButton(
+                key: const Key('newRecoverySubmit'),
+                onPressed: () => Navigator.pop(context, _password.text),
+                child: Text(context.t('生成', 'Generate')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
