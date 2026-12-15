@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../l10n/strings.dart';
+import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -17,6 +18,7 @@ import '../widgets/item_card.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
+import 'inbox_actions.dart';
 
 class TransfersPage extends StatefulWidget {
   const TransfersPage({super.key});
@@ -430,6 +432,12 @@ class _TransfersPageState extends State<TransfersPage> {
     final blobRaw = file.payload['blob_id'];
     final ready = blobRaw is String && blobRaw.isNotEmpty;
     final activeDownload = ready ? sync?.transfers.activeDownloadForBlob(blobRaw) : null;
+    final cached = ready && (sync?.isBlobCached(blobRaw, expectedSize: file.fileSize) ?? false);
+    final dlRate = activeDownload != null ? formatRate(activeDownload.bytesPerSecond) : '';
+    final dlEta = activeDownload != null ? formatEta(activeDownload.etaSeconds) : '';
+    final dlPct = activeDownload != null && activeDownload.total > 0
+        ? '${(activeDownload.fraction * 100).round()}%'
+        : '';
     final name = file.displayTitle;
     final dot = name.lastIndexOf('.');
     final ext = dot > 0 && dot < name.length - 1
@@ -454,7 +462,19 @@ class _TransfersPageState extends State<TransfersPage> {
         style: RowText.title(context).copyWith(color: colors.text),
       ),
       titleTrailing: [
-        if (ready) ...[
+        if (ready && activeDownload != null) ...[
+          const SizedBox(width: Space.xs),
+          TextButton(
+            key: Key('transfer-cancel-file-${file.id}'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: FontTokens.buttonOpticalPadding(8),
+              textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+            ),
+            onPressed: sync == null ? null : () => sync.cancelTransfer(activeDownload.id),
+            child: Text(context.t('取消', 'Cancel')),
+          ),
+        ] else if (ready) ...[
           if (kIsWeb) ...[
             const SizedBox(width: Space.xs),
             OutlinedButton.icon(
@@ -467,11 +487,9 @@ class _TransfersPageState extends State<TransfersPage> {
               onPressed: sync == null
                   ? null
                   : () async {
-                      final res = await sync.saveFileToDevice(file);
+                      final res = await sync.saveFileToDevice(file, directToDownloads: true);
                       if (context.mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(res.message)));
+                        showFileSaveSnackBar(context, sync, file, res);
                       }
                     },
               icon: Icon(AppIcons.download, size: 14),
@@ -479,8 +497,47 @@ class _TransfersPageState extends State<TransfersPage> {
             ),
           ] else ...[
             const SizedBox(width: Space.xs),
-            TextButton.icon(
-              key: Key('transfer-save-${file.id}'),
+            OutlinedButton.icon(
+              key: Key('transfer-download-${file.id}'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: FontTokens.buttonOpticalPadding(9),
+                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+              ),
+              onPressed: sync == null
+                  ? null
+                  : () async {
+                      final res = await sync.saveFileToDevice(file, directToDownloads: true);
+                      if (context.mounted) {
+                        showFileSaveSnackBar(context, sync, file, res);
+                      }
+                    },
+              icon: Icon(AppIcons.download, size: 14),
+              label: Text(context.t('下载', 'Download')),
+            ),
+            if (supportsDesktopSaveDialog) ...[
+              const SizedBox(width: 4),
+              TextButton(
+                key: Key('transfer-save-${file.id}'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: FontTokens.buttonOpticalPadding(8),
+                  textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+                ),
+                onPressed: sync == null
+                    ? null
+                    : () async {
+                        final res = await sync.saveFileToDevice(file, directToDownloads: false);
+                        if (context.mounted) {
+                          showFileSaveSnackBar(context, sync, file, res);
+                        }
+                      },
+                child: Text(context.t('另存为', 'Save as')),
+              ),
+            ],
+            const SizedBox(width: 4),
+            TextButton(
+              key: Key('transfer-open-${file.id}'),
               style: TextButton.styleFrom(
                 minimumSize: const Size(0, 28),
                 padding: FontTokens.buttonOpticalPadding(8),
@@ -489,32 +546,10 @@ class _TransfersPageState extends State<TransfersPage> {
               onPressed: sync == null
                   ? null
                   : () async {
-                      final res = await sync.saveFileToDevice(file);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(res.message)));
-                      }
-                    },
-              icon: Icon(AppIcons.download, size: 14),
-              label: Text(context.t('另存为', 'Save as')),
-            ),
-            const SizedBox(width: 4),
-            OutlinedButton(
-              key: Key('transfer-open-${file.id}'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 28),
-                padding: FontTokens.buttonOpticalPadding(10),
-                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
-              ),
-              onPressed: sync == null
-                  ? null
-                  : () async {
                       final message = await sync.openSavedFile(file);
                       if (message != null && context.mounted) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(message)));
+                        ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
                       }
                     },
               child: Text(context.t('打开', 'Open')),
@@ -552,24 +587,55 @@ class _TransfersPageState extends State<TransfersPage> {
           ),
         ],
       ],
-      secondary: Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Text(
-          [
-            if (size.isNotEmpty) size,
-            if (file.pending) context.t('待同步', 'Pending sync'),
-            if (ext.isNotEmpty) ext.toUpperCase(),
-            if (activeDownload != null)
-              context.t('下载中 ${(activeDownload.fraction * 100).round()}%', 'Downloading ${(activeDownload.fraction * 100).round()}%'),
-            if (!ready) context.t('上次未传完', 'Upload incomplete'),
-          ].join(' · '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: RowText.secondary(context).copyWith(
-            color: ready ? (activeDownload != null ? colors.accent : colors.text2) : colors.warning,
-          ),
-        ),
-      ),
+      secondary: activeDownload != null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 5),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                  child: LinearProgressIndicator(
+                    minHeight: 3.5,
+                    value: activeDownload.total == 0 && activeDownload.phase == TransferPhase.active
+                        ? null
+                        : activeDownload.fraction,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  [
+                    activeDownload.phase == TransferPhase.queued
+                        ? context.t('排队等待下载', 'Queued')
+                        : context.t('下载中', 'Downloading'),
+                    if (dlPct.isNotEmpty) dlPct,
+                    if (activeDownload.total > 0)
+                      '${formatFileSize(activeDownload.done)} / ${formatFileSize(activeDownload.total)}',
+                    if (dlRate.isNotEmpty) dlRate,
+                    if (dlEta.isNotEmpty) dlEta,
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: RowText.secondary(context).copyWith(color: colors.accent),
+                ),
+              ],
+            )
+          : Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                [
+                  if (size.isNotEmpty) size,
+                  if (file.pending) context.t('待同步', 'Pending sync'),
+                  if (ext.isNotEmpty) ext.toUpperCase(),
+                  if (cached) context.t('已缓存', 'Cached'),
+                  if (!ready) context.t('上次未传完', 'Upload incomplete'),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: RowText.secondary(context).copyWith(
+                  color: ready ? colors.text2 : colors.warning,
+                ),
+              ),
+            ),
     );
   }
 }

@@ -74,6 +74,8 @@ class BlobApi {
     required String id,
     int? start,
     int? endInclusive,
+    void Function(int receivedBytes, int? totalBytes)? onReceiveProgress,
+    bool Function()? isCancelled,
   }) async {
     final path = '/v1/blobs/$id';
     final headers = <String, String>{};
@@ -89,6 +91,8 @@ class BlobApi {
       headers: headers,
       sendTimeout: _metaTimeout,
       receiveTimeout: _chunkTimeout,
+      onReceiveProgress: onReceiveProgress,
+      isCancelled: isCancelled,
     );
     if (res.status >= 400) {
       throw BlobException(res.status, _errorText(res.body));

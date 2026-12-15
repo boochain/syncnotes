@@ -1,8 +1,11 @@
 package com.frec86.syncnotes
 
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -11,6 +14,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
 
 /// 接收系统“分享”：文字 → 消息；文件 → 复制到缓存目录后交给 Flutter 上传。
 class MainActivity : FlutterActivity() {
@@ -57,6 +61,19 @@ class MainActivity : FlutterActivity() {
                         result.success(installApkPackage(path))
                     }
                 }
+                "saveToDownloads" -> {
+                    val path = call.argument<String>("path")
+                    val name = call.argument<String>("name")
+                    val mime = call.argument<String>("mime")
+                    if (path.isNullOrEmpty() || name.isNullOrEmpty()) {
+                        result.success(null)
+                    } else {
+                        Thread {
+                            val saved = saveFileToDownloads(path, name, mime)
+                            runOnUiThread { result.success(saved) }
+                        }.start()
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -79,6 +96,50 @@ class MainActivity : FlutterActivity() {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun saveFileToDownloads(sourcePath: String, fileName: String, mime: String?): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val src = File(sourcePath)
+        if (!src.exists()) return null
+        val resolver = contentResolver
+        val safeMime = mime?.takeIf { it.isNotBlank() }
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(src.extension.lowercase())
+            ?: "application/octet-stream"
+        val relPath = "${Environment.DIRECTORY_DOWNLOADS}/SyncNotes"
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, safeMime)
+            put(MediaStore.Downloads.RELATIVE_PATH, relPath)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        return try {
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(src).use { input ->
+                    input.copyTo(out, bufferSize = 64 * 1024)
+                }
+            } ?: run {
+                resolver.delete(uri, null, null)
+                return null
+            }
+            val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+            var actualName = fileName
+            resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val n = c.getString(0)
+                    if (!n.isNullOrBlank()) actualName = n
+                }
+            }
+            "Download/SyncNotes/$actualName"
+        } catch (_: Exception) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            null
         }
     }
 

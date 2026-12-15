@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
+import '../platform/open_path.dart';
+import '../platform/save_file.dart';
 import '../platform/share_out.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
@@ -14,6 +17,40 @@ import '../widgets/item_card.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/ui.dart';
 import 'trash_page.dart';
+
+/// Unified save completion toast with 1-click "Show in folder" on Desktop or
+/// "Open" on mobile.
+void showFileSaveSnackBar(
+  BuildContext context,
+  SyncController sync,
+  Item item,
+  ({bool ok, String message, String? savedPath, bool canReveal}) res,
+) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger.hideCurrentSnackBar();
+  SnackBarAction? action;
+  if (res.ok && res.canReveal && res.savedPath != null) {
+    final target = res.savedPath!;
+    action = SnackBarAction(
+      key: const Key('fileSaveRevealAction'),
+      label: tr('打开位置', 'Show in folder'),
+      onPressed: () => revealLocalPath(target),
+    );
+  } else if (res.ok && !kIsWeb) {
+    action = SnackBarAction(
+      key: const Key('fileSaveOpenAction'),
+      label: tr('打开', 'Open'),
+      onPressed: () => sync.openSavedFile(item),
+    );
+  }
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(res.message),
+      action: action,
+    ),
+  );
+}
 
 /// Every action for an inbox item. One list feeds the right-click menu, the
 /// long-press sheet, the "…" button and the screen-reader actions.
@@ -48,19 +85,33 @@ List<ItemMenuEntry> itemMenuEntries({
       group: 1,
       onSelected: () => onOpen(item),
     ),
-    if (item.isFile && item.payload['blob_id'] != null)
+    if (item.isFile && item.payload['blob_id'] != null) ...[
       ItemMenuEntry(
-        key: 'actionSaveFile',
-        label: tr('下载另存为…', 'Save as…'),
+        key: 'actionDownloadFile',
+        label: tr('下载', 'Download'),
         icon: AppIcons.download,
         group: 1,
         onSelected: () async {
-          final res = await sync.saveFileToDevice(item);
+          final res = await sync.saveFileToDevice(item, directToDownloads: true);
           if (context.mounted) {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(res.message)));
+            showFileSaveSnackBar(context, sync, item, res);
           }
         },
       ),
+      if (!kIsWeb)
+        ItemMenuEntry(
+          key: 'actionSaveFile',
+          label: supportsDesktopSaveDialog ? tr('另存为…', 'Save as…') : tr('分享文件…', 'Share file…'),
+          icon: supportsDesktopSaveDialog ? AppIcons.moveFolder : AppIcons.share,
+          group: 1,
+          onSelected: () async {
+            final res = await sync.saveFileToDevice(item, directToDownloads: false);
+            if (context.mounted) {
+              showFileSaveSnackBar(context, sync, item, res);
+            }
+          },
+        ),
+    ],
     if (!item.isFolder)
       ItemMenuEntry(
         key: 'actionDone',

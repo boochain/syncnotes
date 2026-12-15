@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../editor/quick_switch.dart';
 import '../l10n/strings.dart';
+import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -253,110 +254,13 @@ class InboxPageState extends State<InboxPage> {
   }
 
   Future<void> _showFileInfo(Item item) async {
-    final colors = AppColors.ofContext(context);
     final outerSync = AppScope.maybeOf(context);
-    final size = formatFileSize(item.fileSize);
-    final hasBlob = item.payload['blob_id'] is String && (item.payload['blob_id'] as String).isNotEmpty;
     await showOverlayCard<void>(
       context: context,
-      builder: (context) {
-        final sync = outerSync ?? AppScope.maybeOf(context);
-        return OverlayCard(
-          child: Column(
-            key: const Key('fileInfoDialog'),
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(item.displayTitle, style: AppText.title.style.copyWith(color: colors.text)),
-              if (hasBlob && _isPreviewableImage(item)) ...[
-                const SizedBox(height: Space.s),
-                _BlobImagePreview(
-                  sync: sync,
-                  blobId: item.payload['blob_id'] as String,
-                  expectedSize: item.fileSize,
-                  name: item.fileName ?? item.displayTitle,
-                  itemId: item.id,
-                  mime: item.payload['mime'] is String ? item.payload['mime'] as String : null,
-                ),
-              ],
-              const SizedBox(height: Space.s),
-              Text(
-                [
-                  context.t('类型：文件', 'Type: File'),
-                  if (size.isNotEmpty) '${context.t('大小', 'Size')}：$size',
-                  if (item.payload['mime'] != null) 'MIME：${item.payload['mime']}',
-                  if (hasBlob)
-                    context.t('文件已就绪，可下载另存为或用系统程序打开。', 'File ready to download or open.')
-                  else
-                    context.t('此文件此前未上传完成，可重新选择上传或移入回收站。', 'This file did not finish uploading. Re-upload or move to Trash.'),
-                ].join('\n'),
-                style: AppText.body.style.copyWith(color: colors.text2),
-              ),
-              const SizedBox(height: Space.m),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Wrap(
-                  spacing: Space.xs,
-                  children: [
-                    if (hasBlob) ...[
-                      TextButton(
-                        key: const Key('fileSaveAsButton'),
-                        onPressed: () async {
-                          if (sync == null) return;
-                          final res = await sync.saveFileToDevice(item);
-                          if (!context.mounted) return;
-                          Navigator.pop(context);
-                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(res.message)));
-                        },
-                        child: Text(context.t('下载另存为', 'Save as…')),
-                      ),
-                      if (!kIsWeb)
-                        TextButton(
-                          key: const Key('fileOpenButton'),
-                          onPressed: () async {
-                            final message = sync == null ? tr('未登录', 'Signed out') : await sync.openSavedFile(item);
-                            if (!context.mounted) return;
-                            Navigator.pop(context);
-                            if (message != null) {
-                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
-                            }
-                          },
-                          child: Text(context.t('用系统程序打开', 'Open with app')),
-                        ),
-                    ] else ...[
-                      TextButton(
-                        key: const Key('fileAttachButton'),
-                        onPressed: () async {
-                          if (sync == null) return;
-                          final msg = await sync.reattachFileBytes(item);
-                          if (!context.mounted) return;
-                          Navigator.pop(context);
-                          if (msg != null) {
-                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
-                          }
-                        },
-                        child: Text(context.t('重新上传', 'Re-upload')),
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          if (sync == null) return;
-                          Navigator.pop(context);
-                          await sync.trashItem(item.id);
-                        },
-                        child: Text(context.t('删除', 'Delete')),
-                      ),
-                    ],
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text(context.t('关闭', 'Close')),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (context) => _FileInfoCard(
+        sync: outerSync ?? AppScope.maybeOf(context),
+        item: item,
+      ),
     );
   }
 
@@ -1439,12 +1343,15 @@ class _InboxRow extends StatelessWidget {
 
     final urgent = item.priority == ItemPriority.urgent;
     final time = item.createdAt == 0 && item.updatedAt == 0 ? '' : relativeTime(_ItemList.stamp(item), now: now);
-    final activeUpload = item.isFile && item.payload['blob_id'] == null
+    final blobId = item.isFile && item.payload['blob_id'] is String ? item.payload['blob_id'] as String : '';
+    final hasBlob = blobId.isNotEmpty;
+    final activeUpload = item.isFile && !hasBlob
         ? sync?.transfers.activeUploadForItem(item.id)
         : null;
-    final activeDownload = item.isFile && item.payload['blob_id'] != null
-        ? sync?.transfers.activeDownloadForItem(item.id)
+    final activeDownload = item.isFile && hasBlob
+        ? (sync?.transfers.activeDownloadForBlob(blobId) ?? sync?.transfers.activeDownloadForItem(item.id))
         : null;
+    final isCached = item.isFile && hasBlob && (sync?.isBlobCached(blobId, expectedSize: item.fileSize) ?? false);
     final meta = <String>[
       if (item.priority != ItemPriority.standard && !urgent) priorityLabel(item.priority),
       ?domain,
@@ -1456,9 +1363,9 @@ class _InboxRow extends StatelessWidget {
         activeUpload.phase == TransferPhase.error
             ? context.t('上传失败', 'Upload failed')
             : context.t('上传中 ${(activeUpload.fraction * 100).round()}%', 'Uploading ${(activeUpload.fraction * 100).round()}%')
-      else if (activeDownload != null)
-        context.t('下载中 ${(activeDownload.fraction * 100).round()}%', 'Downloading ${(activeDownload.fraction * 100).round()}%')
-      else if (item.isFile && item.payload['blob_id'] == null)
+      else if (activeDownload == null && isCached)
+        context.t('已缓存', 'Cached')
+      else if (item.isFile && !hasBlob)
         context.t('上次未传完', 'Incomplete'),
       if (item.pending) context.t('待同步', 'Pending sync'),
       for (final tag in itemTags(item)) '#$tag',
@@ -1516,6 +1423,19 @@ class _InboxRow extends StatelessWidget {
           );
 
           final actions = <Widget>[
+            if (sync != null && item.isFile && hasBlob && activeDownload == null)
+              quickBtn(
+                key: Key('inboxQuickDownload-${item.id}'),
+                tip: context.t('下载', 'Download'),
+                glyph: AppIcons.download,
+                color: colors.accentFill,
+                onTap: () async {
+                  final res = await sync!.saveFileToDevice(item, directToDownloads: true);
+                  if (context.mounted) {
+                    showFileSaveSnackBar(context, sync!, item, res);
+                  }
+                },
+              ),
             if (sync != null && !item.isFolder)
               quickBtn(
                 tip: item.done ? context.t('标为未完成', 'Mark incomplete') : context.t('标为已完成', 'Mark complete'),
@@ -1581,7 +1501,12 @@ class _InboxRow extends StatelessWidget {
     }
 
     Widget? secondaryWidget;
-    if (preview != null || metaLine.isNotEmpty || item.conflict) {
+    if (preview != null || metaLine.isNotEmpty || item.conflict || activeDownload != null) {
+      final dlRate = activeDownload != null ? formatRate(activeDownload.bytesPerSecond) : '';
+      final dlEta = activeDownload != null ? formatEta(activeDownload.etaSeconds) : '';
+      final dlPct = activeDownload != null && activeDownload.total > 0
+          ? '${(activeDownload.fraction * 100).round()}%'
+          : '';
       secondaryWidget = Padding(
         padding: const EdgeInsets.only(top: 3),
         child: Column(
@@ -1604,7 +1529,49 @@ class _InboxRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: RowText.secondary(context).copyWith(color: colors.text2),
               ),
-            if (metaLine.isNotEmpty)
+            if (activeDownload != null) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(Radii.pill),
+                      child: LinearProgressIndicator(
+                        minHeight: 3,
+                        value: activeDownload.total == 0 && activeDownload.phase == TransferPhase.active
+                            ? null
+                            : activeDownload.fraction,
+                      ),
+                    ),
+                  ),
+                  if (sync != null) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(Radii.pill),
+                      onTap: () => sync!.cancelTransfer(activeDownload.id),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(Icons.close_rounded, size: 14, color: colors.text3),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  context.t('下载中', 'Downloading'),
+                  if (dlPct.isNotEmpty) dlPct,
+                  if (activeDownload.total > 0)
+                    '${formatFileSize(activeDownload.done)} / ${formatFileSize(activeDownload.total)}',
+                  if (dlRate.isNotEmpty) dlRate,
+                  if (dlEta.isNotEmpty) dlEta,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.caption.style.copyWith(color: colors.accent, fontSize: 11.5),
+              ),
+            ] else if (metaLine.isNotEmpty)
               Padding(
                 padding: EdgeInsets.only(top: preview != null ? 3 : 0),
                 child: Text(
@@ -1697,6 +1664,297 @@ bool _isPreviewableImage(Item item) {
   if (mime is String && mime.startsWith('image/') && !mime.contains('svg')) return true;
   final name = (item.fileName ?? item.displayTitle).toLowerCase();
   return RegExp(r'\.(png|jpe?g|gif|webp|bmp)$').hasMatch(name);
+}
+
+class _FileInfoCard extends StatefulWidget {
+  const _FileInfoCard({required this.sync, required this.item});
+
+  final SyncController? sync;
+  final Item item;
+
+  @override
+  State<_FileInfoCard> createState() => _FileInfoCardState();
+}
+
+class _FileInfoCardState extends State<_FileInfoCard> {
+  bool _busy = false;
+  String? _statusMessage;
+  bool _statusError = false;
+
+  Future<void> _download({required bool directToDownloads}) async {
+    final sync = widget.sync;
+    if (sync == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+      _statusError = false;
+    });
+    final res = await sync.saveFileToDevice(widget.item, directToDownloads: directToDownloads);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (res.ok) {
+      Navigator.pop(context);
+      showFileSaveSnackBar(context, sync, widget.item, res);
+    } else {
+      setState(() {
+        _statusMessage = res.message;
+        _statusError = res.message != tr('已取消保存', 'Save cancelled') &&
+            res.message != tr('已取消下载', 'Download cancelled');
+      });
+    }
+  }
+
+  Future<void> _openWithApp() async {
+    final sync = widget.sync;
+    if (sync == null || _busy) {
+      if (sync == null && mounted) {
+        setState(() {
+          _statusMessage = tr('未登录', 'Signed out');
+          _statusError = true;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _statusMessage = null;
+      _statusError = false;
+    });
+    final message = await sync.openSavedFile(widget.item);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (message == null) {
+      Navigator.pop(context);
+    } else {
+      setState(() {
+        _statusMessage = message;
+        _statusError = message != tr('已取消下载', 'Download cancelled');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = widget.sync;
+    final item = widget.item;
+    final blobRaw = item.payload['blob_id'];
+    final blobId = blobRaw is String ? blobRaw : '';
+    final hasBlob = blobId.isNotEmpty;
+    final size = formatFileSize(item.fileSize);
+    final mime = item.payload['mime'] is String ? item.payload['mime'] as String : null;
+    final isImage = hasBlob && _isPreviewableImage(item);
+
+    Widget content(BuildContext context) {
+      final colors = AppColors.ofContext(context);
+      final activeDownload = hasBlob ? sync?.transfers.activeDownloadForBlob(blobId) : null;
+      final cached = hasBlob && (sync?.isBlobCached(blobId, expectedSize: item.fileSize) ?? false);
+      final downloading = activeDownload != null;
+      final rate = downloading ? formatRate(activeDownload.bytesPerSecond) : '';
+      final eta = downloading ? formatEta(activeDownload.etaSeconds) : '';
+      final pct = downloading && activeDownload.total > 0
+          ? '${(activeDownload.fraction * 100).round()}%'
+          : '';
+
+      return OverlayCard(
+        width: 440,
+        child: Column(
+          key: const Key('fileInfoDialog'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    isImage ? AppIcons.image : typeIcon('file'),
+                    size: 20,
+                    color: colors.text2,
+                  ),
+                ),
+                const SizedBox(width: Space.s),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.title.style.copyWith(color: colors.text),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          if (size.isNotEmpty) size,
+                          if (mime != null && mime.isNotEmpty) mime,
+                          if (hasBlob)
+                            cached
+                                ? context.t('已缓存到本地', 'Cached locally')
+                                : context.t('云端按需下载', 'Cloud · On-demand'),
+                        ].join(' · '),
+                        style: AppText.caption.style.copyWith(color: colors.text3),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (isImage) ...[
+              const SizedBox(height: Space.m),
+              _BlobImagePreview(
+                sync: sync,
+                blobId: blobId,
+                expectedSize: item.fileSize,
+                name: item.fileName ?? item.displayTitle,
+                itemId: item.id,
+                mime: mime,
+              ),
+            ],
+            if (!hasBlob) ...[
+              const SizedBox(height: Space.s),
+              Text(
+                context.t(
+                  '此文件此前未上传完成，可重新选择上传或移入回收站。',
+                  'This file did not finish uploading. Re-upload or move to Trash.',
+                ),
+                style: AppText.body.style.copyWith(color: colors.warning),
+              ),
+            ],
+            if (downloading) ...[
+              const SizedBox(height: Space.m),
+              Row(
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(Radii.pill),
+                      child: LinearProgressIndicator(
+                        minHeight: 4.5,
+                        value: activeDownload.total == 0 && activeDownload.phase == TransferPhase.active
+                            ? null
+                            : activeDownload.fraction,
+                      ),
+                    ),
+                  ),
+                  if (sync != null) ...[
+                    const SizedBox(width: Space.s),
+                    TextButton(
+                      key: const Key('fileDownloadCancelButton'),
+                      onPressed: () => sync.cancelTransfer(activeDownload.id),
+                      child: Text(context.t('取消', 'Cancel')),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  activeDownload.phase == TransferPhase.queued
+                      ? context.t('排队等待下载', 'Queued')
+                      : context.t('下载中', 'Downloading'),
+                  if (pct.isNotEmpty) pct,
+                  if (activeDownload.total > 0)
+                    '${formatFileSize(activeDownload.done)} / ${formatFileSize(activeDownload.total)}',
+                  if (rate.isNotEmpty) rate,
+                  if (eta.isNotEmpty) eta,
+                ].join(' · '),
+                style: AppText.caption.style.copyWith(color: colors.accent),
+              ),
+            ],
+            if (_statusMessage != null) ...[
+              const SizedBox(height: Space.s),
+              Text(
+                _statusMessage!,
+                style: AppText.caption.style.copyWith(
+                  color: _statusError ? colors.danger : colors.text2,
+                ),
+              ),
+            ],
+            const SizedBox(height: Space.m),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: Space.xs,
+                runSpacing: Space.xs,
+                alignment: WrapAlignment.end,
+                children: [
+                  if (hasBlob) ...[
+                    if (kIsWeb)
+                      FilledButton.icon(
+                        key: const Key('fileSaveAsButton'),
+                        onPressed: _busy ? null : () => _download(directToDownloads: true),
+                        icon: Icon(AppIcons.download, size: 15),
+                        label: Text(
+                          _busy
+                              ? context.t('下载中…', 'Downloading…')
+                              : context.t('下载文件', 'Download'),
+                        ),
+                      )
+                    else ...[
+                      FilledButton.icon(
+                        key: const Key('fileDownloadButton'),
+                        onPressed: _busy ? null : () => _download(directToDownloads: true),
+                        icon: Icon(AppIcons.download, size: 15),
+                        label: Text(
+                          _busy
+                              ? context.t('下载中…', 'Downloading…')
+                              : context.t('下载', 'Download'),
+                        ),
+                      ),
+                      OutlinedButton(
+                        key: const Key('fileSaveAsButton'),
+                        onPressed: _busy ? null : () => _download(directToDownloads: false),
+                        child: Text(
+                          supportsDesktopSaveDialog
+                              ? context.t('另存为…', 'Save as…')
+                              : context.t('分享…', 'Share…'),
+                        ),
+                      ),
+                      OutlinedButton(
+                        key: const Key('fileOpenButton'),
+                        onPressed: _busy ? null : _openWithApp,
+                        child: Text(context.t('用系统程序打开', 'Open with app')),
+                      ),
+                    ],
+                  ] else ...[
+                    OutlinedButton(
+                      key: const Key('fileAttachButton'),
+                      onPressed: () async {
+                        if (sync == null) return;
+                        final msg = await sync.reattachFileBytes(item);
+                        if (!context.mounted) return;
+                        Navigator.pop(context);
+                        if (msg != null) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
+                        }
+                      },
+                      child: Text(context.t('重新上传', 'Re-upload')),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        if (sync == null) return;
+                        Navigator.pop(context);
+                        await sync.trashItem(item.id);
+                      },
+                      child: Text(context.t('删除', 'Delete')),
+                    ),
+                  ],
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(context.t('关闭', 'Close')),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (sync == null) return content(context);
+    return ListenableBuilder(listenable: sync, builder: (context, _) => content(context));
+  }
 }
 
 class _BlobImagePreview extends StatefulWidget {

@@ -1061,8 +1061,13 @@ class _TransferStrip extends StatelessWidget {
     final job = active.firstWhere((j) => j.phase == TransferPhase.active, orElse: () => active.first);
     final isError = job.phase == TransferPhase.error;
     final rate = formatRate(job.bytesPerSecond);
+    final eta = formatEta(job.etaSeconds);
     final status = switch (job.phase) {
-      TransferPhase.active => '${(job.fraction * 100).round()}%${rate.isEmpty ? '' : ' · $rate'}',
+      TransferPhase.active => [
+        '${(job.fraction * 100).round()}%',
+        if (rate.isNotEmpty) rate,
+        if (eta.isNotEmpty) eta,
+      ].join(' · '),
       TransferPhase.queued => context.t('排队中 (${active.length})', 'Queued (${active.length})'),
       TransferPhase.error => context.t('传输失败 · 点按查看', 'Failed · Tap to view'),
       TransferPhase.done => '',
@@ -1114,7 +1119,18 @@ class _TransferStrip extends StatelessWidget {
                   style: AppText.caption.style.copyWith(color: isError ? colors.danger : colors.text2),
                 ),
                 const SizedBox(width: Space.xs),
-                Icon(AppIcons.chevronRight, size: 15, color: colors.text3),
+                if (job.phase == TransferPhase.active || job.phase == TransferPhase.queued)
+                  IconButton(
+                    key: const Key('shellTransferStripCancel'),
+                    tooltip: context.t('取消此传输', 'Cancel transfer'),
+                    iconSize: 15,
+                    constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                    padding: EdgeInsets.zero,
+                    onPressed: () => sync.cancelTransfer(job.id),
+                    icon: Icon(Icons.close_rounded, color: colors.text3),
+                  )
+                else
+                  Icon(AppIcons.chevronRight, size: 15, color: colors.text3),
               ],
             ),
           ),

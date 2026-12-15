@@ -101,6 +101,30 @@ class SyncController extends ChangeNotifier {
   DateTime? _transferPaint;
   final Map<String, int> _verifiedBlobSizes = {};
   final Map<String, Completer<bool>> _downloadWaiters = {};
+  final Map<String, String> _lastDownloadErrors = {};
+  final Set<String> _cancelledDownloads = {};
+
+  /// Synchronous check whether [blobId] already has a verified complete copy in
+  /// the local blob store (never triggers network I/O).
+  bool isBlobCached(String blobId, {int? expectedSize}) {
+    if (blobId.isEmpty) return false;
+    final store = _files;
+    if (store == null) return false;
+    final target = expectedSize ?? _verifiedBlobSizes[blobId];
+    if (target == null) return false;
+    return store.hasComplete(blobId, target);
+  }
+
+  String _downloadFailureMessage(String blobId) {
+    if (_cancelledDownloads.remove(blobId)) {
+      return tr('已取消下载', 'Download cancelled');
+    }
+    final err = _lastDownloadErrors[blobId];
+    if (err != null && err.isNotEmpty) return err;
+    return status == SyncStatus.offline
+        ? tr('当前处于离线状态且本机未缓存此文件，请联网后重试', 'Offline and file is not cached locally')
+        : tr('下载失败，请在传输页重试', 'Download failed; retry in Transfers');
+  }
 
   Session? session;
   Transport? transport;
@@ -885,7 +909,7 @@ class SyncController extends ChangeNotifier {
       );
     }
     if (kIsWeb) {
-      final saved = await saveFileToDevice(item);
+      final saved = await saveFileToDevice(item, directToDownloads: true);
       return saved.ok ? null : saved.message;
     }
     final name = item.fileName ?? item.displayTitle;
@@ -898,31 +922,110 @@ class SyncController extends ChangeNotifier {
       expectedSize: item.fileSize,
     );
     if (!okDownload) {
-      return status == SyncStatus.offline
-          ? tr('当前处于离线状态且本机未缓存此文件，请联网后重试', 'Offline and file is not cached locally')
-          : tr('下载未完成或已取消，请在传输页查看', 'Download did not complete; check Transfers');
+      return _downloadFailureMessage(blob);
     }
     final store = await _fileStore();
-    final path = store.filesystemPath(blob);
-    if (path == null) {
-      final saved = await saveFileToDevice(item);
+    final rawPath = store.filesystemPath(blob);
+    if (rawPath == null) {
+      final saved = await saveFileToDevice(item, directToDownloads: true);
       return saved.ok ? null : saved.message;
     }
-    final ok = await openLocalPath(path, mime: mime);
-    return ok ? null : tr('没有找到可以打开这个文件的程序，可使用「另存为」导出', 'No app found to open this file. Try Save As.');
+    // Prepare a named copy with the real original filename & extension so
+    // Windows/macOS/Linux/Android open it with the right native application.
+    final openPath = await prepareNamedOpenCopy(
+      sourcePath: rawPath,
+      blobId: blob,
+      fileName: name,
+    );
+    final ok = await openLocalPath(openPath, mime: mime);
+    return ok ? null : tr('没有找到可以打开这个文件的程序，可使用「下载」或「另存为」导出', 'No app found to open this file. Try Download or Save As.');
   }
 
-  /// Cross-platform file download & Save-As (works on Web, Windows, Linux, macOS, Android).
-  Future<({bool ok, String message})> saveFileToDevice(Item item) async {
+  /// Cross-platform file download & Save-As (works on Web, Windows, Linux, macOS, Android, iOS).
+  ///
+  /// - When [directToDownloads] is true: saves directly to the OS Downloads
+  ///   folder (Desktop `Downloads/`, Android `Download/SyncNotes/`, Web browser
+  ///   download) without prompting a Save-As picker.
+  /// - When [directToDownloads] is false on Desktop: asks the user for the
+  ///   target path *before* downloading so cancelling wastes zero bandwidth and
+  ///   the save dialog never pops up unexpectedly after a long download.
+  /// - On native platforms, streams straight from disk without loading multi-GB
+  ///   files into RAM.
+  Future<({bool ok, String message, String? savedPath, bool canReveal})> saveFileToDevice(
+    Item item, {
+    bool directToDownloads = false,
+  }) async {
     final blob = item.payload['blob_id'];
     if (blob is! String || blob.isEmpty) {
       return (
         ok: false,
         message: tr('该文件尚未上传完成', 'This file has not finished uploading'),
+        savedPath: null,
+        canReveal: false,
       );
     }
     final suggested = item.fileName ?? item.displayTitle;
     final mime = item.payload['mime'] is String ? item.payload['mime'] as String : 'application/octet-stream';
+    final typeGroup = XTypeGroup(label: tr('所有文件', 'All files'), mimeTypes: [mime]);
+
+    // On Desktop Save-As, pick target path BEFORE downloading.
+    String? preselectedPath;
+    if (!directToDownloads && supportsDesktopSaveDialog && SaveFileHook.debugSave == null) {
+      preselectedPath = await pickDesktopSavePath(suggestedName: suggested, typeGroup: typeGroup);
+      if (preselectedPath == null) {
+        return (
+          ok: false,
+          message: tr('已取消保存', 'Save cancelled'),
+          savedPath: null,
+          canReveal: false,
+        );
+      }
+    }
+
+    final okDownload = await ensureBlobDownloaded(
+      blobId: blob,
+      name: suggested,
+      itemId: item.id,
+      mime: mime,
+      expectedSize: item.fileSize,
+    );
+    if (!okDownload) {
+      return (
+        ok: false,
+        message: _downloadFailureMessage(blob),
+        savedPath: null,
+        canReveal: false,
+      );
+    }
+
+    final store = await _fileStore();
+    final diskPath = store.filesystemPath(blob);
+    if (diskPath != null && !kIsWeb) {
+      final saved = await saveDiskFile(
+        sourcePath: diskPath,
+        suggestedName: suggested,
+        mimeType: mime,
+        typeGroup: typeGroup,
+        directToDownloads: directToDownloads,
+        preselectedPath: preselectedPath,
+      );
+      if (saved == null) {
+        return (
+          ok: false,
+          message: tr('已取消保存', 'Save cancelled'),
+          savedPath: null,
+          canReveal: false,
+        );
+      }
+      return (
+        ok: true,
+        message: '${tr('已保存', 'Saved')}: ${saved.display}',
+        savedPath: saved.path,
+        canReveal: saved.canReveal,
+      );
+    }
+
+    // Web (or in-memory BlobStore fallback)
     final bytes = await blobBytes(
       blob,
       expectedSize: item.fileSize,
@@ -933,21 +1036,31 @@ class SyncController extends ChangeNotifier {
     if (bytes == null) {
       return (
         ok: false,
-        message: status == SyncStatus.offline
-            ? tr('当前处于离线状态且本机未缓存此文件，请联网后重试', 'Offline and file is not cached locally')
-            : tr('下载未完成或已取消，请在传输页查看', 'Could not download file; check Transfers'),
+        message: _downloadFailureMessage(blob),
+        savedPath: null,
+        canReveal: false,
       );
     }
     final where = await saveBytesAs(
       suggestedName: suggested,
       bytes: bytes,
       mimeType: mime,
-      typeGroup: XTypeGroup(label: tr('所有文件', 'All files'), mimeTypes: [mime]),
+      typeGroup: typeGroup,
     );
     if (where == null) {
-      return (ok: false, message: tr('已取消保存', 'Save cancelled'));
+      return (
+        ok: false,
+        message: tr('已取消保存', 'Save cancelled'),
+        savedPath: null,
+        canReveal: false,
+      );
     }
-    return (ok: true, message: '${tr('已保存', 'Saved')}: $where');
+    return (
+      ok: true,
+      message: '${tr('已保存', 'Saved')}: $where',
+      savedPath: null,
+      canReveal: false,
+    );
   }
 
   /// Opens native multi-file picker, validates sizes, stages bytes via
@@ -1142,6 +1255,7 @@ class SyncController extends ChangeNotifier {
         unawaited(_fileStore().then((s) => s.delete(cancelled.blobId)));
       }
       if (cancelled.direction == TransferDirection.download) {
+        _cancelledDownloads.add(cancelled.blobId);
         _resolveDownloadWaiter(cancelled.blobId, false);
       }
       unawaited(_saveUploads());
@@ -1236,6 +1350,8 @@ class SyncController extends ChangeNotifier {
           (j.phase == TransferPhase.done || j.phase == TransferPhase.error),
     );
     final waiter = _downloadWaiters[blobId] ??= Completer<bool>();
+    _cancelledDownloads.remove(blobId);
+    _lastDownloadErrors.remove(blobId);
     transfers.add(TransferJob(
       id: _uuid.v4(),
       direction: TransferDirection.download,
@@ -1326,12 +1442,20 @@ class SyncController extends ChangeNotifier {
         transfers.succeed(job);
         if (job.direction == TransferDirection.download) {
           _verifiedBlobSizes[job.blobId] = job.total;
+          _lastDownloadErrors.remove(job.blobId);
+          _cancelledDownloads.remove(job.blobId);
         }
         succeeded = true;
       }
+    } on TransportCancelled {
+      // User intentionally cancelled mid-stream; do not mark as error.
     } catch (e) {
       if (!job.cancelled) {
-        transfers.fail(job, diagnoseTransferError(e.toString()));
+        final diagnosed = diagnoseTransferError(e.toString());
+        transfers.fail(job, diagnosed);
+        if (job.direction == TransferDirection.download) {
+          _lastDownloadErrors[job.blobId] = diagnosed;
+        }
       }
     }
     if (job.direction == TransferDirection.download) {
@@ -1435,50 +1559,137 @@ class SyncController extends ChangeNotifier {
       return;
     }
     // Resume from what is already on disk (a previous run or a retry).
-    var offset = await store.lengthOf(job.blobId);
-    if (job.total <= 0 || offset > job.total) {
+    var committedOffset = await store.lengthOf(job.blobId);
+    if (job.total <= 0 || committedOffset > job.total) {
       // Size unknown or the local copy is longer than the blob: start over.
-      if (offset > 0) await store.delete(job.blobId);
-      offset = 0;
+      if (committedOffset > 0) await store.delete(job.blobId);
+      committedOffset = 0;
     }
-    while (true) {
-      if (job.cancelled) return;
-      final end = offset + blobChunkSize - 1;
-      late BlobDownload part;
+    if (committedOffset > 0) {
+      job.note(committedOffset, DateTime.now());
+      _paintTransfers(force: true);
+    }
+
+    final inFlightBytes = <int, int>{};
+    var aborted = false;
+
+    void reportLiveProgress() {
+      var extra = 0;
+      for (final n in inFlightBytes.values) {
+        extra += n;
+      }
+      var live = committedOffset + extra;
+      if (job.total > 0 && live > job.total) live = job.total;
+      job.note(live, DateTime.now());
+      _paintTransfers();
+    }
+
+    Future<BlobDownload> fetchRange(int start, int endInclusive) async {
+      final rangeLen = endInclusive - start + 1;
       var attempt = 0;
       while (true) {
+        if (job.cancelled || aborted || _closed) {
+          throw const TransportCancelled();
+        }
         try {
-          part = await _blobAuthed((access) => api.download(
+          return await _blobAuthed((access) => api.download(
                 access: access,
                 id: job.blobId,
-                start: offset,
-                endInclusive: end,
+                start: start,
+                endInclusive: endInclusive,
+                isCancelled: () => job.cancelled || aborted || _closed,
+                onReceiveProgress: (received, _) {
+                  // Response bytes include small AEAD framing overhead (~0.05%);
+                  // clamp to the plaintext range length for smooth accurate progress.
+                  inFlightBytes[start] = received > rangeLen ? rangeLen : received;
+                  reportLiveProgress();
+                },
               ));
-          break;
+        } on TransportCancelled {
+          rethrow;
         } catch (e) {
+          inFlightBytes.remove(start);
           attempt++;
           final fatal = e is BlobException && (e.status == 400 || e.status == 403 || e.status == 404);
-          if (job.cancelled || fatal || attempt >= 3) rethrow;
+          if (job.cancelled || aborted || fatal || attempt >= 3) rethrow;
           if (!inFlutterTest) {
             await Future<void>.delayed(Duration(seconds: attempt));
           }
         }
       }
+    }
+
+    // First probe/chunk when total size is unknown (or single-chunk file).
+    if (job.total <= 0 || job.total - committedOffset <= blobChunkSize) {
+      final end = job.total > 0 ? job.total - 1 : committedOffset + blobChunkSize - 1;
+      final part = await fetchRange(committedOffset, end);
+      inFlightBytes.remove(committedOffset);
       if (job.cancelled) return;
       if (part.total == 0) {
         await store.writeAt(job.blobId, 0, const []);
         job.total = 0;
-        break;
+        return;
       }
       job.total = part.total;
-      if (part.start != offset || part.bytes.length != part.end - part.start + 1) {
+      if (part.start != committedOffset || part.bytes.length != part.end - part.start + 1) {
         throw StateError('下载范围与请求不一致');
       }
       await store.writeAt(job.blobId, part.start, part.bytes);
-      offset = part.start + part.bytes.length;
-      job.note(offset, DateTime.now());
+      committedOffset = part.start + part.bytes.length;
+      job.note(committedOffset, DateTime.now());
       _paintTransfers();
-      if (offset >= part.total) break;
+      if (committedOffset >= job.total) return;
+    }
+
+    // Multi-chunk download: 2-way pipelined Range fetches written strictly in
+    // order so disk bytes stay contiguous for crash-safe resume while doubling
+    // throughput over high-latency connections.
+    const pipelineDepth = 2;
+    var nextStart = committedOffset;
+    final queue = <({int start, Future<BlobDownload> future})>[];
+
+    void fillPipeline() {
+      while (queue.length < pipelineDepth && nextStart < job.total && !job.cancelled && !aborted) {
+        final s = nextStart;
+        final e = (s + blobChunkSize - 1) < job.total ? (s + blobChunkSize - 1) : (job.total - 1);
+        nextStart = e + 1;
+        final f = fetchRange(s, e);
+        // Attach a no-op error handler while queued so sibling cancellations
+        // never surface as unhandled async exceptions before we await/drain.
+        f.then((_) {}, onError: (_) {});
+        queue.add((start: s, future: f));
+      }
+    }
+
+    try {
+      fillPipeline();
+      while (queue.isNotEmpty) {
+        if (job.cancelled) {
+          aborted = true;
+          return;
+        }
+        final head = queue.removeAt(0);
+        final part = await head.future;
+        inFlightBytes.remove(head.start);
+        if (job.cancelled) {
+          aborted = true;
+          return;
+        }
+        if (part.start != committedOffset || part.bytes.length != part.end - part.start + 1) {
+          aborted = true;
+          throw StateError('下载范围与请求不一致');
+        }
+        await store.writeAt(job.blobId, part.start, part.bytes);
+        committedOffset = part.start + part.bytes.length;
+        reportLiveProgress();
+        fillPipeline();
+      }
+    } catch (_) {
+      aborted = true;
+      rethrow;
+    } finally {
+      aborted = true;
+      inFlightBytes.clear();
     }
   }
 

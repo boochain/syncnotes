@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show VoidCallback;
@@ -43,6 +44,12 @@ class HealthInfo {
 }
 
 /// Application-layer transport: X25519 + HKDF-SHA256 + ChaCha20-Poly1305.
+class TransportCancelled implements Exception {
+  const TransportCancelled();
+  @override
+  String toString() => '传输已取消';
+}
+
 class Transport {
   Transport({
     required this.baseUrl,
@@ -275,10 +282,14 @@ class Transport {
     Map<String, String> headers = const {},
     Duration sendTimeout = requestTimeout,
     Duration receiveTimeout = const Duration(seconds: 60),
+    void Function(int receivedBytes, int? totalBytes)? onReceiveProgress,
+    bool Function()? isCancelled,
   }) async {
+    if (isCancelled?.call() == true) throw const TransportCancelled();
     if (_sessionKey == null || sessionId == null) {
       await open();
     }
+    if (isCancelled?.call() == true) throw const TransportCancelled();
     final aad = utf8.encode('$method $path');
     final sealed = await sealRaw(plaintext, aad);
     final req = http.Request(method, Uri.parse('$baseUrl$path'));
@@ -290,7 +301,25 @@ class Transport {
       req.bodyBytes = sealed;
     }
     final res = await _timed(_http.send(req), sendTimeout);
-    final bytes = await _timed(res.stream.toBytes(), receiveTimeout);
+    if (isCancelled?.call() == true) {
+      // Drain cancellation immediately by subscribing and cancelling the stream.
+      await res.stream.listen((_) {}).cancel();
+      throw const TransportCancelled();
+    }
+    final contentLength = res.contentLength;
+    final bytes = await _timed(() async {
+      final out = BytesBuilder(copy: false);
+      var received = 0;
+      await for (final chunk in res.stream) {
+        if (isCancelled?.call() == true) {
+          throw const TransportCancelled();
+        }
+        out.add(chunk);
+        received += chunk.length;
+        onReceiveProgress?.call(received, contentLength);
+      }
+      return out.takeBytes();
+    }(), receiveTimeout);
     return (
       status: res.statusCode,
       headers: {for (final e in res.headers.entries) e.key.toLowerCase(): e.value},

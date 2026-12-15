@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/platform/open_path.dart';
 import 'package:syncnotes/sync/controller.dart';
+import 'package:syncnotes/sync/disk_blob_store.dart';
 import 'package:syncnotes/sync/transfers.dart';
 
 import 'auth_sync_e2e_test.dart' show resolveServerBin;
@@ -124,7 +126,81 @@ void main() {
     final bytes = await receiver.debugFiles!.readRange(blobId, 0, disk.lengthSync());
     expect(String.fromCharCodes(bytes), 'pipeline-bytes');
     expect(opened, isNotEmpty);
+    expect(opened.endsWith('note.txt'), isTrue, reason: 'openSavedFile must preserve original filename & extension: $opened');
     expect(File(opened).readAsStringSync(), 'pipeline-bytes');
+  });
+
+  test('multi-chunk >8MB file downloads via 2-way pipelined Range with streaming progress and exact integrity', () async {
+    HttpOverrides.global = _RealHttp();
+    SharedPreferences.setMockInitialValues({});
+    final prefsA = await SharedPreferences.getInstance();
+    final a = SyncController(
+      prefs: prefsA,
+      httpClient: ioClient,
+      pollInterval: Duration.zero,
+      files: DiskBlobStore(await Directory.systemTemp.createTemp('sn9-pipe-a-')),
+    )..restoreLocal();
+    addTearDown(a.dispose);
+    await a.register(server: baseUrl, username: 'pipe_big', password: 'Password123!');
+
+    // 9 MB file spans 3 chunks (4MB + 4MB + 1MB) to exercise 2-way pipelined Range download.
+    const totalSize = 9 * 1024 * 1024;
+    final expected = Uint8List(totalSize);
+    for (var i = 0; i < totalSize; i++) {
+      expected[i] = (i * 31 + 17) & 0xFF;
+    }
+    final srcDir = await Directory.systemTemp.createTemp('sn9-pipe-src-');
+    addTearDown(() => srcDir.delete(recursive: true));
+    final srcFile = File('${srcDir.path}/big-video.bin')..writeAsBytesSync(expected);
+
+    await a.ingestLocalFile(path: srcFile.path, name: 'big-video.bin', mime: 'application/octet-stream');
+    final upDeadline = DateTime.now().add(const Duration(seconds: 30));
+    while (DateTime.now().isBefore(upDeadline)) {
+      if (a.transfers.jobs.any((j) => j.direction == TransferDirection.upload && j.phase == TransferPhase.done) &&
+          a.outbox.isEmpty &&
+          a.items.values.any((i) => i.type == 'file' && i.payload['blob_id'] != null)) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+
+    SharedPreferences.setMockInitialValues({});
+    final prefsB = await SharedPreferences.getInstance();
+    final storeB = DiskBlobStore(await Directory.systemTemp.createTemp('sn9-pipe-b-'));
+    final b = SyncController(
+      prefs: prefsB,
+      httpClient: ioClient,
+      pollInterval: Duration.zero,
+      files: storeB,
+    )..restoreLocal();
+    addTearDown(b.dispose);
+    await b.login(server: baseUrl, username: 'pipe_big', password: 'Password123!');
+
+    final item = b.items.values.singleWhere((i) => i.type == 'file');
+    final blobId = item.payload['blob_id'] as String;
+    expect(b.isBlobCached(blobId, expectedSize: totalSize), isFalse);
+
+    final progressSamples = <int>[];
+    void track() {
+      final job = b.transfers.activeDownloadForBlob(blobId);
+      if (job != null && job.done > 0) progressSamples.add(job.done);
+    }
+    b.addListener(track);
+    addTearDown(() => b.removeListener(track));
+
+    final ok = await b.ensureBlobDownloaded(
+      blobId: blobId,
+      name: 'big-video.bin',
+      itemId: item.id,
+      expectedSize: totalSize,
+    );
+    expect(ok, isTrue);
+    expect(b.isBlobCached(blobId, expectedSize: totalSize), isTrue);
+    expect(progressSamples, isNotEmpty);
+
+    final got = File(storeB.filesystemPath(blobId)!).readAsBytesSync();
+    expect(got.length, totalSize);
+    expect(got, equals(expected));
   });
 }
 
