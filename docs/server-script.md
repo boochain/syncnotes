@@ -2,6 +2,8 @@
 
 适用于 Linux（Debian / Ubuntu / CentOS / Rocky / Alpine 等）。需要 root 权限；用普通用户运行时脚本会自动通过 `sudo` 重新运行。
 
+v0.9 使用 `--data-dir` / `SYNCNOTES_DATA`（默认安装目录下的 `syncnotes-9`），**不会打开或迁移 v0.8 数据库**。救援子命令调用 `syncnotes-server admin … --data-dir`，导出 / 恢复使用 `syncnotes-backup-9`。
+
 ## 准备
 
 把脚本和服务器程序放在同一目录（从下一个版本起，Linux 服务器压缩包里已经带有脚本）：
@@ -39,7 +41,7 @@ sudo ./syncnotes-server.sh
 | 允许注册 | 是 | 建好自己的账号后建议改为"否"（再运行一次 `install` 即可） |
 | mDNS 局域网发现 | 是 | 名称默认 SyncNotes |
 
-配置保存在 `/etc/syncnotes/syncnotes.env`（systemd 的 EnvironmentFile，变量名与服务器的环境变量相同：`SYNCNOTES_BIND`、`SYNCNOTES_DB`、`SYNCNOTES_FILES`、`SYNCNOTES_ALLOW_REGISTER`、`SYNCNOTES_MDNS`、`SYNCNOTES_MDNS_NAME`），下次运行时作为默认值。
+配置保存在 `/etc/syncnotes/syncnotes.env`（systemd 的 EnvironmentFile，变量名与服务器的环境变量相同：`SYNCNOTES_BIND`、`SYNCNOTES_DATA`、`SYNCNOTES_ALLOW_REGISTER`、`SYNCNOTES_TRASH_DAYS`），下次运行时作为默认值。
 
 服务以系统用户 `syncnotes` 运行（脚本自动创建，无法创建时退回 root）。
 ## 防火墙（从不自动修改）

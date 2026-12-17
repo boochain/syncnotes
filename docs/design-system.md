@@ -1,3 +1,5 @@
+> 本文是 v0.8 及更早的设计系统。v0.9 重写请看 [`v0.9-design-system.md`](v0.9-design-system.md)。本分支已退役 React `web/`，不再要求与 `web/src/styles` 同步数值。
+
 # SyncNotes 设计系统（v0.4）
 
 v0.4 起**不再自创设计**，而是尽量照搬成熟产品的数值：
