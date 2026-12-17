@@ -341,6 +341,10 @@ class CalendarEntry {
     final role = parseCalendarRole(p['role'] as String?) ?? CalendarRole.event;
     final title = _itemTitle(item);
     final reminders = _parseReminders(p['reminders']);
+    final fallbackText = _cleanString(p['text']);
+    final notes = _cleanString(p['notes']) ??
+        _cleanString(p['body']) ??
+        (fallbackText != null && fallbackText != title ? fallbackText : null);
     return CalendarEntry(
       id: item.id,
       title: title,
@@ -351,7 +355,7 @@ class CalendarEntry {
       startTime: _cleanTime(p['start_time'] as String?),
       endTime: _cleanTime(p['end_time'] as String?),
       timezone: (_cleanString(p['timezone']) ?? defaultTimezone),
-      notes: _cleanString(p['notes']) ?? _cleanString(p['text']) ?? _cleanString(p['body']),
+      notes: notes,
       color: _cleanString(p['color']),
       pinned: p['pinned'] == true,
       category: _cleanString(p['category']),

@@ -1280,6 +1280,29 @@ class PageEditorState extends State<PageEditor> {
       ),
     );
 
+    final statsLabel = Text(
+      context.isEn
+          ? '${stats.words} words · ${stats.chars} chars'
+          : '${stats.words} 字词 · ${stats.chars} 字符',
+      key: const Key('editorStats'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppText.caption.style.copyWith(color: colors.text3),
+    );
+    final narrow = MediaQuery.sizeOf(context).width < 560;
+    if (narrow) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          pill,
+          if (stats.chars > 0) ...[
+            const SizedBox(height: 6),
+            statsLabel,
+          ],
+        ],
+      );
+    }
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -1288,16 +1311,11 @@ class PageEditorState extends State<PageEditor> {
         Expanded(
           child: stats.chars == 0
               ? const SizedBox.shrink()
-              : Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    context.isEn
-                        ? '${stats.words} words · ${stats.chars} chars'
-                        : '${stats.words} 字词 · ${stats.chars} 字符',
-                    key: const Key('editorStats'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.style.copyWith(color: colors.text3),
+              : Padding(
+                  padding: const EdgeInsets.only(left: Space.s),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: statsLabel,
                   ),
                 ),
         ),
@@ -1338,7 +1356,7 @@ class PageEditorState extends State<PageEditor> {
         height: m == Metrics.desktop ? 46 : m.appBar,
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: m == Metrics.desktop ? Space.m : Space.xs,
+            horizontal: m == Metrics.desktop ? Space.m : Space.s,
           ),
           child: Row(
             children: [
@@ -1399,6 +1417,7 @@ class PageEditorState extends State<PageEditor> {
                   ),
                 ),
               ),
+              const SizedBox(width: Space.s),
               Tooltip(
                 message: _session.lastError != null
                     ? context.t('点按重试保存', 'Tap to retry saving')
@@ -1625,6 +1644,10 @@ class PageEditorState extends State<PageEditor> {
                   key: const Key('noteTitle'),
                   controller: _title,
                   focusNode: _titleFocus,
+                  maxLines: null,
+                  minLines: 1,
+                  keyboardType: TextInputType.text,
+                  textInputAction: TextInputAction.next,
                   style: EditorType.pageTitle.style.copyWith(color: colors.text),
                   onSubmitted: (_) {
                     final vis = _session.doc.visibleBlocks();

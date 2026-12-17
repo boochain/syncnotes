@@ -202,7 +202,9 @@ class PillSegmented<T> extends StatelessWidget {
         if (!iconOnly && s.count != null && s.count! > 0) ...[
           const SizedBox(width: Space.xs),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            height: 18,
+            constraints: const BoxConstraints(minWidth: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 5),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? colors.accentContainer : baseWash(colors),
@@ -236,10 +238,14 @@ class PillSegmented<T> extends StatelessWidget {
       final side = height - 4;
       content = SizedBox.square(dimension: side, child: content);
     }
+    final semanticLabel = (!iconOnly && s.count != null && s.count! > 0)
+        ? '${s.label} ${s.count}'
+        : s.label;
     final tap = Semantics(
       button: true,
       selected: on,
-      label: s.label,
+      label: semanticLabel,
+      excludeSemantics: true,
       child: InkWell(
         key: s.key,
         onTap: () => onChanged(s.value),

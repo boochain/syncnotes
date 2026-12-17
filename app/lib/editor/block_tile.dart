@@ -294,7 +294,7 @@ class _BlockTileState extends State<BlockTile> {
       child: Padding(
         key: Key('block-${block.id}'),
         padding: EdgeInsets.only(
-          left: indentPx,
+          left: indentPx + (desktop ? 0 : Space.xs),
           right: desktop ? Space.l : Space.m,
           top: _topGap(),
           bottom: _bottomGap(),
@@ -305,7 +305,7 @@ class _BlockTileState extends State<BlockTile> {
             // Notion-style hover-only left margin gutter (`[+][⋮⋮]`), keeping
             // every block's left edge aligned on one strict vertical axis.
             SizedBox(
-              width: desktop ? EditorType.gutterWidth : 28,
+              width: desktop ? EditorType.gutterWidth : 30,
               child: Padding(
                 padding: EdgeInsets.only(top: _handleTopOffset()),
                 child: AnimatedOpacity(

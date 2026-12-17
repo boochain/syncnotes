@@ -197,7 +197,7 @@ class _LoginPageState extends State<LoginPage> {
                 constraints: BoxConstraints(minHeight: constraints.maxHeight - margin.vertical),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: split ? 780 : 420),
+                    constraints: BoxConstraints(maxWidth: split ? 800 : 420),
                     // No outline: a soft layered shadow separates the card
                     // from the base (Refactoring UI / Fluent shadow16).
                     child: DecoratedBox(
@@ -221,7 +221,7 @@ class _LoginPageState extends State<LoginPage> {
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    SizedBox(width: 290, child: _brand(colors, split: true)),
+                                    SizedBox(width: 324, child: _brand(colors, split: true)),
                                     Expanded(child: _form(colors)),
                                   ],
                                 ),
@@ -260,7 +260,7 @@ class _LoginPageState extends State<LoginPage> {
     return DecoratedBox(
       decoration: BoxDecoration(color: colors.accentFill),
       child: Padding(
-        padding: EdgeInsets.all(split ? Space.xxl : Space.xl),
+        padding: EdgeInsets.all(split ? Space.xl : Space.xl),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -334,7 +334,7 @@ class _LoginPageState extends State<LoginPage> {
                   : context.t('连接到你的 SyncNotes 服务器（旧版 0.8 账号密码可直接登录）。', 'Connect to your SyncNotes server.'),
               style: AppText.caption.style.copyWith(color: colors.text2),
             ),
-            const SizedBox(height: Space.xl),
+            const SizedBox(height: Space.xxl),
             TextField(
               key: const Key('loginServer'),
               controller: _server,
@@ -343,17 +343,19 @@ class _LoginPageState extends State<LoginPage> {
                 labelText: context.t('服务器', 'Server URL'),
                 hintText: 'http://127.0.0.1:7700',
                 prefixIcon: const Icon(Icons.dns_outlined, size: 18),
-                suffixIcon: IconButton(
-                  key: const Key('discoverLan'),
-                  tooltip: context.t('在局域网中查找服务器', 'Discover LAN servers'),
-                  onPressed: _busy ? null : _discover,
-                  icon: const Icon(Icons.wifi_find_outlined),
-                ),
+                suffixIcon: (!kIsWeb || widget.discover != null)
+                    ? IconButton(
+                        key: const Key('discoverLan'),
+                        tooltip: context.t('在局域网中查找服务器', 'Discover LAN servers'),
+                        onPressed: _busy ? null : _discover,
+                        icon: const Icon(Icons.wifi_find_outlined),
+                      )
+                    : null,
               ),
               keyboardType: TextInputType.url,
               autofillHints: const [AutofillHints.url],
             ),
-            const SizedBox(height: Space.m),
+            const SizedBox(height: Space.l),
             TextField(
               key: const Key('loginUsername'),
               controller: _username,
@@ -364,31 +366,33 @@ class _LoginPageState extends State<LoginPage> {
               ),
               autofillHints: const [AutofillHints.username],
             ),
-            const SizedBox(height: Space.m),
-            TextField(
-              key: const Key('loginPassword'),
-              controller: _password,
-              enabled: !_busy,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: context.t('密码', 'Password'),
-                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
-              ),
-              autofillHints: const [AutofillHints.password],
-              textInputAction: _recovering ? TextInputAction.next : TextInputAction.done,
-              onSubmitted: _recovering || _busy
-                  ? null
-                  : (_) => _run(
-                      ({required acceptNewPin}) => widget.controller.login(
-                        server: _server.text,
-                        username: _username.text,
-                        password: _password.text,
-                        acceptNewPin: acceptNewPin,
+            if (!_recovering) ...[
+              const SizedBox(height: Space.l),
+              TextField(
+                key: const Key('loginPassword'),
+                controller: _password,
+                enabled: !_busy,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: context.t('密码', 'Password'),
+                  prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                ),
+                autofillHints: const [AutofillHints.password],
+                textInputAction: TextInputAction.done,
+                onSubmitted: _busy
+                    ? null
+                    : (_) => _run(
+                        ({required acceptNewPin}) => widget.controller.login(
+                          server: _server.text,
+                          username: _username.text,
+                          password: _password.text,
+                          acceptNewPin: acceptNewPin,
+                        ),
                       ),
-                    ),
-            ),
+              ),
+            ],
             if (_recovering) ...[
-              const SizedBox(height: Space.m),
+              const SizedBox(height: Space.l),
               TextField(
                 key: const Key('loginRecoveryCode'),
                 controller: _recovery,
@@ -398,7 +402,7 @@ class _LoginPageState extends State<LoginPage> {
                   prefixIcon: const Icon(Icons.key_rounded, size: 18),
                 ),
               ),
-              const SizedBox(height: Space.m),
+              const SizedBox(height: Space.l),
               TextField(
                 key: const Key('loginNewPassword'),
                 controller: _newPassword,

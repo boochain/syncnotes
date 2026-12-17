@@ -230,7 +230,7 @@ class SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          if (sync != null)
+          if (sync != null && !kIsWeb)
             _SettingRow(
               icon: AppIcons.wallpaper,
               tint: 'image',
@@ -892,7 +892,6 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _clearCache(BuildContext context, SyncController sync) async {
     final ok = await showConfirmCard(
       context: context,
-      anchor: globalRectOf(context),
       title: context.t('清缓存重同步', 'Clear cache & resync'),
       body: context.t(
         '将清空本机缓存并从服务器重新拉取。尚未同步的修改会保留并在之后上传。',
@@ -919,7 +918,6 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _backup(BuildContext context, SyncController sync) async {
     final ok = await showConfirmCard(
       context: context,
-      anchor: globalRectOf(context),
       title: context.t('备份', 'Backup'),
       body: context.t(
         '将先同步尚未上传的修改，再打包当前账号（含回收站和本地队列）。备份文件本身不加密。',
@@ -946,7 +944,6 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _export(BuildContext context, SyncController sync) async {
     final ok = await showConfirmCard(
       context: context,
-      anchor: globalRectOf(context),
       title: context.t('导出', 'Export'),
       body: context.t(
         '将打包本机当前数据（含回收站和尚未同步的修改）。不会强制先同步。格式与备份相同（$backupFormat）。',
@@ -973,7 +970,6 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _restore(BuildContext context, SyncController sync) async {
     final ok = await showConfirmCard(
       context: context,
-      anchor: globalRectOf(context),
       title: context.t('恢复备份', 'Restore backup'),
       body: context.t(
         '将用备份替换当前已登录账号中的数据。用户名和密码不会改变。建议先保存一份恢复前备份。',
@@ -1043,7 +1039,6 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _importV08(BuildContext context, SyncController sync) async {
     final ok = await showConfirmCard(
       context: context,
-      anchor: globalRectOf(context),
       title: context.t('导入 0.8 备份', 'Import v0.8 backup'),
       body: context.t(
         '这会把一份 v0.8 的 syncnotes-export zip 转成当前账号的数据。v0.9 备份请用「恢复」。',
@@ -1089,7 +1084,6 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _clearPin(BuildContext context, SyncController sync) async {
     final ok = await showConfirmCard(
       context: context,
-      anchor: globalRectOf(context),
       title: context.t('清除服务器指纹', 'Reset server fingerprint'),
       body: context.t(
         '将清除已保存的服务器传输指纹，并重新连接。连接成功后会固定当前指纹。',
@@ -1117,7 +1111,6 @@ Future<void> _promptChangePassword(
 ) async {
   final result = await showOverlayCard<({String current, String next})>(
     context: context,
-    anchor: globalRectOf(context),
     builder: (context) => const _ChangePasswordCard(),
   );
   if (result == null) return;
@@ -1150,12 +1143,31 @@ class _ChangePasswordCard extends StatefulWidget {
 class _ChangePasswordCardState extends State<_ChangePasswordCard> {
   final _current = TextEditingController();
   final _next = TextEditingController();
+  String? _error;
 
   @override
   void dispose() {
     _current.dispose();
     _next.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    final cur = _current.text;
+    final nxt = _next.text;
+    if (cur.isEmpty) {
+      setState(() => _error = tr('请输入当前密码', 'Enter your current password'));
+      return;
+    }
+    if (nxt.length < 8) {
+      setState(() => _error = tr('新密码至少需要 8 个字符', 'New password must be at least 8 characters'));
+      return;
+    }
+    if (nxt == cur) {
+      setState(() => _error = tr('新密码不能与当前密码相同', 'New password must differ from current password'));
+      return;
+    }
+    Navigator.pop(context, (current: cur, next: nxt));
   }
 
   @override
@@ -1175,6 +1187,10 @@ class _ChangePasswordCardState extends State<_ChangePasswordCard> {
             key: const Key('changePasswordCurrent'),
             controller: _current,
             obscureText: true,
+            autofocus: true,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             decoration: InputDecoration(
               labelText: context.t('当前密码', 'Current password'),
             ),
@@ -1184,11 +1200,22 @@ class _ChangePasswordCardState extends State<_ChangePasswordCard> {
             key: const Key('changePasswordNext'),
             controller: _next,
             obscureText: true,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             decoration: InputDecoration(
-              labelText: context.t('新密码', 'New password'),
+              labelText: context.t('新密码（至少 8 位）', 'New password (min 8 chars)'),
             ),
-            onSubmitted: (_) => Navigator.pop(context, (current: _current.text, next: _next.text)),
+            onSubmitted: (_) => _submit(),
           ),
+          if (_error != null) ...[
+            const SizedBox(height: Space.s),
+            Text(
+              _error!,
+              key: const Key('changePasswordError'),
+              style: AppText.caption.style.copyWith(color: colors.danger),
+            ),
+          ],
           const SizedBox(height: Space.m),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
@@ -1200,7 +1227,7 @@ class _ChangePasswordCardState extends State<_ChangePasswordCard> {
               const SizedBox(width: Space.xs),
               FilledButton(
                 key: const Key('changePasswordSubmit'),
-                onPressed: () => Navigator.pop(context, (current: _current.text, next: _next.text)),
+                onPressed: _submit,
                 child: Text(context.t('保存', 'Save')),
               ),
             ],
@@ -1217,7 +1244,6 @@ Future<void> _promptNewRecovery(
 ) async {
   final password = await showOverlayCard<String>(
     context: context,
-    anchor: globalRectOf(context),
     builder: (context) => const _NewRecoveryCard(),
   );
   if (password == null || !context.mounted) return;
@@ -1277,11 +1303,20 @@ class _NewRecoveryCard extends StatefulWidget {
 
 class _NewRecoveryCardState extends State<_NewRecoveryCard> {
   final _password = TextEditingController();
+  String? _error;
 
   @override
   void dispose() {
     _password.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    if (_password.text.isEmpty) {
+      setState(() => _error = tr('请输入当前密码', 'Enter your current password'));
+      return;
+    }
+    Navigator.pop(context, _password.text);
   }
 
   @override
@@ -1307,11 +1342,22 @@ class _NewRecoveryCardState extends State<_NewRecoveryCard> {
             controller: _password,
             obscureText: true,
             autofocus: true,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             decoration: InputDecoration(
               labelText: context.t('当前密码', 'Current password'),
             ),
-            onSubmitted: (_) => Navigator.pop(context, _password.text),
+            onSubmitted: (_) => _submit(),
           ),
+          if (_error != null) ...[
+            const SizedBox(height: Space.s),
+            Text(
+              _error!,
+              key: const Key('newRecoveryError'),
+              style: AppText.caption.style.copyWith(color: colors.danger),
+            ),
+          ],
           const SizedBox(height: Space.m),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
@@ -1323,7 +1369,7 @@ class _NewRecoveryCardState extends State<_NewRecoveryCard> {
               const SizedBox(width: Space.xs),
               FilledButton(
                 key: const Key('newRecoverySubmit'),
-                onPressed: () => Navigator.pop(context, _password.text),
+                onPressed: _submit,
                 child: Text(context.t('生成', 'Generate')),
               ),
             ],

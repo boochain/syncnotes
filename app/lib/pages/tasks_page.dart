@@ -188,52 +188,75 @@ class TasksPageState extends State<TasksPage> {
             children: [
               SizedBox(
                 height: 38,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
+                child: Stack(
                   children: [
-                    for (final list in SmartList.values)
-                      Padding(
-                        padding: const EdgeInsets.only(right: Space.xs + 2),
-                        child: _RailItem(
-                          key: Key('taskList-${list.name}'),
-                          icon: _listIcon(list),
-                          label: smartListLabel(list),
-                          count: listCounts[list],
-                          selected: _list == list,
-                          danger: list == SmartList.overdue,
-                          compact: true,
-                          onTap: () => setState(() => _list = list),
+                    ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(Space.m, Space.xs, Space.xl, Space.xs),
+                      children: [
+                        for (final list in SmartList.values)
+                          Padding(
+                            padding: const EdgeInsets.only(right: Space.xs + 2),
+                            child: _RailItem(
+                              key: Key('taskList-${list.name}'),
+                              icon: _listIcon(list),
+                              label: smartListLabel(list),
+                              count: listCounts[list],
+                              selected: _list == list,
+                              danger: list == SmartList.overdue,
+                              compact: true,
+                              onTap: () => setState(() => _list = list),
+                            ),
+                          ),
+                        if (tags.isNotEmpty || _tag != null) ...[
+                          const SizedBox(width: Space.xs),
+                          if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+                            Padding(
+                              padding: const EdgeInsets.only(right: Space.xs + 2),
+                              child: _RailItem(
+                                key: Key('taskTag-${_tag!}'),
+                                icon: AppIcons.hash,
+                                label: _tag!,
+                                selected: true,
+                                compact: true,
+                                onTap: () => toggleTag(_tag!),
+                              ),
+                            ),
+                          for (final (t, count) in tags)
+                            Padding(
+                              padding: const EdgeInsets.only(right: Space.xs + 2),
+                              child: _RailItem(
+                                key: Key('taskTag-$t'),
+                                icon: AppIcons.hash,
+                                label: t,
+                                count: count,
+                                selected: _tag?.toLowerCase() == t.toLowerCase(),
+                                compact: true,
+                                onTap: () => toggleTag(t),
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                    if (!overWall)
+                      Positioned(
+                        top: 0,
+                        bottom: 0,
+                        right: 0,
+                        width: 24,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  colors.canvas.withValues(alpha: 0),
+                                  colors.canvas,
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    if (tags.isNotEmpty || _tag != null) ...[
-                      const SizedBox(width: Space.xs),
-                      if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
-                        Padding(
-                          padding: const EdgeInsets.only(right: Space.xs + 2),
-                          child: _RailItem(
-                            key: Key('taskTag-${_tag!}'),
-                            icon: AppIcons.hash,
-                            label: _tag!,
-                            selected: true,
-                            compact: true,
-                            onTap: () => toggleTag(_tag!),
-                          ),
-                        ),
-                      for (final (t, count) in tags)
-                        Padding(
-                          padding: const EdgeInsets.only(right: Space.xs + 2),
-                          child: _RailItem(
-                            key: Key('taskTag-$t'),
-                            icon: AppIcons.hash,
-                            label: t,
-                            count: count,
-                            selected: _tag?.toLowerCase() == t.toLowerCase(),
-                            compact: true,
-                            onTap: () => toggleTag(t),
-                          ),
-                        ),
-                    ],
                   ],
                 ),
               ),
@@ -1149,7 +1172,9 @@ class _RailItem extends StatelessWidget {
                     if (showCount) ...[
                       const SizedBox(width: Space.xs + 2),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        height: 18,
+                        constraints: const BoxConstraints(minWidth: 18),
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: danger

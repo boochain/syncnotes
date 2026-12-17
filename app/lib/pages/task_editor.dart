@@ -199,7 +199,7 @@ class TaskEditorState extends State<TaskEditor> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Padding(
-                      padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.xs, (hPad - 8).clamp(8.0, 24.0), 0),
+                      padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.s + 2, (hPad - 8).clamp(8.0, 24.0), 0),
                       child: Row(
                         children: [
                           IconButton(
@@ -329,9 +329,10 @@ class TaskEditorState extends State<TaskEditor> {
                       key: Key('taskImportance-${p.name}'),
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
+                      showCheckmark: false,
                       label: Text(importanceLabel(p)),
                       selected: _task.importance == p,
-                      avatar: CircleAvatar(backgroundColor: _importanceColor(colors, p), radius: 6),
+                      avatar: CircleAvatar(backgroundColor: _importanceColor(colors, p), radius: 5),
                       onSelected: (_) {
                         _task.importance = p;
                         _schedule();

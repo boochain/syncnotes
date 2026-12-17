@@ -114,7 +114,7 @@ class SyncApi {
     required String deviceId,
   }) async {
     final body = await _post('/v1/auth/change-password', access: access, body: {
-      'current_password': currentPassword,
+      'old_password': currentPassword,
       'new_password': newPassword,
       'device_id': deviceId,
     });

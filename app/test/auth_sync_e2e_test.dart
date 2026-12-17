@@ -592,6 +592,28 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );
+
+  test(
+    'changePassword updates credentials on real server using old_password',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final user = uniqueUser();
+      final c = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'PwdA');
+      addTearDown(c.dispose);
+      await c.register(server: baseUrl, username: user, password: 'password1');
+      await c.changePassword(currentPassword: 'password1', newPassword: 'password2');
+
+      final c2 = SyncController(prefs: prefs, pollInterval: Duration.zero, deviceName: 'PwdB');
+      addTearDown(c2.dispose);
+      await expectLater(
+        c2.login(server: baseUrl, username: user, password: 'password1'),
+        throwsA(isA<Exception>()),
+      );
+      await c2.login(server: baseUrl, username: user, password: 'password2');
+      expect(c2.signedIn, isTrue);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }
 
 class _RealHttpOverrides extends HttpOverrides {}

@@ -1977,8 +1977,10 @@ class SyncController extends ChangeNotifier {
       }
       lastError = null;
       final uploaded = pending;
-      final message = uploaded == 0 ? '没有尚未同步的修改' : '已上传 $uploaded 条尚未同步的修改';
-      statusDetail = message;
+      final message = uploaded == 0 ? '已是最新' : '已同步 $uploaded 条修改';
+      // Sync completed cleanly: clear transient statusDetail so the header does
+      // not repeat "在线 · 已同步 · 已上传 N 条尚未同步的修改".
+      statusDetail = null;
       return SyncNowResult(ok: true, uploaded: uploaded, message: message);
     } on PinMismatch catch (e) {
       pinChallenge = e;

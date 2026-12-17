@@ -272,4 +272,35 @@ void main() {
     await visit('sidebarTrash', '回收站');
     await visit('sidebarSettings', '设置');
   });
+
+  testWidgets('change password dialog is centered and validates empty input', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final prefs = await SharedPreferences.getInstance();
+    final sync = signedSync(prefs);
+    addTearDown(sync.dispose);
+    await tester.pumpWidget(SyncNotesApp(
+      themeMode: ThemeMode.light,
+      prefs: prefs,
+      controller: sync,
+      pollInterval: Duration.zero,
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sidebarSettings')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('settingsChangePassword')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settingsChangePassword')));
+    await tester.pumpAndSettle();
+
+    final cardRect = tester.getRect(find.byKey(const Key('changePasswordSubmit')));
+    // Centered on 1280px viewport (not pinned near left edge x=260).
+    expect(cardRect.center.dx, greaterThan(480));
+
+    await tester.tap(find.byKey(const Key('changePasswordSubmit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('changePasswordError')), findsOneWidget);
+  });
 }

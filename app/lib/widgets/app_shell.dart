@@ -673,18 +673,27 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
             background: SafeArea(
               child: Stack(
                 children: [
-                  ColoredBox(
-                    color: wallpaper ? Colors.transparent : colors.canvas,
-                    child: Column(
-                      children: [
-                        _narrowBar(colors, sync),
-                        Expanded(
-                          child: FrostPauseScope(
-                            paused: _drawerOpen,
-                            child: ShellStatusScope(notifier: _phoneStatus, child: contentColumn),
+                  ExcludeSemantics(
+                    excluding: _drawerOpen,
+                    child: FocusScope(
+                      canRequestFocus: !_drawerOpen,
+                      child: AbsorbPointer(
+                        absorbing: _drawerOpen,
+                        child: ColoredBox(
+                          color: wallpaper ? Colors.transparent : colors.canvas,
+                          child: Column(
+                            children: [
+                              _narrowBar(colors, sync),
+                              Expanded(
+                                child: FrostPauseScope(
+                                  paused: _drawerOpen,
+                                  child: ShellStatusScope(notifier: _phoneStatus, child: contentColumn),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   // Thin left-bezel pull zone for 120Hz interactive drawer open
@@ -709,9 +718,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
     final baseTheme = Theme.of(context);
     final sidebarWidth = _collapsed ? Sizes.sidebarCollapsedWidth : Sizes.sidebarWidth;
+    final hasInboxComposer = _dest == ShellDestination.inbox && _editorStack.isEmpty;
+    final snackBottom = hasInboxComposer ? 76.0 : 16.0;
     final snackInsets = wide
-        ? _desktopSnackBarInsets(width, sidebarWidth)
-        : const EdgeInsets.fromLTRB(16, 0, 16, 16);
+        ? _desktopSnackBarInsets(width, sidebarWidth, bottom: snackBottom)
+        : EdgeInsets.fromLTRB(16, 0, 16, snackBottom);
 
     return CallbackShortcuts(
       bindings: shellShortcutBindings(
@@ -742,11 +753,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     );
   }
 
-  static EdgeInsets _desktopSnackBarInsets(double totalWidth, double sidebarWidth) {
+  static EdgeInsets _desktopSnackBarInsets(
+    double totalWidth,
+    double sidebarWidth, {
+    double bottom = 16,
+  }) {
     final contentWidth = math.max(0.0, totalWidth - sidebarWidth);
     final toastWidth = math.min(420.0, math.max(240.0, contentWidth - 32.0));
     final sidePad = math.max(16.0, (contentWidth - toastWidth) / 2);
-    return EdgeInsets.fromLTRB(sidebarWidth + sidePad, 0, sidePad, 16);
+    return EdgeInsets.fromLTRB(sidebarWidth + sidePad, 0, sidePad, bottom);
   }
 
   Widget _narrowBar(AppColors colors, SyncController? sync) {

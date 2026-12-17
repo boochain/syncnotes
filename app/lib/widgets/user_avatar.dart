@@ -15,8 +15,8 @@ import 'ui.dart';
 
 /// Refined avatar background color presets (hex without `#`).
 const avatarColorPresets = <({String hex, String zh, String en})>[
-  (hex: '5E5CE6', zh: '靛紫（默认）', en: 'Indigo (Default)'),
-  (hex: '0A84FF', zh: '晴海蓝', en: 'Ocean Blue'),
+  (hex: '0A84FF', zh: '晴海蓝（默认）', en: 'Ocean Blue (Default)'),
+  (hex: '5E5CE6', zh: '靛紫', en: 'Indigo'),
   (hex: '2E9E66', zh: '松石绿', en: 'Emerald'),
   (hex: 'D9822B', zh: '琥珀橙', en: 'Amber'),
   (hex: 'D94862', zh: '珊瑚红', en: 'Coral'),
@@ -347,7 +347,7 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
               Builder(
                 builder: (context) {
                   final c = parseAvatarHex(p.hex)!;
-                  final active = (_colorHex ?? '5E5CE6').toUpperCase() == p.hex;
+                  final active = (_colorHex ?? '0A84FF').toUpperCase() == p.hex;
                   return Tooltip(
                     message: context.isEn ? p.en : p.zh,
                     child: InkWell(

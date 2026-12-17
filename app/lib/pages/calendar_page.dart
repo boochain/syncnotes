@@ -1021,16 +1021,25 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final framedGrid = RepaintBoundary(child: SurfaceCard(child: gridView));
     if (_desktop) {
       return LayoutBuilder(
-        builder: (context, c) => Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: framedGrid),
-            if (c.maxWidth >= 760) ...[
-              const SizedBox(width: Space.l),
-              SizedBox(width: c.maxWidth >= 1000 ? 300 : 260, child: agenda),
+        builder: (context, c) {
+          if (c.maxWidth >= 760) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: framedGrid),
+                const SizedBox(width: Space.l),
+                SizedBox(width: c.maxWidth >= 1000 ? 300 : 260, child: agenda),
+              ],
+            );
+          }
+          return Column(
+            children: [
+              Expanded(flex: 3, child: framedGrid),
+              const SizedBox(height: Space.s),
+              Expanded(flex: 2, child: agenda),
             ],
-          ],
-        ),
+          );
+        },
       );
     }
     return Column(
@@ -1246,7 +1255,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               final fit = room <= 0 ? 0 : (room / lineH).floor();
               final showDots = dots.isNotEmpty && room >= 8;
               final asLines = !metrics.compact && fit >= 1;
-              final shown = asLines ? (dots.length > fit ? (fit - 1).clamp(0, fit) : dots.length) : 0;
+              final needsMoreLine = hidden > 0 || dots.length > fit;
+              final shown = asLines ? (needsMoreLine ? (fit - 1).clamp(0, dots.length) : dots.length) : 0;
+              final lineMoreCount = asLines ? (hidden + (dots.length - shown)) : 0;
+              final compactDotCap = hidden > 0 ? 3 : 4;
+              final compactMoreCount = !asLines ? (hidden + (dots.length > compactDotCap ? dots.length - compactDotCap : 0)) : 0;
               // Sub-pixel rounding between the cell border and the lanes must
               // not paint an overflow stripe; the cell clips instead.
               return ClipRect(
@@ -1307,41 +1320,15 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                                 ],
                               ],
                             ),
-                            Positioned(
-                              right: 0,
-                              top: 0,
-                              bottom: 0,
-                              child: Center(
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (hidden > 0)
-                                      Container(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: metrics.compact ? 2 : 4,
-                                          vertical: 1,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: colors.fill,
-                                          borderRadius: BorderRadius.circular(Radii.extraSmall),
-                                        ),
-                                        child: Text(
-                                          '+$hidden',
-                                          key: Key('calendarMore-${formatIsoDate(day)}'),
-                                          textScaler: TextScaler.noScaling,
-                                          style: AppText.caption.style.copyWith(
-                                            color: colors.text2,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            height: 1.1,
-                                          ),
-                                        ),
-                                      ),
-                                    if (pin) Icon(Icons.push_pin_rounded, size: 11, color: colors.danger),
-                                  ],
+                            if (pin)
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                child: Center(
+                                  child: Icon(Icons.push_pin_rounded, size: 11, color: colors.danger),
                                 ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -1371,7 +1358,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                             (lunar != null && metrics.stacked ? metrics.lunarLine : 0) +
                             barsHeight,
                       ),
-                      if (showDots && asLines) ...[
+                      if (asLines && (showDots || lineMoreCount > 0)) ...[
                         for (final o in dots.take(shown))
                           Builder(
                             builder: (itemCtx) => GestureDetector(
@@ -1421,33 +1408,61 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                               ),
                             ),
                           ),
-                        if (dots.length > shown)
+                        if (lineMoreCount > 0)
                           SizedBox(
                             height: lineH,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 2),
-                              child: Text(
-                                tr('还有 ${dots.length - shown} 项', '+${dots.length - shown} more'),
-                                textScaler: TextScaler.noScaling,
-                                style: AppText.caption.style.copyWith(color: colors.text2, fontSize: 10.5, height: 1.2),
+                            child: Align(
+                              alignment: shown == 0 ? Alignment.center : Alignment.centerLeft,
+                              child: Padding(
+                                padding: EdgeInsets.only(left: shown == 0 ? 0 : 2),
+                                child: Text(
+                                  '+$lineMoreCount',
+                                  key: Key('calendarMore-${formatIsoDate(day)}'),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.clip,
+                                  textScaler: TextScaler.noScaling,
+                                  style: AppText.caption.style.copyWith(
+                                    color: colors.text2,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.1,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                      ] else if (showDots)
+                      ] else if (showDots || compactMoreCount > 0)
                         Expanded(
                           child: Align(
-                            alignment: Alignment.topLeft,
+                            alignment: Alignment.topCenter,
                             child: Wrap(
-                              spacing: 2,
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 3,
                               runSpacing: 2,
                               children: [
-                                for (final o in dots.take(4))
+                                for (final o in dots.take(compactDotCap))
                                   Container(
-                                    width: 6,
-                                    height: 6,
+                                    width: 5.5,
+                                    height: 5.5,
                                     decoration: BoxDecoration(
                                       color: _occurrenceColor(o, colors),
                                       shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                if (compactMoreCount > 0)
+                                  Text(
+                                    '+$compactMoreCount',
+                                    key: Key('calendarMore-${formatIsoDate(day)}'),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    textScaler: TextScaler.noScaling,
+                                    style: AppText.caption.style.copyWith(
+                                      color: colors.text2,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.0,
                                     ),
                                   ),
                               ],
@@ -1538,11 +1553,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final day in days)
+              for (final (i, day) in days.indexed)
                 Expanded(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      border: Border(right: BorderSide(color: colors.separator)),
+                      border: i < days.length - 1
+                          ? Border(right: BorderSide(color: colors.separator))
+                          : null,
                     ),
                     child: Builder(
                       builder: (dayCtx) => _HoverSurface(
@@ -1556,50 +1573,51 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                         onLongPress: () => unawaited(_create(day: day, anchor: dayCtx)),
                         onSecondaryTap: () => unawaited(_create(day: day, anchor: dayCtx)),
                         child: Padding(
-                        padding: const EdgeInsets.all(Space.xs),
-                        child: Column(
-                          children: [
-                            Text(
-                              '${day.day}',
-                              style: AppText.title.style.copyWith(
-                                color: sameDay(day, DateTime.now()) ? colors.accent : colors.text,
-                              ),
-                            ),
-                            if (_showLunar)
+                          padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.s),
+                          child: Column(
+                            children: [
                               Text(
-                                lunarCellLabel(day) ?? '',
-                                style: AppText.caption.style.copyWith(color: colors.text3),
+                                '${day.day}',
+                                style: AppText.title.style.copyWith(
+                                  color: sameDay(day, DateTime.now()) ? colors.accent : colors.text,
+                                ),
                               ),
-                            Expanded(
-                              child: DragTarget<CalendarOccurrence>(
-                                onWillAcceptWithDetails: (d) =>
-                                    canMoveOccurrence(itemsById[d.data.itemId]) && dayDelta(d.data.date, day) != 0,
-                                onAcceptWithDetails: (d) => unawaited(_moveOccurrence(d.data, day)),
-                                builder: (context, candidate, rejected) => DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: candidate.isEmpty ? null : colors.accent.withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(Radii.small),
-                                  ),
-                                  child: _dayList(
-                                    colors,
-                                    [
-                                      for (final o in occ)
-                                        if (sameDay(o.date, day)) o,
-                                    ],
-                                    compact: true,
-                                    draggableItems: itemsById,
+                              if (_showLunar)
+                                Text(
+                                  lunarCellLabel(day) ?? '',
+                                  style: AppText.caption.style.copyWith(color: colors.text3),
+                                ),
+                              const SizedBox(height: Space.xs),
+                              Expanded(
+                                child: DragTarget<CalendarOccurrence>(
+                                  onWillAcceptWithDetails: (d) =>
+                                      canMoveOccurrence(itemsById[d.data.itemId]) && dayDelta(d.data.date, day) != 0,
+                                  onAcceptWithDetails: (d) => unawaited(_moveOccurrence(d.data, day)),
+                                  builder: (context, candidate, rejected) => DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: candidate.isEmpty ? null : colors.accent.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(Radii.small),
+                                    ),
+                                    child: _dayList(
+                                      colors,
+                                      [
+                                        for (final o in occ)
+                                          if (sameDay(o.date, day)) o,
+                                      ],
+                                      compact: true,
+                                      draggableItems: itemsById,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    ),
                   ),
                 ),
-              ],
+            ],
             ),
           ),
         ],
@@ -1849,6 +1867,19 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     Map<String, Item>? draggableItems,
   }) {
     if (items.isEmpty) {
+      if (compact) {
+        return KeyedSubtree(
+          key: key,
+          child: Padding(
+            padding: const EdgeInsets.only(top: Space.m, left: Space.xs, right: Space.xs),
+            child: Text(
+              tr('无安排', 'Free'),
+              textAlign: TextAlign.center,
+              style: AppText.caption.style.copyWith(color: colors.text3.withValues(alpha: 0.7)),
+            ),
+          ),
+        );
+      }
       return KeyedSubtree(
         key: key,
         child: Padding(
@@ -1870,7 +1901,16 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       itemBuilder: (context, i) {
         final o = items[i];
         final color = _occurrenceColor(o, colors);
-        final time = o.allDay ? (o.isTask ? tr('任务', 'Task') : tr('全天', 'All day')) : (o.startTime ?? (o.isTask ? tr('任务', 'Task') : ''));
+        final subtitleParts = o.isTask
+            ? <String>[
+                if (!o.allDay && o.startTime != null && o.startTime!.isNotEmpty) o.startTime!,
+                tr('任务', 'Task'),
+                if (!compact) tr('只读，点开任务编辑页', 'Read-only, tap to open task'),
+              ]
+            : <String>[
+                if (o.allDay) tr('全天', 'All day') else if (o.startTime != null && o.startTime!.isNotEmpty) o.startTime!,
+                if (o.subtitle != null && o.subtitle!.isNotEmpty) o.subtitle!,
+              ];
         final row = Builder(
           builder: (rowCtx) => _EventRow(
             height: compact ? Sizes.compact + 8 : _hit,
@@ -1878,11 +1918,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 ? Icon(Icons.check_circle_outline_rounded, color: color, size: compact ? 14 : 18)
                 : _ColorStripe(color: color, height: compact ? 18 : 28),
             title: o.title,
-            subtitle: [
-              if (time.isNotEmpty) time,
-              if (o.subtitle != null) o.subtitle!,
-              if (o.isTask) tr('只读，点开任务编辑页', 'Read-only, tap to open task'),
-            ].join(' · '),
+            subtitle: subtitleParts.join(' · '),
             compact: compact,
             onTap: () => openItemId(o.itemId, from: rowCtx),
           ),

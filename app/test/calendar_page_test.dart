@@ -226,6 +226,57 @@ void main() {
     await tester.tap(find.byKey(const Key('calendarRole-event')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('calendarTitleField')), findsOneWidget);
-    expect(sync.items.values.where((i) => i.type == calendarItemType), isNotEmpty);
+    final created = sync.items.values.where((i) => i.type == calendarItemType).toList();
+    expect(created, isNotEmpty);
+    expect(CalendarEntry.fromItem(created.first)?.notes, isNull);
+  });
+
+  testWidgets('760px desktop keeps selected day agenda visible and +N never overlaps date', (tester) async {
+    tester.view.physicalSize = const Size(760, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    final todayIso = formatIsoDate(now);
+    final extraEvents = [
+      for (var i = 1; i <= 5; i++)
+        Item(
+          id: 'ev-crowd-$i',
+          type: calendarItemType,
+          revision: 1,
+          payload: {
+            'role': 'event',
+            'title': '会议 $i',
+            'start_date': todayIso,
+            'end_date': todayIso,
+            'all_day': true,
+            'color': 'blue',
+          },
+        ),
+    ];
+    final sync = signedSync(prefs);
+    for (final ev in extraEvents) {
+      sync.items[ev.id] = ev;
+    }
+    addTearDown(sync.dispose);
+
+    await tester.pumpWidget(SyncNotesApp(
+      themeMode: ThemeMode.light,
+      prefs: prefs,
+      controller: sync,
+      pollInterval: Duration.zero,
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sidebarCalendar')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('calendarSelectedAgenda')), findsOneWidget);
+    final moreFinder = find.byKey(Key('calendarMore-$todayIso'));
+    expect(moreFinder, findsOneWidget);
+    final badgeRect = tester.getRect(find.byKey(const Key('calendarTodayBadge')));
+    final moreRect = tester.getRect(moreFinder);
+    expect(moreRect.top, greaterThanOrEqualTo(badgeRect.bottom - 1));
   });
 }

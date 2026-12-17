@@ -279,7 +279,7 @@ class CalendarEditorState extends State<CalendarEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.xs, (hPad - 8).clamp(8.0, 24.0), 0),
+          padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.s + 2, (hPad - 8).clamp(8.0, 24.0), 0),
           child: Row(
             children: [
               IconButton(
@@ -371,12 +371,12 @@ class CalendarEditorState extends State<CalendarEditor> {
                 _actionRow(colors, tr('开始时间', 'Start time'), _entry.startTime ?? tr('未设置', 'Not set'), () => _pickTime(end: false)),
                 _actionRow(colors, tr('结束时间', 'End time'), _entry.endTime ?? tr('未设置', 'Not set'), () => _pickTime(end: true)),
               ],
-              const SizedBox(height: Space.s),
+              const SizedBox(height: Space.m),
               TextField(
                 controller: _timezone,
                 decoration: InputDecoration(labelText: tr('时区（IANA，全天日期不做时区换算）', 'Timezone (IANA)')),
               ),
-              const SizedBox(height: Space.s),
+              const SizedBox(height: Space.m),
               TextField(
                 controller: _category,
                 decoration: InputDecoration(labelText: tr('分类', 'Category')),
