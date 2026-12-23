@@ -478,7 +478,7 @@ class TaskEditorState extends State<TaskEditor> {
                     _task.items.add(ProgressItem(id: _uuid.v4(), title: tr('新进度项', 'New item'), weight: 1));
                     _schedule();
                   },
-                  icon: const Icon(Icons.add, size: 16),
+                  icon: Icon(AppIcons.add, size: 16),
                   label: Text(tr('添加进度项', 'Add checklist item')),
                 ),
               ),
@@ -496,7 +496,7 @@ class TaskEditorState extends State<TaskEditor> {
                     '${statusLabel(child.status)} · ${(taskProgress(child.id, byId) * 100).round()}%',
                     style: AppText.caption.style.copyWith(color: colors.text3),
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Icon(AppIcons.chevronRight),
                   onTap: () {
                     final item = widget.sync.items[child.id];
                     if (item != null) widget.onOpenTask?.call(item);
@@ -508,7 +508,7 @@ class TaskEditorState extends State<TaskEditor> {
                   child: TextButton.icon(
                     key: const Key('taskAddSubtask'),
                     onPressed: () => unawaited(_addSubtask()),
-                    icon: const Icon(Icons.add, size: 16),
+                    icon: Icon(AppIcons.add, size: 16),
                     label: Text(tr('添加子任务', 'Add subtask')),
                   ),
                 )
@@ -570,7 +570,7 @@ class TaskEditorState extends State<TaskEditor> {
         children: [
           Text(value, style: AppText.body.style.copyWith(color: colors.text2)),
           if (onClear != null && hasValue)
-            IconButton(tooltip: tr('清除', 'Clear'), onPressed: onClear, icon: const Icon(Icons.close, size: 16)),
+            IconButton(tooltip: tr('清除', 'Clear'), onPressed: onClear, icon: Icon(AppIcons.close, size: 16)),
         ],
       ),
       onTap: onTap,

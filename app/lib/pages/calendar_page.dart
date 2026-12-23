@@ -1815,7 +1815,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                     if (amount != null) formatMoney(amount, e.billing?.currency ?? '—'),
                     billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
                   ].join(' · '),
-                  trailing: e.billing?.url == null ? null : Icon(Icons.link, size: 16, color: colors.text3),
+                  trailing: e.billing?.url == null ? null : Icon(AppIcons.link, size: 16, color: colors.text3),
                   onTap: () => openItemId(e.id, from: rowCtx),
                 ),
               );
@@ -1865,7 +1865,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           builder: (rowCtx) => _EventRow(
             height: _hit,
             leading: Icon(
-              e.pinned || e.role == CalendarRole.important ? Icons.push_pin : Icons.flag_outlined,
+              e.pinned || e.role == CalendarRole.important ? AppIcons.pin : AppIcons.flag,
               color: calendarColor(e.color, e.role, colors),
               size: 18,
             ),
@@ -1939,7 +1939,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           builder: (rowCtx) => _EventRow(
             height: compact ? Sizes.compact + 8 : _hit,
             leading: o.isTask
-                ? Icon(Icons.check_circle_outline_rounded, color: color, size: compact ? 14 : 18)
+                ? Icon(AppIcons.tasks(), color: color, size: compact ? 14 : 18)
                 : _ColorStripe(color: color, height: compact ? 18 : 28),
             title: o.title,
             subtitle: subtitleParts.join(' · '),

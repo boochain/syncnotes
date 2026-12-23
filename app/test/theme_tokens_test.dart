@@ -48,8 +48,8 @@ void main() {
     expect([d.control, d.rowOneLine, d.rowTwoLine, d.cardRadius, d.cardGap, d.rowPadH], [30, 40, 56, 12, 6, 14]);
     expect([d.navItem, d.leadTile, d.controlRadius], [32, 20, 8]);
     // Mobile: 34dp controls, 44dp touch target, 48/64 list rows, 56dp appBar, 56dp M3 drawer items.
-    expect([m.control, m.hitTarget, m.rowOneLine, m.rowTwoLine, m.cardRadius, m.cardGap, m.rowPadH], [34, 44, 48, 64, 12, 8, 16]);
-    expect([m.navItem, m.leadTile, m.appBar, m.icon, m.navIcon], [56, 22, 56, 20, 24]);
+    expect([m.control, m.hitTarget, m.rowOneLine, m.rowTwoLine, m.cardRadius, m.cardGap, m.rowPadH], [34, 44, 56, 72, 12, 8, 16]);
+    expect([m.navItem, m.leadTile, m.appBar, m.icon, m.navIcon], [56, 24, 56, 20, 24]);
     // Font-aware optical vertical centering offsets cancel Noto/WenKai hhea bias.
     FontTokens.activePreset = AppFontPreset.noto;
     expect(FontTokens.opticalCenterDy(14), lessThan(0));

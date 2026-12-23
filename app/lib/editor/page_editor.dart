@@ -1091,7 +1091,7 @@ class PageEditorState extends State<PageEditor> {
         children: [
           Row(
             children: [
-              const Icon(Icons.search, size: 18),
+              Icon(AppIcons.search, size: 18),
               const SizedBox(width: Space.s),
               Expanded(
                 child: TextField(
@@ -1119,13 +1119,13 @@ class PageEditorState extends State<PageEditor> {
                 key: const Key('editorFindPrev'),
                 tooltip: context.t('上一个', 'Previous'),
                 onPressed: hits.isEmpty ? null : () => _stepFind(-1),
-                icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                icon: Icon(AppIcons.chevronUp, size: 20),
               ),
               IconButton(
                 key: const Key('editorFindNext'),
                 tooltip: context.t('下一个', 'Next'),
                 onPressed: hits.isEmpty ? null : () => _stepFind(1),
-                icon: const Icon(Icons.keyboard_arrow_down, size: 20),
+                icon: Icon(AppIcons.chevronDown, size: 20),
               ),
               IconButton(
                 tooltip: _replaceOpen
@@ -1138,14 +1138,14 @@ class PageEditorState extends State<PageEditor> {
                 key: const Key('editorFindClose'),
                 tooltip: context.t('关闭', 'Close'),
                 onPressed: _closeFind,
-                icon: const Icon(Icons.close, size: 20),
+                icon: Icon(AppIcons.close, size: 20),
               ),
             ],
           ),
           if (_replaceOpen)
             Row(
               children: [
-                const Icon(Icons.edit_outlined, size: 18),
+                Icon(AppIcons.edit, size: 18),
                 const SizedBox(width: Space.s),
                 Expanded(
                   child: TextField(
@@ -1219,7 +1219,7 @@ class PageEditorState extends State<PageEditor> {
             children: [
               fmtBtn(
                 context.t('粗体 (Ctrl+B)', 'Bold (Ctrl+B)'),
-                Icons.format_bold_rounded,
+                AppIcons.formatBold,
                 () {
                   if (focused != null) _toggleMark(focused, 'bold');
                 },
@@ -1227,7 +1227,7 @@ class PageEditorState extends State<PageEditor> {
               ),
               fmtBtn(
                 context.t('斜体 (Ctrl+I)', 'Italic (Ctrl+I)'),
-                Icons.format_italic_rounded,
+                AppIcons.formatItalic,
                 () {
                   if (focused != null) _toggleMark(focused, 'italic');
                 },
@@ -1235,7 +1235,7 @@ class PageEditorState extends State<PageEditor> {
               ),
               fmtBtn(
                 context.t('删除线 (Ctrl+Shift+S)', 'Strikethrough (Ctrl+Shift+S)'),
-                Icons.strikethrough_s_rounded,
+                AppIcons.formatStrike,
                 () {
                   if (focused != null) _toggleMark(focused, 'strikethrough');
                 },
@@ -1243,7 +1243,7 @@ class PageEditorState extends State<PageEditor> {
               ),
               fmtBtn(
                 context.t('行内代码 (Ctrl+E)', 'Inline code (Ctrl+E)'),
-                Icons.code_rounded,
+                AppIcons.code,
                 () {
                   if (focused != null) _toggleMark(focused, 'code');
                 },
@@ -1257,7 +1257,7 @@ class PageEditorState extends State<PageEditor> {
               ),
               fmtBtn(
                 context.t('链接 (Ctrl+Shift+K)', 'Link (Ctrl+Shift+K)'),
-                Icons.link_rounded,
+                AppIcons.link,
                 () {
                   if (focused != null) unawaited(_askLink(focused));
                 },
@@ -1265,7 +1265,7 @@ class PageEditorState extends State<PageEditor> {
               ),
               fmtBtn(
                 context.t('插入块 (/)', 'Insert block (/)'),
-                Icons.add_rounded,
+                AppIcons.add,
                 () {
                   if (focused != null) {
                     _insertBlockBelow(focused);

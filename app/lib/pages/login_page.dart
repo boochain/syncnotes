@@ -322,7 +322,7 @@ class _LoginPageState extends State<LoginPage> {
                     onPressed: () => app.setLocaleMode(
                       context.isEn ? AppLocaleMode.zh : AppLocaleMode.en,
                     ),
-                    icon: const Icon(Icons.translate_rounded, size: 15),
+                    icon: Icon(AppIcons.translate, size: 15),
                     label: Text(context.isEn ? '中文' : 'English'),
                   ),
               ],
@@ -342,13 +342,13 @@ class _LoginPageState extends State<LoginPage> {
               decoration: InputDecoration(
                 labelText: context.t('服务器', 'Server URL'),
                 hintText: 'http://127.0.0.1:7700',
-                prefixIcon: const Icon(Icons.dns_outlined, size: 18),
+                prefixIcon: Icon(AppIcons.server, size: 18),
                 suffixIcon: (!kIsWeb || widget.discover != null)
                     ? IconButton(
                         key: const Key('discoverLan'),
                         tooltip: context.t('在局域网中查找服务器', 'Discover LAN servers'),
                         onPressed: _busy ? null : _discover,
-                        icon: const Icon(Icons.wifi_find_outlined),
+                        icon: Icon(AppIcons.wifiSearch),
                       )
                     : null,
               ),
@@ -362,7 +362,7 @@ class _LoginPageState extends State<LoginPage> {
               enabled: !_busy,
               decoration: InputDecoration(
                 labelText: context.t('用户名', 'Username'),
-                prefixIcon: const Icon(Icons.person_outline_rounded, size: 18),
+                prefixIcon: Icon(AppIcons.person, size: 18),
               ),
               autofillHints: const [AutofillHints.username],
             ),
@@ -375,7 +375,7 @@ class _LoginPageState extends State<LoginPage> {
                 obscureText: true,
                 decoration: InputDecoration(
                   labelText: context.t('密码', 'Password'),
-                  prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                  prefixIcon: Icon(AppIcons.lock, size: 18),
                 ),
                 autofillHints: const [AutofillHints.password],
                 textInputAction: TextInputAction.done,
@@ -399,7 +399,7 @@ class _LoginPageState extends State<LoginPage> {
                 enabled: !_busy,
                 decoration: InputDecoration(
                   labelText: context.t('恢复码', 'Recovery code'),
-                  prefixIcon: const Icon(Icons.key_rounded, size: 18),
+                  prefixIcon: Icon(AppIcons.key, size: 18),
                 ),
               ),
               const SizedBox(height: Space.l),
@@ -410,7 +410,7 @@ class _LoginPageState extends State<LoginPage> {
                 obscureText: true,
                 decoration: InputDecoration(
                   labelText: context.t('新密码', 'New password'),
-                  prefixIcon: const Icon(Icons.lock_reset_rounded, size: 18),
+                  prefixIcon: Icon(AppIcons.lockReset, size: 18),
                 ),
                 textInputAction: TextInputAction.done,
                 onSubmitted: _busy

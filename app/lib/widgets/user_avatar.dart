@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../sync/controller.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -168,7 +169,7 @@ class UserAvatar extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: colors.separator),
                 ),
-                child: Icon(Icons.camera_alt_outlined, size: 12, color: colors.text2),
+                child: Icon(AppIcons.camera, size: 12, color: colors.text2),
               ),
             ),
         ],
@@ -330,7 +331,7 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
             OutlinedButton.icon(
               key: const Key('avatarPickImage'),
               onPressed: _busy ? null : _pickPhoto,
-              icon: const Icon(Icons.photo_library_outlined, size: 17),
+              icon: Icon(AppIcons.image, size: 17),
               label: Text(context.t('上传图片', 'Upload photo')),
             ),
             if (_bytes != null && _bytes!.isNotEmpty) ...[
@@ -380,7 +381,7 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
                               : Border.all(color: Colors.black12),
                         ),
                         child: active
-                            ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                            ? Icon(AppIcons.check, size: 16, color: Colors.white)
                             : null,
                       ),
                     ),

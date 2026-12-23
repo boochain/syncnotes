@@ -62,8 +62,8 @@ class _TransfersPageState extends State<TransfersPage> {
               children: [
                 Icon(
                   issues.isEmpty
-                      ? Icons.verified_outlined
-                      : Icons.warning_amber_rounded,
+                      ? AppIcons.shieldCheck
+                      : AppIcons.atRisk,
                   size: 20,
                   color: issues.isEmpty ? colors.success : colors.warning,
                 ),
@@ -228,7 +228,7 @@ class _TransfersPageState extends State<TransfersPage> {
                       OutlinedButton.icon(
                         key: const Key('transfersDiagnose'),
                         onPressed: _checking ? null : () => _runDiagnostics(sync),
-                        icon: const Icon(Icons.health_and_safety_outlined, size: 16),
+                        icon: Icon(AppIcons.shieldCheck, size: 16),
                         label: Text(
                           _checking
                               ? context.t('检查中…', 'Checking…')
@@ -675,7 +675,7 @@ class _IssueBanner extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.error_outline_rounded, size: 18, color: tone),
+                  Icon(AppIcons.overdue, size: 18, color: tone),
                   const SizedBox(width: Space.s),
                   Expanded(
                     child: Text(

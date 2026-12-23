@@ -888,6 +888,7 @@ class CenteredHeader extends StatelessWidget {
     this.leading,
     this.below = const [],
     this.showTitle = true,
+    this.spreadNarrow = false,
     this.titleKey = const Key('pageTitle'),
   });
 
@@ -899,6 +900,7 @@ class CenteredHeader extends StatelessWidget {
   final Widget? leading;
   final List<Widget> below;
   final bool showTitle;
+  final bool spreadNarrow;
 
   @override
   Widget build(BuildContext context) {
@@ -908,24 +910,55 @@ class CenteredHeader extends StatelessWidget {
     final scope = wide || showTitle ? null : ShellStatusScope.maybeOf(context);
     if (scope != null) {
       final row = [...controls, ?action];
+      final Widget bar;
+      if (spreadNarrow && controls.isNotEmpty) {
+        final trailing = [...controls.skip(1), ?action];
+        bar = Row(
+          key: const Key('headerControls'),
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: controls.first,
+              ),
+            ),
+            if (trailing.isNotEmpty) ...[
+              const SizedBox(width: Space.s),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < trailing.length; i++) ...[
+                    if (i > 0) const SizedBox(width: Space.s),
+                    trailing[i],
+                  ],
+                ],
+              ),
+            ],
+          ],
+        );
+      } else {
+        bar = Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              key: const Key('headerControls'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < row.length; i++) ...[if (i > 0) const SizedBox(width: Space.s), row[i]],
+              ],
+            ),
+          ),
+        );
+      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           _StatusPublisher(notifier: scope, status: status),
-          if (row.isNotEmpty)
-            Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  key: const Key('headerControls'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < row.length; i++) ...[if (i > 0) const SizedBox(width: Space.s), row[i]],
-                  ],
-                ),
-              ),
-            ),
+          if (row.isNotEmpty) bar,
           ...below,
         ],
       );

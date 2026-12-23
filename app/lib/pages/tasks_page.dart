@@ -486,6 +486,7 @@ class TasksPageState extends State<TasksPage> {
             CenteredHeader(
               title: smartListLabel(_list),
               showTitle: wide,
+              spreadNarrow: true,
               status: Text(
                 sync == null
                     ? context.t('智能列表、加权进度、子任务与健康状态同步管理。', 'Smart lists, weighted progress, subtasks, and health tracking.')

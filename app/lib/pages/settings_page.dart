@@ -168,7 +168,7 @@ class SettingsPageState extends State<SettingsPage> {
           ),
           _SettingRow(
             key: const Key('settingsLanguage'),
-            icon: Icons.translate_rounded,
+            icon: AppIcons.translate,
             tint: 'message',
             title: context.t('语言 / Language', 'Language / 语言'),
             subtitle: context.t('支持简体中文与英文界面实时切换', 'Switch between Simplified Chinese and English live'),
@@ -198,7 +198,7 @@ class SettingsPageState extends State<SettingsPage> {
           ),
           _SettingRow(
             key: const Key('settingsFontPreset'),
-            icon: Icons.font_download_outlined,
+            icon: AppIcons.textFont,
             tint: 'note',
             title: context.t('软件字体', 'App Font'),
             subtitle: switch (fontPreset) {
@@ -611,7 +611,7 @@ class SettingsPageState extends State<SettingsPage> {
           children: [
             _SettingRow(
               key: const Key('settingsHotUpdateRow'),
-              icon: Icons.system_update_alt_rounded,
+              icon: AppIcons.systemUpdate,
               tint: 'page',
               title: avail != null
                   ? context.t('新版本 v${avail.version} 可用', 'Update v${avail.version} available')
