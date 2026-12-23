@@ -174,8 +174,10 @@ abstract final class EditorType {
   static const code = TypeStyle(13.5, 20, FontWeight.w400);
 
   /// Notion's default (non full-width) page column: 708px of aligned text plus
-  /// a 52px left gutter for hover-only `[+][⋮⋮]` block controls.
+  /// a 52px left gutter for hover-only `[+][⋮⋮]` block controls (36px on mobile
+  /// for the drag/menu handle so title, meta bar, and blocks share one axis).
   static const gutterWidth = 52.0;
+  static const mobileGutterWidth = 36.0;
   static const maxWidth = 760.0;
 }
 

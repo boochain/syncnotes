@@ -5,6 +5,7 @@ import '../theme/colors.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../widgets/ui.dart';
 import 'slash.dart';
 
 class SlashMenu extends StatelessWidget {
@@ -62,7 +63,7 @@ class SlashMenu extends StatelessWidget {
                   children: [
                     if (showGroup)
                       Padding(
-                        padding: EdgeInsets.fromLTRB(Space.s + 2, i == 0 ? 2 : Space.s, Space.s, 4),
+                        padding: EdgeInsets.fromLTRB(Space.s, i == 0 ? 4 : Space.s + 2, Space.s, 4),
                         child: Text(
                           cmd.group,
                           style: AppText.label.style.copyWith(color: colors.text3, fontSize: 11),
@@ -85,6 +86,7 @@ class SlashMenu extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: 6),
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Container(
                                   width: 30,
@@ -107,16 +109,14 @@ class SlashMenu extends StatelessWidget {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
+                                      OpticalText(
                                         cmd.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(
+                                        style: (on ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
                                           color: colors.text,
                                           fontSize: 13.5,
-                                          height: 1.25,
                                         ),
                                       ),
+                                      const SizedBox(height: 1),
                                       Text(
                                         cmd.hint,
                                         maxLines: 1,
@@ -131,10 +131,12 @@ class SlashMenu extends StatelessWidget {
                                   ),
                                 ),
                                 if (cmd.shortcut.isNotEmpty) ...[
-                                  const SizedBox(width: Space.xs),
-                                  Text(
+                                  const SizedBox(width: Space.s),
+                                  OpticalText(
                                     cmd.shortcut,
-                                    style: AppText.label.style.copyWith(
+                                    softWrap: false,
+                                    overflow: TextOverflow.visible,
+                                    style: AppText.label.buttonStyle.copyWith(
                                       color: colors.text3,
                                       fontFamily: FontTokens.mono,
                                       fontSize: 11,

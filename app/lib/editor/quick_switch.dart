@@ -123,6 +123,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                       key: const Key('quickSwitchQuery'),
                       controller: _query,
                       autofocus: true,
+                      textAlignVertical: TextAlignVertical.center,
                       style: AppText.body.style.copyWith(color: colors.text, fontSize: 15),
                       decoration: InputDecoration(
                         hintText: context.t('跳转到页面、任务或日程…', 'Jump to page, task, or event…'),
@@ -132,7 +133,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
                         isDense: true,
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 2),
                       ),
                       onChanged: (_) => setState(() => _index = 0),
                       onSubmitted: (_) => _confirm(),
@@ -179,21 +180,26 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                               child: SizedBox(
                                 height: Sizes.control + 8,
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: Space.m),
+                                  // 6px list padding + 10px item padding = 16px, matching the search icon & footer axis.
+                                  padding: const EdgeInsets.symmetric(horizontal: Space.s + 2),
                                   child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.center,
                                     children: [
-                                      Icon(
-                                        AppIcons.resolvePageIcon(item.payload['icon'] as String?) ?? _iconFor(item),
-                                        size: 17,
-                                        color: on ? colors.accentFill : colors.text2,
+                                      SizedBox(
+                                        width: 18,
+                                        child: Center(
+                                          child: Icon(
+                                            AppIcons.resolvePageIcon(item.payload['icon'] as String?) ?? _iconFor(item),
+                                            size: 17,
+                                            color: on ? colors.accentFill : colors.text2,
+                                          ),
+                                        ),
                                       ),
                                       const SizedBox(width: Space.s + 2),
                                       Expanded(
-                                        child: Text(
+                                        child: OpticalText(
                                           item.displayTitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: (on ? AppText.bodyStrong : AppText.body).style.copyWith(
+                                          style: (on ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
                                             color: colors.text,
                                           ),
                                         ),
@@ -201,23 +207,29 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                                       const SizedBox(width: Space.s),
                                       if (current)
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                          height: 20,
+                                          padding: const EdgeInsets.symmetric(horizontal: 7),
+                                          alignment: Alignment.center,
                                           decoration: BoxDecoration(
                                             color: colors.accentContainer,
                                             borderRadius: BorderRadius.circular(Radii.pill),
                                           ),
-                                          child: Text(
+                                          child: OpticalText(
                                             context.t('当前', 'Current'),
-                                            style: AppText.caption.style.copyWith(
+                                            softWrap: false,
+                                            overflow: TextOverflow.visible,
+                                            style: AppText.caption.buttonStyle.copyWith(
                                               color: colors.onAccentContainer,
                                               fontSize: 11,
                                             ),
                                           ),
                                         )
                                       else
-                                        Text(
+                                        OpticalText(
                                           _kindLabel(item),
-                                          style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5),
+                                          softWrap: false,
+                                          overflow: TextOverflow.visible,
+                                          style: AppText.caption.buttonStyle.copyWith(color: colors.text3, fontSize: 11.5),
                                         ),
                                     ],
                                   ),

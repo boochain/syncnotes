@@ -20,6 +20,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/shell_shortcuts.dart';
+import '../widgets/ui.dart';
 import '../widgets/wallpaper.dart';
 import 'block.dart';
 import 'block_tile.dart';
@@ -83,6 +84,20 @@ class PageEditorState extends State<PageEditor> {
   void initState() {
     super.initState();
     _title.addListener(_onTitle);
+    _titleFocus.onKeyEvent = (_, event) {
+      if (event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.enter &&
+          !HardwareKeyboard.instance.isShiftPressed) {
+        final vis = _ready ? _session.doc.visibleBlocks() : const <EditorBlock>[];
+        if (vis.isNotEmpty) {
+          _focusId = vis.first.id;
+          _focusOffset = 0;
+          _applyFocus();
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
     unawaited(_boot());
   }
 
@@ -611,14 +626,60 @@ class PageEditorState extends State<PageEditor> {
     setState(() {});
   }
 
-  Future<void> _blockMenu(String id) async {
+  Future<void> _blockMenu(String id, {Rect? anchor}) async {
     final colors = AppColors.ofContext(context);
     final currentBlock = _session.doc.byId(id);
-    final action = await showOverlayCard<String>(
+    Widget menuRow({
+      Key? key,
+      required IconData icon,
+      required String label,
+      required String value,
+      Color? iconColor,
+      Color? textColor,
+    }) {
+      return InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(Radii.small),
+        hoverColor: colors.hover,
+        onTap: () => Navigator.pop(context, value),
+        child: SizedBox(
+          height: 34,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.s),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 20,
+                  child: Center(
+                    child: Icon(icon, size: 16, color: iconColor ?? colors.text2),
+                  ),
+                ),
+                const SizedBox(width: Space.s + 2),
+                Expanded(
+                  child: OpticalText(
+                    label,
+                    style: AppText.body.buttonStyle.copyWith(
+                      color: textColor ?? colors.text,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final action = await showAnchoredOverlayCard<String>(
       context: context,
+      anchor: anchor,
       builder: (context) => OverlayCard(
-        maxWidth: 320,
-        padding: const EdgeInsets.symmetric(vertical: Space.s),
+        width: 248,
+        maxWidth: 280,
+        padding: const EdgeInsets.all(Space.xs + 2),
+        scrollable: false,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 420),
           child: SingleChildScrollView(
@@ -629,84 +690,73 @@ class PageEditorState extends State<PageEditor> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    Space.l,
+                    Space.s,
                     Space.xs,
-                    Space.l,
+                    Space.s,
                     Space.xs,
                   ),
                   child: Text(
                     context.t('块操作', 'Block actions'),
-                    style: AppText.label.style.copyWith(color: colors.text3),
+                    style: AppText.label.style.copyWith(
+                      color: colors.text3,
+                      fontSize: 11,
+                    ),
                   ),
                 ),
-                ListTile(
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  leading: Icon(Icons.add_rounded, size: 17, color: colors.text2),
-                  title: Text(context.t('在下方插入', 'Insert below')),
-                  onTap: () => Navigator.pop(context, 'insert'),
+                menuRow(
+                  icon: AppIcons.add,
+                  label: context.t('在下方插入', 'Insert below'),
+                  value: 'insert',
                 ),
-                ListTile(
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  leading: Icon(
-                    Icons.copy_all_outlined,
-                    size: 17,
-                    color: colors.text2,
-                  ),
-                  title: Text(context.t('复制当前块', 'Duplicate block')),
-                  onTap: () => Navigator.pop(context, 'duplicate'),
+                menuRow(
+                  icon: AppIcons.duplicate,
+                  label: context.t('复制当前块', 'Duplicate block'),
+                  value: 'duplicate',
                 ),
                 if (currentBlock?.type == BlockType.todo)
-                  ListTile(
+                  menuRow(
                     key: const Key('blockTrackTask'),
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    leading: Icon(
-                      AppIcons.tasks(),
-                      size: 17,
-                      color: colors.accent,
-                    ),
-                    title: Text(
-                      context.t('在任务仪表盘中跟踪', 'Track in Tasks dashboard'),
-                    ),
-                    onTap: () => Navigator.pop(context, 'track'),
+                    icon: AppIcons.tasks(),
+                    iconColor: colors.accent,
+                    label: context.t('在任务仪表盘中跟踪', 'Track in Tasks dashboard'),
+                    value: 'track',
                   ),
-                ListTile(
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  leading: Icon(
-                    AppIcons.trash(),
-                    size: 17,
-                    color: colors.danger,
+                menuRow(
+                  icon: AppIcons.trash(),
+                  iconColor: colors.danger,
+                  textColor: colors.danger,
+                  label: context.t('删除', 'Delete'),
+                  value: 'delete',
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Space.s,
+                    vertical: Space.xs + 2,
                   ),
-                  title: Text(
-                    context.t('删除', 'Delete'),
-                    style: TextStyle(color: colors.danger),
-                  ),
-                  onTap: () => Navigator.pop(context, 'delete'),
+                  child: Divider(height: 1, color: colors.separator),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    Space.l,
                     Space.s,
-                    Space.l,
+                    Space.xxs,
+                    Space.s,
                     Space.xs,
                   ),
                   child: Text(
                     context.t('转换为', 'Turn into'),
-                    style: AppText.label.style.copyWith(color: colors.text3),
+                    style: AppText.label.style.copyWith(
+                      color: colors.text3,
+                      fontSize: 11,
+                    ),
                   ),
                 ),
                 for (final cmd in slashCatalog)
-                  ListTile(
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    leading: Icon(cmd.glyph, size: 16, color: colors.text2),
-                    title: Text(
-                      context.isEn ? 'Turn into ${cmd.label}' : '转为${cmd.label}',
-                    ),
-                    onTap: () => Navigator.pop(context, 'type:${cmd.type.name}'),
+                  menuRow(
+                    icon: cmd.glyph,
+                    label: context.isEn
+                        ? 'Turn into ${cmd.label}'
+                        : '转为${cmd.label}',
+                    value: 'type:${cmd.type.name}',
                   ),
               ],
             ),
@@ -957,7 +1007,9 @@ class PageEditorState extends State<PageEditor> {
                                 _session.markBlockDirty(block.id);
                                 setState(() {});
                               },
-                              onMenu: () => unawaited(_blockMenu(block.id)),
+                              onMenu: (anchor) => unawaited(
+                                _blockMenu(block.id, anchor: anchor),
+                              ),
                             );
                           },
                         ),
@@ -1076,10 +1128,30 @@ class PageEditorState extends State<PageEditor> {
         : (hits.isEmpty
               ? context.t('无结果', 'No matches')
               : '${(_findIndex % hits.length) + 1}/${hits.length}');
+    final m = Metrics.of(context);
+    final btnSize = m == Metrics.desktop ? 30.0 : 36.0;
+    Widget findBtn({
+      Key? key,
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback? onPressed,
+    }) => IconButton(
+      key: key,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 17),
+      style: IconButton.styleFrom(
+        minimumSize: Size.square(btnSize),
+        fixedSize: Size.square(btnSize),
+        padding: EdgeInsets.zero,
+        foregroundColor: colors.text2,
+      ),
+    );
+
     return Container(
       key: const Key('editorFindBar'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.m,
+      padding: EdgeInsets.symmetric(
+        horizontal: m == Metrics.desktop ? Space.m : Space.s,
         vertical: Space.xs,
       ),
       decoration: BoxDecoration(
@@ -1089,89 +1161,158 @@ class PageEditorState extends State<PageEditor> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Icon(AppIcons.search, size: 18),
-              const SizedBox(width: Space.s),
-              Expanded(
-                child: TextField(
-                  key: const Key('editorFindField'),
-                  controller: _find,
-                  focusNode: _findFocus,
-                  decoration: InputDecoration(
-                    hintText: context.t('在本页查找', 'Find in page'),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    filled: false,
-                    isDense: true,
-                  ),
-                  onChanged: (_) => setState(() => _findIndex = 0),
-                  onSubmitted: (_) => _stepFind(1),
-                ),
-              ),
-              Text(
-                label,
-                key: const Key('editorFindCount'),
-                style: AppText.caption.style.copyWith(color: colors.text3),
-              ),
-              IconButton(
-                key: const Key('editorFindPrev'),
-                tooltip: context.t('上一个', 'Previous'),
-                onPressed: hits.isEmpty ? null : () => _stepFind(-1),
-                icon: Icon(AppIcons.chevronUp, size: 20),
-              ),
-              IconButton(
-                key: const Key('editorFindNext'),
-                tooltip: context.t('下一个', 'Next'),
-                onPressed: hits.isEmpty ? null : () => _stepFind(1),
-                icon: Icon(AppIcons.chevronDown, size: 20),
-              ),
-              IconButton(
-                tooltip: _replaceOpen
-                    ? context.t('收起替换', 'Hide replace')
-                    : context.t('替换', 'Replace'),
-                onPressed: () => setState(() => _replaceOpen = !_replaceOpen),
-                icon: const Icon(Icons.find_replace, size: 20),
-              ),
-              IconButton(
-                key: const Key('editorFindClose'),
-                tooltip: context.t('关闭', 'Close'),
-                onPressed: _closeFind,
-                icon: Icon(AppIcons.close, size: 20),
-              ),
-            ],
-          ),
-          if (_replaceOpen)
-            Row(
+          SizedBox(
+            height: 36,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Icon(AppIcons.edit, size: 18),
-                const SizedBox(width: Space.s),
+                SizedBox(
+                  width: 24,
+                  child: Center(
+                    child: Icon(AppIcons.search, size: 16, color: colors.text3),
+                  ),
+                ),
+                const SizedBox(width: Space.xs),
                 Expanded(
                   child: TextField(
-                    key: const Key('editorReplaceField'),
-                    controller: _replace,
+                    key: const Key('editorFindField'),
+                    controller: _find,
+                    focusNode: _findFocus,
+                    style: AppText.body.style.copyWith(
+                      color: colors.text,
+                      fontSize: 13.5,
+                    ),
+                    textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
-                      hintText: context.t('替换为', 'Replace with'),
+                      hintText: context.t('在本页查找', 'Find in page'),
+                      hintStyle: AppText.body.style.copyWith(
+                        color: colors.text3,
+                        fontSize: 13.5,
+                      ),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       filled: false,
                       isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 6,
+                      ),
+                    ),
+                    onChanged: (_) => setState(() => _findIndex = 0),
+                    onSubmitted: (_) => _stepFind(1),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: label.isEmpty ? 0 : Space.xs,
+                  ),
+                  child: Transform.translate(
+                    offset: Offset(0, FontTokens.opticalCenterDy(12)),
+                    child: Text(
+                      label,
+                      key: const Key('editorFindCount'),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      textHeightBehavior: FontTokens.buttonTextHeightBehavior,
+                      style: AppText.caption.buttonStyle.copyWith(
+                        color: colors.text3,
+                      ),
                     ),
                   ),
                 ),
-                TextButton(
-                  key: const Key('editorReplaceOne'),
-                  onPressed: hits.isEmpty ? null : _replaceCurrent,
-                  child: Text(context.t('替换', 'Replace')),
+                findBtn(
+                  key: const Key('editorFindPrev'),
+                  tooltip: context.t('上一个', 'Previous'),
+                  onPressed: hits.isEmpty ? null : () => _stepFind(-1),
+                  icon: AppIcons.chevronUp,
                 ),
-                TextButton(
-                  key: const Key('editorReplaceAll'),
-                  onPressed: hits.isEmpty ? null : _replaceAll,
-                  child: Text(context.t('全部替换', 'Replace all')),
+                findBtn(
+                  key: const Key('editorFindNext'),
+                  tooltip: context.t('下一个', 'Next'),
+                  onPressed: hits.isEmpty ? null : () => _stepFind(1),
+                  icon: AppIcons.chevronDown,
+                ),
+                findBtn(
+                  tooltip: _replaceOpen
+                      ? context.t('收起替换', 'Hide replace')
+                      : context.t('替换', 'Replace'),
+                  onPressed: () => setState(() => _replaceOpen = !_replaceOpen),
+                  icon: Icons.find_replace_rounded,
+                ),
+                findBtn(
+                  key: const Key('editorFindClose'),
+                  tooltip: context.t('关闭', 'Close'),
+                  onPressed: _closeFind,
+                  icon: AppIcons.close,
                 ),
               ],
+            ),
+          ),
+          if (_replaceOpen)
+            SizedBox(
+              height: 36,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Center(
+                      child: Icon(AppIcons.edit, size: 16, color: colors.text3),
+                    ),
+                  ),
+                  const SizedBox(width: Space.xs),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('editorReplaceField'),
+                      controller: _replace,
+                      style: AppText.body.style.copyWith(
+                        color: colors.text,
+                        fontSize: 13.5,
+                      ),
+                      textAlignVertical: TextAlignVertical.center,
+                      decoration: InputDecoration(
+                        hintText: context.t('替换为', 'Replace with'),
+                        hintStyle: AppText.body.style.copyWith(
+                          color: colors.text3,
+                          fontSize: 13.5,
+                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 6,
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('editorReplaceOne'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      padding: FontTokens.buttonOpticalPadding(10),
+                      textStyle: AppText.caption.buttonStyle,
+                    ),
+                    onPressed: hits.isEmpty ? null : _replaceCurrent,
+                    child: Text(context.t('替换', 'Replace')),
+                  ),
+                  const SizedBox(width: 2),
+                  TextButton(
+                    key: const Key('editorReplaceAll'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      padding: FontTokens.buttonOpticalPadding(10),
+                      textStyle: AppText.caption.buttonStyle,
+                    ),
+                    onPressed: hits.isEmpty ? null : _replaceAll,
+                    child: Text(context.t('全部替换', 'Replace all')),
+                  ),
+                ],
+              ),
             ),
         ],
       ),
@@ -1297,7 +1438,17 @@ class PageEditorState extends State<PageEditor> {
           pill,
           if (stats.chars > 0) ...[
             const SizedBox(height: 6),
-            statsLabel,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.elevated.withValues(alpha: 0.94),
+                borderRadius: BorderRadius.circular(Radii.pill),
+                border: Border.all(color: cardStroke(colors.isDark)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                child: statsLabel,
+              ),
+            ),
           ],
         ],
       );
@@ -1333,20 +1484,21 @@ class PageEditorState extends State<PageEditor> {
       status = context.t('已保存', 'Saved');
     }
     final m = Metrics.of(context);
+    final btnSide = m == Metrics.desktop ? m.control : m.hitTarget;
+    final iconSize = m.icon + (m == Metrics.desktop ? 2 : 0);
+    final cmdStyle = IconButton.styleFrom(
+      minimumSize: Size.square(m.hitTarget),
+      fixedSize: Size.square(btnSide),
+      padding: EdgeInsets.zero,
+      foregroundColor: colors.text2,
+    );
     Widget cmd(String tip, IconData icon, VoidCallback? onTap, {Key? key}) =>
         IconButton(
           key: key,
           tooltip: tip,
           onPressed: onTap,
-          icon: Icon(icon, size: m.icon + (m == Metrics.desktop ? 2 : 0)),
-          style: IconButton.styleFrom(
-            minimumSize: Size.square(m.hitTarget),
-            fixedSize: Size.square(
-              m == Metrics.desktop ? m.control : m.hitTarget,
-            ),
-            padding: EdgeInsets.zero,
-            foregroundColor: colors.text2,
-          ),
+          icon: Icon(icon, size: iconSize),
+          style: cmdStyle,
         );
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1359,6 +1511,7 @@ class PageEditorState extends State<PageEditor> {
             horizontal: m == Metrics.desktop ? Space.m : Space.s,
           ),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               cmd(
                 context.t('返回', 'Back'),
@@ -1372,16 +1525,16 @@ class PageEditorState extends State<PageEditor> {
                     ? Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: Space.xs,
-                          vertical: Space.xs,
                         ),
-                        child: Text(
+                        child: OpticalText(
                           crumbs.isEmpty ? '' : crumbs.first.displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.body.style.copyWith(color: colors.text),
+                          style: AppText.body.buttonStyle.copyWith(
+                            color: colors.text,
+                          ),
                         ),
                       )
                     : Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           for (var i = 0; i < crumbs.length - 1; i++) ...[
                             if (i > 0)
@@ -1389,9 +1542,9 @@ class PageEditorState extends State<PageEditor> {
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: Space.xs,
                                 ),
-                                child: Text(
+                                child: OpticalText(
                                   '/',
-                                  style: AppText.body.style.copyWith(
+                                  style: AppText.body.buttonStyle.copyWith(
                                     color: colors.text3,
                                   ),
                                 ),
@@ -1416,11 +1569,9 @@ class PageEditorState extends State<PageEditor> {
                                       horizontal: Space.xs,
                                       vertical: Space.xs,
                                     ),
-                                    child: Text(
+                                    child: OpticalText(
                                       crumbs[i].displayTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.body.style.copyWith(
+                                      style: AppText.body.buttonStyle.copyWith(
                                         color: colors.text2,
                                       ),
                                     ),
@@ -1433,9 +1584,9 @@ class PageEditorState extends State<PageEditor> {
                             padding: const EdgeInsets.symmetric(
                               horizontal: Space.xs,
                             ),
-                            child: Text(
+                            child: OpticalText(
                               '/',
-                              style: AppText.body.style.copyWith(
+                              style: AppText.body.buttonStyle.copyWith(
                                 color: colors.text3,
                               ),
                             ),
@@ -1444,13 +1595,10 @@ class PageEditorState extends State<PageEditor> {
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: Space.xs,
-                                vertical: Space.xs,
                               ),
-                              child: Text(
+                              child: OpticalText(
                                 crumbs.last.displayTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppText.body.style.copyWith(
+                                style: AppText.body.buttonStyle.copyWith(
                                   color: colors.text,
                                 ),
                               ),
@@ -1468,17 +1616,21 @@ class PageEditorState extends State<PageEditor> {
                   key: const Key('noteSave'),
                   borderRadius: BorderRadius.circular(m.controlRadius),
                   onTap: () => unawaited(flush()),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Space.s,
-                      vertical: Space.xs,
-                    ),
-                    child: Text(
-                      status,
-                      style: AppText.caption.style.copyWith(
-                        color: _session.lastError != null
-                            ? colors.danger
-                            : colors.text3,
+                  child: SizedBox(
+                    height: btnSide,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Space.s),
+                      child: Center(
+                        child: OpticalText(
+                          status,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: AppText.caption.buttonStyle.copyWith(
+                            color: _session.lastError != null
+                                ? colors.danger
+                                : colors.text3,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1515,9 +1667,11 @@ class PageEditorState extends State<PageEditor> {
               PopupMenuButton<String>(
                 key: const Key('noteMore'),
                 tooltip: context.t('更多', 'More'),
+                padding: EdgeInsets.zero,
+                style: cmdStyle,
                 icon: Icon(
                   AppIcons.more,
-                  size: m.icon + 2,
+                  size: iconSize,
                   color: colors.text2,
                 ),
                 onSelected: (value) {
@@ -1568,22 +1722,43 @@ class PageEditorState extends State<PageEditor> {
     final doc = _session.doc;
     final m = Metrics.of(context);
     final desktop = m == Metrics.desktop;
-    final leftAxis = desktop ? EditorType.gutterWidth : 28.0;
-    Widget quiet(String label, IconData icon, VoidCallback onTap, {Key? key}) =>
-        TextButton.icon(
-          key: key,
-          onPressed: onTap,
-          icon: Icon(icon, size: 15),
-          label: Text(label),
-          style: TextButton.styleFrom(
-            foregroundColor: colors.text3,
-            backgroundColor: Colors.transparent,
-            minimumSize: Size(0, desktop ? 26 : m.hitTarget),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
-            alignment: Alignment.center,
-            textStyle: AppText.caption.buttonStyle,
+    final leftAxis = desktop ? EditorType.gutterWidth : EditorType.mobileGutterWidth;
+    Widget quiet(
+      String label,
+      IconData icon,
+      void Function(BuildContext btnCtx) onTap, {
+      Key? key,
+    }) => Builder(
+      builder: (btnCtx) => InkWell(
+        key: key,
+        onTap: () => onTap(btnCtx),
+        borderRadius: BorderRadius.circular(Radii.small),
+        hoverColor: colors.hover,
+        child: SizedBox(
+          height: desktop ? 26 : 34,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(icon, size: 14, color: colors.text3),
+                const SizedBox(width: 5),
+                OpticalText(
+                  label,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                  style: AppText.caption.buttonStyle.copyWith(
+                    color: colors.text3,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
-        );
+        ),
+      ),
+    );
 
     final showMetaControls =
         !desktop || _headerHovered || doc.coverColor != null;
@@ -1615,24 +1790,26 @@ class PageEditorState extends State<PageEditor> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (!AppIcons.isDefaultPageIcon(doc.icon))
-                  InkWell(
-                    key: const Key('pageIcon'),
-                    onTap: _pickEmoji,
-                    borderRadius: BorderRadius.circular(m.controlRadius),
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: Space.s),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: colors.fill,
-                          borderRadius: BorderRadius.circular(Radii.medium),
-                        ),
-                        child: Icon(
-                          AppIcons.resolvePageIcon(doc.icon) ?? AppIcons.page,
-                          size: 26,
-                          color: colors.text2,
+                  Builder(
+                    builder: (iconCtx) => InkWell(
+                      key: const Key('pageIcon'),
+                      onTap: () => unawaited(_pickEmoji(anchor: globalRectOf(iconCtx))),
+                      borderRadius: BorderRadius.circular(Radii.medium),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: Space.s),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: colors.fill,
+                            borderRadius: BorderRadius.circular(Radii.medium),
+                          ),
+                          child: Icon(
+                            AppIcons.resolvePageIcon(doc.icon) ?? AppIcons.page,
+                            size: 26,
+                            color: colors.text2,
+                          ),
                         ),
                       ),
                     ),
@@ -1640,45 +1817,51 @@ class PageEditorState extends State<PageEditor> {
                 AnimatedOpacity(
                   opacity: showMetaControls ? 1.0 : 0.0,
                   duration: Motion.hover,
-                  child: Wrap(
-                    spacing: 2,
-                    children: [
-                      if (AppIcons.isDefaultPageIcon(doc.icon))
+                  child: Transform.translate(
+                    // Shift left by the 6px pill padding so the leading icon sits
+                    // dead-flush on leftAxis with Cover, Title, and Body blocks.
+                    offset: const Offset(-6, 0),
+                    child: Wrap(
+                      spacing: 2,
+                      runSpacing: 2,
+                      children: [
+                        if (AppIcons.isDefaultPageIcon(doc.icon))
+                          quiet(
+                            context.t('添加图标', 'Add icon'),
+                            AppIcons.page,
+                            (c) => unawaited(_pickEmoji(anchor: globalRectOf(c))),
+                            key: const Key('pageIcon'),
+                          )
+                        else
+                          quiet(
+                            context.t('移除图标', 'Remove icon'),
+                            AppIcons.close,
+                            (_) {
+                              doc.icon = null;
+                              _session.markPageDirty();
+                              setState(() {});
+                            },
+                          ),
                         quiet(
-                          context.t('添加图标', 'Add icon'),
-                          AppIcons.page,
-                          _pickEmoji,
-                          key: const Key('pageIcon'),
-                        )
-                      else
-                        quiet(
-                          context.t('移除图标', 'Remove icon'),
-                          AppIcons.close,
-                          () {
-                            doc.icon = null;
-                            _session.markPageDirty();
-                            setState(() {});
-                          },
+                          doc.coverColor == null
+                              ? context.t('添加封面', 'Add cover')
+                              : context.t('更换封面', 'Change cover'),
+                          AppIcons.image,
+                          (c) => unawaited(_pickCover(anchor: globalRectOf(c))),
+                          key: const Key('pageCoverBtn'),
                         ),
-                      quiet(
-                        doc.coverColor == null
-                            ? context.t('添加封面', 'Add cover')
-                            : context.t('更换封面', 'Change cover'),
-                        Icons.panorama_outlined,
-                        _pickCover,
-                        key: const Key('pageCoverBtn'),
-                      ),
-                      if (doc.coverColor != null)
-                        quiet(
-                          context.t('移除封面', 'Remove cover'),
-                          Icons.close_rounded,
-                          () {
-                            doc.coverColor = null;
-                            _session.markPageDirty();
-                            setState(() {});
-                          },
-                        ),
-                    ],
+                        if (doc.coverColor != null)
+                          quiet(
+                            context.t('移除封面', 'Remove cover'),
+                            AppIcons.close,
+                            (_) {
+                              doc.coverColor = null;
+                              _session.markPageDirty();
+                              setState(() {});
+                            },
+                          ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1688,7 +1871,7 @@ class PageEditorState extends State<PageEditor> {
                   focusNode: _titleFocus,
                   maxLines: null,
                   minLines: 1,
-                  keyboardType: TextInputType.text,
+                  keyboardType: TextInputType.multiline,
                   textInputAction: TextInputAction.next,
                   style: EditorType.pageTitle.style.copyWith(color: colors.text),
                   onSubmitted: (_) {
@@ -1733,9 +1916,10 @@ class PageEditorState extends State<PageEditor> {
     );
   }
 
-  Future<String?> _showEmojiOverlay() {
-    return showOverlayCard<String>(
+  Future<String?> _showEmojiOverlay({Rect? anchor}) {
+    return showAnchoredOverlayCard<String>(
       context: context,
+      anchor: anchor,
       builder: (context) {
         final colors = AppColors.ofContext(context);
         return OverlayCard(
@@ -1780,17 +1964,18 @@ class PageEditorState extends State<PageEditor> {
     );
   }
 
-  Future<void> _pickEmoji() async {
-    final picked = await _showEmojiOverlay();
+  Future<void> _pickEmoji({Rect? anchor}) async {
+    final picked = await _showEmojiOverlay(anchor: anchor);
     if (picked == null) return;
     _session.doc.icon = picked;
     _session.markPageDirty();
     setState(() {});
   }
 
-  Future<void> _pickCover() async {
-    final picked = await showOverlayCard<String>(
+  Future<void> _pickCover({Rect? anchor}) async {
+    final picked = await showAnchoredOverlayCard<String>(
       context: context,
+      anchor: anchor,
       builder: (context) => OverlayCard(
         child: Wrap(
           key: const Key('coverPicker'),

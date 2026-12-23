@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../widgets/overlay_card.dart';
+import '../widgets/ui.dart';
 import 'attributed.dart';
 import 'block.dart';
 import 'document.dart';
@@ -101,7 +104,7 @@ class BlockTile extends StatefulWidget {
   final Uint8List? imageData;
   final VoidCallback? onPickImage;
   final VoidCallback? onRemoveImage;
-  final VoidCallback? onMenu;
+  final void Function(Rect? anchor)? onMenu;
   final bool readOnly;
   final int reorderIndex;
   final Widget? below;
@@ -284,6 +287,7 @@ class _BlockTileState extends State<BlockTile> {
     final desktop = m == Metrics.desktop;
     _ctl.bind(block, baseStyle: _base(colors), colors: colors);
     final indentPx = (desktop ? 24.0 : 20.0) * (widget.depth + block.indent);
+    final gutterW = desktop ? EditorType.gutterWidth : EditorType.mobileGutterWidth;
     final showControls = widget.readOnly
         ? false
         : (desktop ? _hovered : (_hasFocus || widget.isFocused));
@@ -294,7 +298,7 @@ class _BlockTileState extends State<BlockTile> {
       child: Padding(
         key: Key('block-${block.id}'),
         padding: EdgeInsets.only(
-          left: indentPx + (desktop ? 0 : Space.xs),
+          left: indentPx,
           right: desktop ? Space.l : Space.m,
           top: _topGap(),
           bottom: _bottomGap(),
@@ -303,9 +307,10 @@ class _BlockTileState extends State<BlockTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Notion-style hover-only left margin gutter (`[+][⋮⋮]`), keeping
-            // every block's left edge aligned on one strict vertical axis.
+            // every block's left edge aligned with the page title on one exact
+            // vertical axis on both desktop (52px) and mobile (36px).
             SizedBox(
-              width: desktop ? EditorType.gutterWidth : 30,
+              width: gutterW,
               child: Padding(
                 padding: EdgeInsets.only(top: _handleTopOffset()),
                 child: AnimatedOpacity(
@@ -317,7 +322,7 @@ class _BlockTileState extends State<BlockTile> {
                       if (desktop && widget.onInsertBelow != null)
                         _GutterIconButton(
                           tooltip: context.t('点击在下方插入块', 'Click to add below'),
-                          icon: Icons.add_rounded,
+                          icon: AppIcons.add,
                           onTap: widget.onInsertBelow,
                         ),
                       _Handle(
@@ -325,7 +330,7 @@ class _BlockTileState extends State<BlockTile> {
                         index: widget.reorderIndex,
                         onMenu: widget.onMenu,
                       ),
-                      SizedBox(width: desktop ? 4 : 2),
+                      const SizedBox(width: 6),
                     ],
                   ),
                 ),
@@ -346,12 +351,18 @@ class _BlockTileState extends State<BlockTile> {
     );
   }
 
+  /// Centers the 24px gutter controls (`[+][⋮⋮]`) against the exact first-line
+  /// box of each block (`contentPadding: vertical 3` + `lineHeight`).
   double _handleTopOffset() => switch (block.type) {
-    BlockType.heading1 => 5,
-    BlockType.heading2 => 3,
-    BlockType.heading3 => 2,
-    BlockType.callout || BlockType.code => 8,
-    _ => 2,
+    BlockType.heading1 => 8.0,
+    BlockType.heading2 => 5.0,
+    BlockType.heading3 => 3.5,
+    BlockType.callout => 13.0,
+    BlockType.code => 6.0,
+    BlockType.image => 14.0,
+    BlockType.childPage => 8.0,
+    BlockType.divider => 0.0,
+    _ => 3.0,
   };
 
   double _topGap() => switch (block.type) {
@@ -404,22 +415,26 @@ class _BlockTileState extends State<BlockTile> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 5, right: Space.s),
-              child: SizedBox(
-                width: 18,
-                height: 18,
-                child: Checkbox(
-                  key: Key('blockTodo-${block.id}'),
-                  value: block.checked,
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: widget.onChecked == null
-                      ? null
-                      : (v) => widget.onChecked!(v == true),
+            SizedBox(
+              width: 22,
+              height: 30,
+              child: Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: Checkbox(
+                    key: Key('blockTodo-${block.id}'),
+                    value: block.checked,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: widget.onChecked == null
+                        ? null
+                        : (v) => widget.onChecked!(v == true),
+                  ),
                 ),
               ),
             ),
+            const SizedBox(width: 6),
             Expanded(
               child: _field(
                 colors,
@@ -432,30 +447,39 @@ class _BlockTileState extends State<BlockTile> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2, right: 4),
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: IconButton(
-                  key: Key('blockToggle-${block.id}'),
-                  tooltip: block.collapsed
+            SizedBox(
+              width: 22,
+              height: 30,
+              child: Center(
+                child: Tooltip(
+                  message: block.collapsed
                       ? context.t('展开', 'Expand')
                       : context.t('折叠', 'Collapse'),
-                  padding: EdgeInsets.zero,
-                  iconSize: 17,
-                  onPressed: widget.onCollapsed == null
-                      ? null
-                      : () => widget.onCollapsed!(!block.collapsed),
-                  icon: Icon(
-                    block.collapsed
-                        ? Icons.arrow_right_rounded
-                        : Icons.arrow_drop_down_rounded,
-                    color: colors.text2,
+                  child: InkWell(
+                    key: Key('blockToggle-${block.id}'),
+                    borderRadius: BorderRadius.circular(5),
+                    hoverColor: colors.hover,
+                    onTap: widget.onCollapsed == null
+                        ? null
+                        : () => widget.onCollapsed!(!block.collapsed),
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: Center(
+                        child: Icon(
+                          block.collapsed
+                              ? Icons.arrow_right_rounded
+                              : Icons.arrow_drop_down_rounded,
+                          size: 22,
+                          color: colors.text2,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
+            const SizedBox(width: 6),
             Expanded(
               child: _field(
                 colors,
@@ -521,18 +545,35 @@ class _BlockTileState extends State<BlockTile> {
   }
 
   Widget _listMarker(AppColors colors, String label) {
+    final isBullet = label == '•';
     return Padding(
-      padding: const EdgeInsets.only(top: 3, right: 6),
+      padding: const EdgeInsets.only(right: 6),
       child: SizedBox(
-        width: 20,
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: EditorType.body.style.copyWith(
-            color: colors.text2,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
+        width: 22,
+        height: 30,
+        child: isBullet
+            ? Center(
+                child: Container(
+                  width: 5.5,
+                  height: 5.5,
+                  decoration: BoxDecoration(
+                    color: colors.text2,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              )
+            : Align(
+                alignment: Alignment.centerLeft,
+                child: OpticalText(
+                  label,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
+                  style: EditorType.body.buttonStyle.copyWith(
+                    color: colors.text2,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -582,8 +623,9 @@ class _BlockTileState extends State<BlockTile> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(Space.m, 6, Space.s, 4),
+            padding: const EdgeInsets.fromLTRB(Space.m, 6, Space.m, 6),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 if (widget.onLanguageChanged != null && !widget.readOnly)
                   PopupMenuButton<String>(
@@ -607,24 +649,24 @@ class _BlockTileState extends State<BlockTile> {
                         ),
                     ],
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 2,
-                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Text(
+                          OpticalText(
                             lang,
-                            style: AppText.caption.style.copyWith(
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: AppText.caption.buttonStyle.copyWith(
                               color: colors.text2,
                               fontFamily: FontTokens.mono,
                             ),
                           ),
-                          const SizedBox(width: 2),
+                          const SizedBox(width: 3),
                           Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 14,
+                            AppIcons.chevronDown,
+                            size: 13,
                             color: colors.text3,
                           ),
                         ],
@@ -632,44 +674,50 @@ class _BlockTileState extends State<BlockTile> {
                     ),
                   )
                 else
-                  Text(
+                  OpticalText(
                     lang,
-                    style: AppText.caption.style.copyWith(
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
+                    style: AppText.caption.buttonStyle.copyWith(
                       color: colors.text3,
                       fontFamily: FontTokens.mono,
                     ),
                   ),
                 const Spacer(),
-                InkWell(
-                  key: Key('codeCopy-${block.id}'),
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: _copyCode,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _copied
-                              ? Icons.check_rounded
-                              : Icons.content_copy_rounded,
-                          size: 13,
-                          color: _copied ? colors.success : colors.text3,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          _copied
-                              ? context.t('已复制', 'Copied')
-                              : context.t('复制', 'Copy'),
-                          style: AppText.caption.style.copyWith(
-                            color: _copied ? colors.success : colors.text2,
-                            fontSize: 11.5,
+                Transform.translate(
+                  offset: const Offset(6, 0),
+                  child: InkWell(
+                    key: Key('codeCopy-${block.id}'),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: _copyCode,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Icon(
+                            _copied ? AppIcons.check : AppIcons.copy,
+                            size: 13,
+                            color: _copied ? colors.success : colors.text3,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 4),
+                          OpticalText(
+                            _copied
+                                ? context.t('已复制', 'Copied')
+                                : context.t('复制', 'Copy'),
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: AppText.caption.buttonStyle.copyWith(
+                              color: _copied ? colors.success : colors.text2,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -722,24 +770,34 @@ class _BlockTileState extends State<BlockTile> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
-              key: Key('calloutIcon-${block.id}'),
-              onTap: widget.readOnly ? null : widget.onCalloutEmojiTap,
-              borderRadius: BorderRadius.circular(6),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 3, right: 10),
-                child: vectorIcon != null
-                    ? Icon(vectorIcon, size: 19, color: tone)
-                    : Text(
-                        emojiText,
-                        style: AppText.body.style.copyWith(
-                          fontSize: 17,
-                          height: 1.25,
-                          color: tone,
-                        ),
-                      ),
+            SizedBox(
+              width: 26,
+              height: 30,
+              child: Center(
+                child: InkWell(
+                  key: Key('calloutIcon-${block.id}'),
+                  onTap: widget.readOnly ? null : widget.onCalloutEmojiTap,
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: Center(
+                      child: vectorIcon != null
+                          ? Icon(vectorIcon, size: 19, color: tone)
+                          : Text(
+                              emojiText,
+                              style: AppText.body.style.copyWith(
+                                fontSize: 17,
+                                height: 1.2,
+                                color: tone,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
               ),
             ),
+            const SizedBox(width: Space.s),
             Expanded(
               child: _field(
                 colors,
@@ -791,30 +849,34 @@ class _BlockTileState extends State<BlockTile> {
                     ),
                   ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  (block.extra['filename'] ??
-                          context.t('已存为附件', 'Saved attachment'))
-                      .toString(),
-                  style: caption,
-                  overflow: TextOverflow.ellipsis,
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    (block.extra['filename'] ??
+                            context.t('已存为附件', 'Saved attachment'))
+                        .toString(),
+                    style: caption,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              if (canPick)
-                TextButton(
-                  key: Key('imageReplace-${block.id}'),
-                  onPressed: widget.onPickImage,
-                  child: Text(context.t('更换图片', 'Replace')),
-                ),
-              if (widget.onRemoveImage != null && !widget.readOnly)
-                TextButton(
-                  key: Key('imageRemove-${block.id}'),
-                  onPressed: widget.onRemoveImage,
-                  child: Text(context.t('移除图片', 'Remove')),
-                ),
-            ],
+                if (canPick)
+                  TextButton(
+                    key: Key('imageReplace-${block.id}'),
+                    onPressed: widget.onPickImage,
+                    child: Text(context.t('更换图片', 'Replace')),
+                  ),
+                if (widget.onRemoveImage != null && !widget.readOnly)
+                  TextButton(
+                    key: Key('imageRemove-${block.id}'),
+                    onPressed: widget.onRemoveImage,
+                    child: Text(context.t('移除图片', 'Remove')),
+                  ),
+              ],
+            ),
           ),
         ],
       );
@@ -851,12 +913,13 @@ class _BlockTileState extends State<BlockTile> {
                 ),
               ),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 if (canPick)
                   OutlinedButton.icon(
                     key: Key('imagePick-${block.id}'),
                     onPressed: widget.onPickImage,
-                    icon: const Icon(Icons.image_outlined, size: 17),
+                    icon: Icon(AppIcons.image, size: 16),
                     label: Text(context.t('选择图片', 'Upload image')),
                   ),
                 if (canPick) const SizedBox(width: Space.s),
@@ -865,6 +928,7 @@ class _BlockTileState extends State<BlockTile> {
                     key: Key('imageUrl-${block.id}'),
                     controller: _url,
                     style: caption,
+                    textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
                       hintText: canPick
                           ? context.t(
@@ -878,6 +942,10 @@ class _BlockTileState extends State<BlockTile> {
                       focusedBorder: InputBorder.none,
                       filled: false,
                       isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 6,
+                      ),
                     ),
                     onChanged: widget.onUrl,
                   ),
@@ -906,26 +974,25 @@ class _BlockTileState extends State<BlockTile> {
             border: Border.all(color: cardStroke(colors.isDark)),
           ),
           child: SizedBox(
-            height: 38,
+            height: 40,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.m),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Icon(Icons.article_outlined, size: 17, color: colors.text2),
+                  Icon(AppIcons.page, size: 17, color: colors.text2),
                   const SizedBox(width: Space.s),
                   Expanded(
-                    child: Text(
+                    child: OpticalText(
                       title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.bodyStrong.style.copyWith(
+                      style: AppText.bodyStrong.buttonStyle.copyWith(
                         color: colors.text,
                         decoration: TextDecoration.underline,
                         decorationColor: colors.separator,
                       ),
                     ),
                   ),
-                  Icon(Icons.chevron_right_rounded, size: 17, color: colors.text3),
+                  Icon(AppIcons.chevronRight, size: 16, color: colors.text3),
                 ],
               ),
             ),
@@ -970,20 +1037,21 @@ class _Handle extends StatelessWidget {
   const _Handle({required this.blockId, required this.index, this.onMenu});
   final String blockId;
   final int index;
-  final VoidCallback? onMenu;
+  final void Function(Rect? anchor)? onMenu;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
+    void trigger() => onMenu?.call(globalRectOf(context));
     return ReorderableDragStartListener(
       index: index,
       child: GestureDetector(
-        onLongPress: onMenu,
+        onLongPress: onMenu == null ? null : trigger,
         child: Tooltip(
           message: context.t('拖动排序，点击打开块菜单', 'Drag to move · Click for menu'),
           child: InkWell(
             key: Key('blockHandle-$blockId'),
-            onTap: onMenu,
+            onTap: onMenu == null ? null : trigger,
             borderRadius: BorderRadius.circular(5),
             hoverColor: colors.hover,
             child: SizedBox(
