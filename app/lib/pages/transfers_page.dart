@@ -381,7 +381,7 @@ class _TransfersPageState extends State<TransfersPage> {
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             padding: EdgeInsets.zero,
             onPressed: () => sync.cancelTransfer(job.id),
-            icon: Icon(Icons.close_rounded, color: colors.text3),
+            icon: Icon(AppIcons.close, color: colors.text3),
           ),
       ],
       secondary: Column(

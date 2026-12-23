@@ -221,7 +221,13 @@ void main() {
         payload: TaskRecord(id: 't1', title: '独立任务').toPayload(),
       );
       await tester.pumpWidget(
-        SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+        SyncNotesApp(
+          key: ValueKey('noteAlign-$size'),
+          themeMode: ThemeMode.light,
+          prefs: prefs,
+          controller: sync,
+          pollInterval: Duration.zero,
+        ),
       );
       await tester.pumpAndSettle();
       return sync;
@@ -266,5 +272,140 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pageNoteEditor')), findsNothing);
     expect(find.byKey(const Key('pageInbox')), findsOneWidget);
+  });
+
+  testWidgets('Note editor and Task editor maintain unified alignment axes on desktop and mobile', (tester) async {
+    Future<void> checkNoteAlignment(Size size) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+        ..ready = true
+        ..session = Session(
+          serverUrl: 'http://127.0.0.1:7700',
+          userId: 'u1',
+          username: 'ben',
+          accessToken: 'a',
+          accessExpiresAt: 0,
+          refreshToken: 'r',
+          deviceId: 'd1',
+          deviceName: 'Test',
+        )
+        ..status = SyncStatus.offline;
+      addTearDown(sync.dispose);
+      sync.items['p1'] = Item(id: 'p1', type: 'page', revision: 1, createdAt: 1, payload: {'title': '对齐验收笔记'});
+      sync.items['b1'] = Item(
+        id: 'b1',
+        type: 'block',
+        parentId: 'p1',
+        revision: 1,
+        createdAt: 2,
+        payload: {'block_type': 'paragraph', 'text': '普通正文', 'order': 1000},
+      );
+      sync.items['b2'] = Item(
+        id: 'b2',
+        type: 'block',
+        parentId: 'p1',
+        revision: 1,
+        createdAt: 3,
+        payload: {'block_type': 'bulleted_list', 'text': '无序列表', 'order': 2000},
+      );
+      sync.items['b3'] = Item(
+        id: 'b3',
+        type: 'block',
+        parentId: 'p1',
+        revision: 1,
+        createdAt: 4,
+        payload: {'block_type': 'todo', 'text': '待办事项', 'checked': false, 'order': 3000},
+      );
+      sync.items['b4'] = Item(
+        id: 'b4',
+        type: 'block',
+        parentId: 'p1',
+        revision: 1,
+        createdAt: 5,
+        payload: {'block_type': 'toggle', 'text': '折叠块', 'collapsed': true, 'order': 4000},
+      );
+      await tester.pumpWidget(
+        SyncNotesApp(
+          key: ValueKey('noteAlign-$size'),
+          themeMode: ThemeMode.light,
+          prefs: prefs,
+          controller: sync,
+          pollInterval: Duration.zero,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inboxItem-p1')));
+      await tester.pumpAndSettle();
+
+      final titleRect = tester.getRect(find.byKey(const Key('noteTitle')));
+      final bodyRect = tester.getRect(find.byKey(const Key('noteBody')));
+      expect(bodyRect.left, closeTo(titleRect.left, 0.5), reason: 'Body must share left axis with Title at $size');
+
+      final bulletRect = tester.getRect(find.byKey(const Key('blockText-b2')));
+      final todoRect = tester.getRect(find.byKey(const Key('blockText-b3')));
+      final toggleRect = tester.getRect(find.byKey(const Key('blockText-b4')));
+      expect(todoRect.left, closeTo(bulletRect.left, 0.5), reason: 'To-do text must align with bullet text at $size');
+      expect(toggleRect.left, closeTo(bulletRect.left, 0.5), reason: 'Toggle text must align with bullet text at $size');
+
+      final quickRect = tester.getRect(find.byKey(const Key('noteQuickSwitch')));
+      final moreRect = tester.getRect(find.byKey(const Key('noteMore')));
+      expect(moreRect.height, closeTo(quickRect.height, 0.5));
+      expect(moreRect.center.dy, closeTo(quickRect.center.dy, 0.5));
+    }
+
+    await checkNoteAlignment(const Size(1280, 800));
+    await checkNoteAlignment(const Size(390, 844));
+  });
+
+  testWidgets('TaskEditor top bar and flush-left action controls align cleanly', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+      ..ready = true
+      ..session = Session(
+        serverUrl: 'http://127.0.0.1:7700',
+        userId: 'u1',
+        username: 'ben',
+        accessToken: 'a',
+        accessExpiresAt: 0,
+        refreshToken: 'r',
+        deviceId: 'd1',
+        deviceName: 'Test',
+      )
+      ..status = SyncStatus.offline;
+    addTearDown(sync.dispose);
+    sync.items['t1'] = Item(
+      id: 't1',
+      type: 'task',
+      revision: 1,
+      createdAt: 1,
+      payload: TaskRecord(id: 't1', title: '对齐验收任务').toPayload(),
+    );
+    await tester.pumpWidget(
+      SyncNotesApp(themeMode: ThemeMode.dark, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sidebarTasks')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('taskRow-t1')));
+    await tester.pumpAndSettle();
+
+    final backRect = tester.getRect(find.byKey(const Key('taskBack')));
+    final delRect = tester.getRect(find.byKey(const Key('taskDelete')));
+    expect(backRect.center.dy, closeTo(delRect.center.dy, 0.5));
+    expect(backRect.height, closeTo(delRect.height, 0.5));
+
+    final titleRect = tester.getRect(find.byKey(const Key('taskTitle')));
+    final planRect = tester.getRect(find.byKey(const Key('taskPlan')));
+    expect(planRect.left, closeTo(titleRect.left, 0.5));
   });
 }

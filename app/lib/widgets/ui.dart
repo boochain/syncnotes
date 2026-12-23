@@ -31,6 +31,7 @@ class OpticalText extends StatelessWidget {
     required this.style,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
+    this.softWrap,
     this.textAlign,
   });
 
@@ -38,6 +39,7 @@ class OpticalText extends StatelessWidget {
   final TextStyle style;
   final int maxLines;
   final TextOverflow overflow;
+  final bool? softWrap;
   final TextAlign? textAlign;
 
   @override
@@ -47,6 +49,7 @@ class OpticalText extends StatelessWidget {
       text,
       maxLines: maxLines,
       overflow: overflow,
+      softWrap: softWrap,
       textAlign: textAlign,
       textHeightBehavior: FontTokens.buttonTextHeightBehavior,
       style: style,
@@ -266,7 +269,7 @@ class KeyCap extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: baseWash(colors),
         borderRadius: BorderRadius.circular(Radii.extraSmall + 1),
@@ -274,6 +277,8 @@ class KeyCap extends StatelessWidget {
       ),
       child: OpticalText(
         label,
+        softWrap: false,
+        overflow: TextOverflow.visible,
         style: AppText.label.buttonStyle.copyWith(color: colors.text3, fontSize: 10),
       ),
     );
@@ -658,7 +663,7 @@ class SectionCard extends StatelessWidget {
         children: [
           if (title != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.s),
+              padding: const EdgeInsets.only(bottom: Space.s),
               child: Text(title!, style: AppText.label.style.copyWith(color: colors.text2)),
             ),
           SurfaceCard(
@@ -680,7 +685,7 @@ class SectionCard extends StatelessWidget {
           ),
           if (footer != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(Space.xs, Space.s, Space.xs, 0),
+              padding: const EdgeInsets.only(top: Space.s),
               child: Text(footer!, style: AppText.caption.style.copyWith(color: colors.text3)),
             ),
         ],

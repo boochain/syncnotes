@@ -505,7 +505,7 @@ class SettingsPageState extends State<SettingsPage> {
           ],
         ),
       Padding(
-        padding: const EdgeInsets.only(top: Space.xs, left: Space.xs),
+        padding: const EdgeInsets.only(top: Space.xs),
         child: Text(
           context.t(
             'SyncNotes 版本 $appVersion · syncnotes-9 协议（支持服务端自动迁移 v0.8 数据）',
@@ -623,7 +623,7 @@ class SettingsPageState extends State<SettingsPage> {
                 runSpacing: Space.xs,
                 children: [
                   if (kIsWeb)
-                    TextButton(
+                    OutlinedButton(
                       key: const Key('settingsWebHotReload'),
                       onPressed: () => unawaited(updater.forceWebCacheReload()),
                       child: Text(context.t('刷新网页缓存', 'Reload web cache')),
@@ -757,6 +757,7 @@ class SettingsPageState extends State<SettingsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Flexible(
                               child: Text(
@@ -769,9 +770,16 @@ class SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                             if (!compactAccount) ...[
-                              const SizedBox(width: Space.s),
-                              TextButton(
+                              const SizedBox(width: Space.s + 2),
+                              OutlinedButton(
                                 key: const Key('settingsEditAvatar'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 26),
+                                  padding: FontTokens.buttonOpticalPadding(10),
+                                  textStyle: AppText.caption.buttonStyle.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
                                 onPressed: () => showAvatarPickerDialog(context, sync),
                                 child: Text(context.t('设置头像', 'Avatar')),
                               ),

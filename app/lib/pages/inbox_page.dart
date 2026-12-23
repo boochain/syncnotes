@@ -1013,7 +1013,7 @@ class _StatusLine extends StatelessWidget {
                 }
               },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 0, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

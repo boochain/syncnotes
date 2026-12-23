@@ -19,6 +19,7 @@ import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/progress_ring.dart';
+import '../widgets/ui.dart';
 
 class TaskEditor extends StatefulWidget {
   const TaskEditor({
@@ -180,7 +181,22 @@ class TaskEditorState extends State<TaskEditor> {
     final kids = childrenOf(_task.id, byId);
     final source = _task.sourceBlockId == null ? null : widget.sync.items[_task.sourceBlockId!];
     final size = MediaQuery.sizeOf(context);
+    final m = Metrics.of(context);
+    final desktop = m == Metrics.desktop;
     final hPad = PageInsets.marginFor(size);
+    final btnSide = desktop ? m.control : m.hitTarget;
+    final iconSize = m.icon + (desktop ? 2 : 0);
+    final topBtnStyle = IconButton.styleFrom(
+      minimumSize: Size.square(m.hitTarget),
+      fixedSize: Size.square(btnSide),
+      padding: EdgeInsets.zero,
+      foregroundColor: colors.text2,
+    );
+    final flushTextBtnStyle = TextButton.styleFrom(
+      padding: const EdgeInsets.fromLTRB(0, 0, 10, 0),
+      minimumSize: Size(0, desktop ? 30 : 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(close()),
@@ -190,33 +206,42 @@ class TaskEditorState extends State<TaskEditor> {
         child: Material(
           color: colors.background,
           child: SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Column(
-                  key: const Key('taskEditor'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.s + 2, (hPad - 8).clamp(8.0, 24.0), 0),
+            child: Column(
+              key: const Key('taskEditor'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: colors.separator)),
+                  ),
+                  child: SizedBox(
+                    height: desktop ? 46 : m.appBar,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: desktop ? Space.m : Space.s),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           IconButton(
                             key: const Key('taskBack'),
                             tooltip: tr('返回', 'Back'),
                             onPressed: () => unawaited(close()),
-                            icon: Icon(AppIcons.back),
+                            icon: Icon(AppIcons.back, size: iconSize),
+                            style: topBtnStyle,
                           ),
                           const SizedBox(width: Space.s),
-                          ProgressRing(value: progress, size: 28, showPercent: true),
+                          ProgressRing(value: progress, size: 26, showPercent: true),
                           const SizedBox(width: Space.s),
                           Expanded(
-                            child: Text(tr('任务', 'Task'), style: AppText.title.style.copyWith(color: colors.text)),
+                            child: OpticalText(
+                              tr('任务', 'Task'),
+                              style: AppText.bodyStrong.buttonStyle.copyWith(color: colors.text, fontSize: 15),
+                            ),
                           ),
-                          Text(
+                          OpticalText(
                             healthLabel(health),
-                            style: AppText.caption.style.copyWith(
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: AppText.caption.buttonStyle.copyWith(
                               color: health == TaskHealth.overdue ? colors.danger : colors.text2,
                             ),
                           ),
@@ -225,14 +250,21 @@ class TaskEditorState extends State<TaskEditor> {
                             key: const Key('taskDelete'),
                             tooltip: tr('移入回收站', 'Move to Trash'),
                             onPressed: () => unawaited(_delete()),
-                            icon: Icon(AppIcons.trash()),
+                            icon: Icon(AppIcons.trash(), size: iconSize),
+                            style: topBtnStyle,
                           ),
                         ],
                       ),
                     ),
+                  ),
+                ),
                 Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.xxxl),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: ListView(
+                        padding: EdgeInsets.fromLTRB(hPad, Space.l, hPad, Space.xxxl),
             children: [
               TextField(
                 key: const Key('taskTitle'),
@@ -271,7 +303,7 @@ class TaskEditorState extends State<TaskEditor> {
                   runSpacing: Space.xs,
                   children: [
                     Builder(
-                      builder: (buttonContext) => TextButton(
+                      builder: (buttonContext) => OutlinedButton.icon(
                         key: const Key('taskPlan'),
                         onPressed: () async {
                           final changed = await editTaskPlan(
@@ -286,10 +318,11 @@ class TaskEditorState extends State<TaskEditor> {
                             _schedule();
                           }
                         },
-                        child: Text(planLabel(_task)),
+                        icon: Icon(AppIcons.calendar(), size: 14),
+                        label: Text(planLabel(_task)),
                       ),
                     ),
-                    TextButton(
+                    OutlinedButton.icon(
                       key: const Key('taskEditorTags'),
                       onPressed: () async {
                         final tags = await showTagEditor(
@@ -301,7 +334,8 @@ class TaskEditorState extends State<TaskEditor> {
                         setState(() => setTaskTags(_task, tags));
                         _schedule();
                       },
-                      child: Text(
+                      icon: Icon(AppIcons.tag, size: 14),
+                      label: Text(
                         taskTags(_task).isEmpty ? tr('添加标签', 'Add tags') : taskTags(_task).map((t) => '#$t').join(' '),
                       ),
                     ),
@@ -469,11 +503,13 @@ class TaskEditorState extends State<TaskEditor> {
                 ),
               const SizedBox(height: Space.m),
               Text(tr('进度组成', 'Checklist & Weights'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+              const SizedBox(height: Space.xs),
               for (final item in _task.items) _itemRow(colors, item),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   key: const Key('taskAddProgressItem'),
+                  style: flushTextBtnStyle,
                   onPressed: () {
                     _task.items.add(ProgressItem(id: _uuid.v4(), title: tr('新进度项', 'New item'), weight: 1));
                     _schedule();
@@ -484,8 +520,15 @@ class TaskEditorState extends State<TaskEditor> {
               ),
               const SizedBox(height: Space.m),
               Text(tr('子任务', 'Subtasks'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+              const SizedBox(height: Space.xs),
               if (kids.isEmpty)
-                Text(tr('还没有子任务。子任务最多 5 层，进度会滚入父任务；已取消的不计入分母。', 'No subtasks yet. Up to 5 nesting levels; progress rolls up to parent.'), style: AppText.caption.style.copyWith(color: colors.text3)),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.xs),
+                  child: Text(
+                    tr('还没有子任务。子任务最多 5 层，进度会滚入父任务；已取消的不计入分母。', 'No subtasks yet. Up to 5 nesting levels; progress rolls up to parent.'),
+                    style: AppText.caption.style.copyWith(color: colors.text3),
+                  ),
+                ),
               for (final child in kids)
                 ListTile(
                   key: Key('taskChild-${child.id}'),
@@ -507,6 +550,7 @@ class TaskEditorState extends State<TaskEditor> {
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
                     key: const Key('taskAddSubtask'),
+                    style: flushTextBtnStyle,
                     onPressed: () => unawaited(_addSubtask()),
                     icon: Icon(AppIcons.add, size: 16),
                     label: Text(tr('添加子任务', 'Add subtask')),
@@ -540,7 +584,7 @@ class TaskEditorState extends State<TaskEditor> {
                 ListTile(
                   key: const Key('taskOpenSource'),
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.notes_outlined),
+                  leading: Icon(AppIcons.page),
                   title: Text(tr('打开所在页面的待办块', 'Open source to-do block')),
                   onTap: () {
                     final page = _pageOfBlock(source);
@@ -548,15 +592,15 @@ class TaskEditorState extends State<TaskEditor> {
                   },
                 ),
             ],
-          ),
-        ),
-                ],
-              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ),
-    ),
     );
   }
 
@@ -569,8 +613,20 @@ class TaskEditorState extends State<TaskEditor> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(value, style: AppText.body.style.copyWith(color: colors.text2)),
-          if (onClear != null && hasValue)
-            IconButton(tooltip: tr('清除', 'Clear'), onPressed: onClear, icon: Icon(AppIcons.close, size: 16)),
+          if (onClear != null && hasValue) ...[
+            const SizedBox(width: Space.xs),
+            IconButton(
+              tooltip: tr('清除', 'Clear'),
+              onPressed: onClear,
+              icon: Icon(AppIcons.close, size: 15, color: colors.text3),
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(24),
+                fixedSize: const Size.square(24),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ],
         ],
       ),
       onTap: onTap,
@@ -581,19 +637,26 @@ class TaskEditorState extends State<TaskEditor> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.xs),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (item.kind == ProgressItemKind.check)
-            Checkbox(
-              key: Key('progressCheck-${item.id}'),
-              value: item.done,
-              onChanged: (v) {
-                item.done = v == true;
-                item.completedAt = item.done ? DateTime.now().millisecondsSinceEpoch : null;
-                _schedule();
-              },
-            )
-          else
-            const SizedBox(width: 12),
+          if (item.kind == ProgressItemKind.check) ...[
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: Checkbox(
+                key: Key('progressCheck-${item.id}'),
+                value: item.done,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: (v) {
+                  item.done = v == true;
+                  item.completedAt = item.done ? DateTime.now().millisecondsSinceEpoch : null;
+                  _schedule();
+                },
+              ),
+            ),
+            const SizedBox(width: Space.s),
+          ],
           Expanded(
             child: TextFormField(
               initialValue: item.title,

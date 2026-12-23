@@ -497,9 +497,12 @@ class _LoginPageState extends State<LoginPage> {
                   child: Text(context.t('重置并登录', 'Reset & sign in')),
                 ),
               ),
-              TextButton(
-                onPressed: () => setState(() => _recovering = false),
-                child: Text(context.t('返回登录', 'Back to sign in')),
+              const SizedBox(height: Space.s),
+              Align(
+                child: TextButton(
+                  onPressed: () => setState(() => _recovering = false),
+                  child: Text(context.t('返回登录', 'Back to sign in')),
+                ),
               ),
             ],
           ],

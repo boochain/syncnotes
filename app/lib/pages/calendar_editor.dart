@@ -18,6 +18,7 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
+import '../widgets/ui.dart';
 
 class CalendarEditor extends StatefulWidget {
   const CalendarEditor({
@@ -273,43 +274,82 @@ class CalendarEditorState extends State<CalendarEditor> {
         ? countDisplay(_entry, today)
         : null;
     final size = MediaQuery.sizeOf(context);
-    final wide = PageInsets.isWide(size);
+    final m = Metrics.of(context);
+    final desktop = m == Metrics.desktop;
     final hPad = PageInsets.marginFor(size);
-    final form = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB((hPad - 8).clamp(8.0, 24.0), Space.s + 2, (hPad - 8).clamp(8.0, 24.0), 0),
-          child: Row(
-            children: [
-              IconButton(
-                key: const Key('calendarEditorBack'),
-                tooltip: tr('返回', 'Back'),
-                onPressed: () => unawaited(close()),
-                icon: Icon(AppIcons.back),
-                style: IconButton.styleFrom(minimumSize: Size(wide ? 36 : 44, wide ? 36 : 44)),
-              ),
-              Container(width: 8, height: 24, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.extraSmall))),
-              const SizedBox(width: Space.s),
-              Expanded(
-                child: Text(
-                  calendarRoleLabel(_entry.role),
-                  style: AppText.title.style.copyWith(color: colors.text),
+    final btnSide = desktop ? m.control : m.hitTarget;
+    final iconSize = m.icon + (desktop ? 2 : 0);
+    final topBtnStyle = IconButton.styleFrom(
+      minimumSize: Size.square(m.hitTarget),
+      fixedSize: Size.square(btnSide),
+      padding: EdgeInsets.zero,
+      foregroundColor: colors.text2,
+    );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(close()),
+      },
+      child: Focus(
+        autofocus: false,
+        child: Material(
+          color: colors.background,
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: colors.separator)),
+                  ),
+                  child: SizedBox(
+                    height: desktop ? 46 : m.appBar,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: desktop ? Space.m : Space.s),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            key: const Key('calendarEditorBack'),
+                            tooltip: tr('返回', 'Back'),
+                            onPressed: () => unawaited(close()),
+                            icon: Icon(AppIcons.back, size: iconSize),
+                            style: topBtnStyle,
+                          ),
+                          const SizedBox(width: Space.s),
+                          Container(
+                            width: 6,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(Radii.pill),
+                            ),
+                          ),
+                          const SizedBox(width: Space.s),
+                          Expanded(
+                            child: OpticalText(
+                              calendarRoleLabel(_entry.role),
+                              style: AppText.bodyStrong.buttonStyle.copyWith(color: colors.text, fontSize: 15),
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('calendarDelete'),
+                            tooltip: tr('删除', 'Delete'),
+                            onPressed: () => unawaited(_delete()),
+                            icon: Icon(AppIcons.trash(), size: iconSize),
+                            style: topBtnStyle,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              IconButton(
-                key: const Key('calendarDelete'),
-                tooltip: tr('删除', 'Delete'),
-                onPressed: () => unawaited(_delete()),
-                icon: Icon(AppIcons.trash()),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: Space.xs),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.xxxl),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: ListView(
+                        padding: EdgeInsets.fromLTRB(hPad, Space.l, hPad, Space.xxxl),
             children: [
               TextField(
                 key: const Key('calendarTitleField'),
@@ -468,25 +508,11 @@ class CalendarEditorState extends State<CalendarEditor> {
               const SizedBox(height: Space.l),
               Text(tr('不申请日历权限', 'No OS calendar permissions required'), style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
-          ),
-        ),
-      ],
-    );
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(close()),
-      },
-      child: Focus(
-        autofocus: false,
-        child: Material(
-          color: colors.background,
-          child: SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: form,
-              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -500,13 +526,16 @@ class CalendarEditorState extends State<CalendarEditor> {
       children: [
         const SizedBox(height: Space.m),
         Text(tr('重复', 'Repeat'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        const SizedBox(height: Space.xs),
         Wrap(
           spacing: Space.s,
+          runSpacing: Space.xs,
           children: [
             for (final freq in RecurFreq.values)
               ChoiceChip(
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
+                showCheckmark: false,
                 label: Text(switch (freq) {
                   RecurFreq.none => tr('不重复', 'Never'),
                   RecurFreq.daily => tr('每天', 'Daily'),
@@ -559,13 +588,16 @@ class CalendarEditorState extends State<CalendarEditor> {
       children: [
         const SizedBox(height: Space.m),
         Text(tr('订阅周期', 'Billing cycle'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        const SizedBox(height: Space.xs),
         Wrap(
           spacing: Space.s,
+          runSpacing: Space.xs,
           children: [
             for (final cycle in BillingCycle.values)
               ChoiceChip(
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
+                showCheckmark: false,
                 label: Text(billingCycleLabel(cycle)),
                 selected: billing.cycle == cycle,
                 onSelected: (_) {
@@ -575,12 +607,17 @@ class CalendarEditorState extends State<CalendarEditor> {
               ),
           ],
         ),
-        if (billing.cycle == BillingCycle.custom)
+        if (billing.cycle == BillingCycle.custom) ...[
+          const SizedBox(height: Space.xs),
           Wrap(
             spacing: Space.s,
+            runSpacing: Space.xs,
             children: [
               for (final unit in IntervalUnit.values)
                 ChoiceChip(
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
                   label: Text(switch (unit) {
                     IntervalUnit.day => tr('按天', 'Days'),
                     IntervalUnit.week => tr('按周', 'Weeks'),
@@ -595,17 +632,22 @@ class CalendarEditorState extends State<CalendarEditor> {
                 ),
             ],
           ),
-        const SizedBox(height: Space.s),
+        ],
+        const SizedBox(height: Space.m),
+        Text(tr('金额', 'Amount'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        const SizedBox(height: Space.xs),
         TextField(
           controller: _amount,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-          decoration: InputDecoration(labelText: tr('金额（可留空，表示免费）', 'Amount (leave empty if free)')),
+          decoration: InputDecoration(hintText: tr('可留空，表示免费', 'Leave empty if free')),
         ),
-        const SizedBox(height: Space.s),
+        const SizedBox(height: Space.m),
+        Text(tr('货币', 'Currency'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        const SizedBox(height: Space.xs),
         TextField(
           controller: _currency,
-          decoration: InputDecoration(labelText: tr('货币（CNY / USD / EUR / JPY / HKD / TWD / GBP 等；不做汇率换算）', 'Currency (CNY / USD / EUR / JPY, etc.)')),
+          decoration: InputDecoration(hintText: tr('CNY / USD / EUR / JPY 等（不做汇率换算）', 'CNY / USD / EUR / JPY, etc.')),
         ),
         const SizedBox(height: Space.s),
         _toggle(
@@ -617,14 +659,18 @@ class CalendarEditorState extends State<CalendarEditor> {
             unawaited(flush());
           },
         ),
+        const SizedBox(height: Space.xs),
         Text(tr('状态', 'Status'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        const SizedBox(height: Space.xs),
         Wrap(
           spacing: Space.s,
+          runSpacing: Space.xs,
           children: [
             for (final s in BillingStatus.values)
               ChoiceChip(
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
+                showCheckmark: false,
                 label: Text(billingStatusLabel(s)),
                 selected: billing.status == s,
                 onSelected: (_) {
@@ -664,10 +710,12 @@ class CalendarEditorState extends State<CalendarEditor> {
             unawaited(flush());
           },
         ),
-        const SizedBox(height: Space.s),
+        const SizedBox(height: Space.m),
+        Text(tr('管理网址', 'Management URL'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        const SizedBox(height: Space.xs),
         TextField(
           controller: _url,
-          decoration: InputDecoration(labelText: tr('管理网址（官网 / 取消入口）', 'Management URL (website / cancel link)')),
+          decoration: InputDecoration(hintText: tr('官网或取消订阅入口（https://…）', 'Website or cancel link (https://…)')),
         ),
       ],
     );
@@ -680,13 +728,16 @@ class CalendarEditorState extends State<CalendarEditor> {
       children: [
         const SizedBox(height: Space.m),
         Text(tr('倒数', 'Countdown'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        const SizedBox(height: Space.xs),
         Wrap(
           spacing: Space.s,
+          runSpacing: Space.xs,
           children: [
             for (final mode in CountMode.values)
               ChoiceChip(
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
+                showCheckmark: false,
                 label: Text(switch (mode) {
                   CountMode.both => tr('倒数与累计', 'Countdown & Elapsed'),
                   CountMode.countdown => tr('倒数', 'Countdown'),
@@ -771,10 +822,17 @@ class CalendarEditorState extends State<CalendarEditor> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(value, style: AppText.body.style.copyWith(color: colors.text2)),
+          const SizedBox(width: Space.xs),
           IconButton(
             key: const Key('calendarEndClear'),
             tooltip: tr('清除结束日', 'Clear end date'),
-            icon: Icon(Icons.close, size: 16, color: colors.text3),
+            icon: Icon(AppIcons.close, size: 15, color: colors.text3),
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(24),
+              fixedSize: const Size.square(24),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             onPressed: onClear,
           ),
         ],
