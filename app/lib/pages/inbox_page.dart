@@ -792,6 +792,7 @@ class _Composer extends StatefulWidget {
 
 class _ComposerState extends State<_Composer> {
   final _focus = FocusNode();
+  bool _refocusAfterSend = false;
 
   @override
   void initState() {
@@ -806,6 +807,12 @@ class _ComposerState extends State<_Composer> {
     if (old.controller != widget.controller) {
       old.controller.removeListener(_changed);
       widget.controller.addListener(_changed);
+    }
+    if (old.sending && !widget.sending && _refocusAfterSend) {
+      _refocusAfterSend = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
     }
   }
 
@@ -869,7 +876,13 @@ class _ComposerState extends State<_Composer> {
                 disabledBorder: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(vertical: 6),
               ),
-              onSubmitted: (_) => widget.onSend(),
+              onSubmitted: (_) {
+                _refocusAfterSend = true;
+                widget.onSend();
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _focus.requestFocus();
+                });
+              },
               onEditingComplete: () {},
             ),
           ),
@@ -1607,7 +1620,16 @@ class _InboxRow extends StatelessWidget {
                 const SizedBox(width: Space.xs + 2),
                 Icon(AppIcons.pin, size: 13, color: colors.accentFill),
               ],
-              if (urgent && !item.done) ...[const SizedBox(width: Space.s), StatusDot(color: colors.danger, size: 6)],
+              if (urgent && !item.done) ...[
+                const SizedBox(width: Space.s),
+                Tooltip(
+                  message: tr('紧急', 'Urgent'),
+                  child: Semantics(
+                    label: tr('紧急', 'Urgent'),
+                    child: StatusDot(color: colors.danger, size: 6),
+                  ),
+                ),
+              ],
               if (item.isFolder) ...[
                 const SizedBox(width: Space.s),
                 endSlot(

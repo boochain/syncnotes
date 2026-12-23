@@ -765,7 +765,16 @@ class TasksPageState extends State<TasksPage> {
             final restTrailing = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (urgent) ...[StatusDot(color: colors.danger, size: 6), const SizedBox(width: Space.xs + 2)],
+                if (urgent) ...[
+                  Tooltip(
+                    message: tr('紧急', 'Urgent'),
+                    child: Semantics(
+                      label: tr('紧急', 'Urgent'),
+                      child: StatusDot(color: colors.danger, size: 6),
+                    ),
+                  ),
+                  const SizedBox(width: Space.xs + 2),
+                ],
                 if (progress > 0 && !closed) ...[
                   ProgressRing(value: progress, size: 14, color: ringColor),
                   const SizedBox(width: Space.xs + 2),

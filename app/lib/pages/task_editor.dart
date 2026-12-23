@@ -208,13 +208,19 @@ class TaskEditorState extends State<TaskEditor> {
                             onPressed: () => unawaited(close()),
                             icon: Icon(AppIcons.back),
                           ),
+                          const SizedBox(width: Space.s),
                           ProgressRing(value: progress, size: 28, showPercent: true),
                           const SizedBox(width: Space.s),
                           Expanded(
                             child: Text(tr('任务', 'Task'), style: AppText.title.style.copyWith(color: colors.text)),
                           ),
-                          Text(healthLabel(health), style: AppText.caption.style.copyWith(color: colors.text2)),
-                          const SizedBox(width: Space.xs),
+                          Text(
+                            healthLabel(health),
+                            style: AppText.caption.style.copyWith(
+                              color: health == TaskHealth.overdue ? colors.danger : colors.text2,
+                            ),
+                          ),
+                          const SizedBox(width: Space.s),
                           IconButton(
                             key: const Key('taskDelete'),
                             tooltip: tr('移入回收站', 'Move to Trash'),
@@ -302,7 +308,9 @@ class TaskEditorState extends State<TaskEditor> {
                   ],
                 ),
               ),
-              const SizedBox(height: Space.s),
+              const SizedBox(height: Space.m),
+              Text(tr('状态', 'Status'), style: AppText.caption.style.copyWith(color: colors.text3)),
+              const SizedBox(height: Space.xs),
               Wrap(
                 spacing: Space.s,
                 runSpacing: Space.s,
@@ -312,13 +320,16 @@ class TaskEditorState extends State<TaskEditor> {
                       key: Key('taskStatus-${s.name}'),
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
+                      showCheckmark: false,
                       label: Text(statusLabel(s)),
                       selected: _task.status == s,
                       onSelected: (_) => unawaited(_setStatus(s)),
                     ),
                 ],
               ),
-              const SizedBox(height: Space.s),
+              const SizedBox(height: Space.m),
+              Text(tr('优先级', 'Priority'), style: AppText.caption.style.copyWith(color: colors.text3)),
+              const SizedBox(height: Space.xs),
               Wrap(
                 spacing: Space.s,
                 runSpacing: Space.s,
@@ -338,6 +349,15 @@ class TaskEditorState extends State<TaskEditor> {
                         _schedule();
                       },
                     ),
+                ],
+              ),
+              const SizedBox(height: Space.m),
+              Text(tr('标记', 'Markers'), style: AppText.caption.style.copyWith(color: colors.text3)),
+              const SizedBox(height: Space.xs),
+              Wrap(
+                spacing: Space.s,
+                runSpacing: Space.s,
+                children: [
                   FilterChip(
                     key: const Key('taskFlagged'),
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -427,6 +447,7 @@ class TaskEditorState extends State<TaskEditor> {
                       key: Key('taskProgressMode-${m.name}'),
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
+                      showCheckmark: false,
                       label: Text(progressModeLabel(m)),
                       selected: _task.progressMode == m,
                       onSelected: (_) {
