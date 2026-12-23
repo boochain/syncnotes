@@ -59,6 +59,49 @@ class OpticalText extends StatelessWidget {
   }
 }
 
+/// Material 3 [Switch] whose visible track right edge sits flush with sibling
+/// trailing controls (cancels M3's 4px horizontal track margin).
+class AlignedSwitch extends StatelessWidget {
+  const AlignedSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.adaptive = false,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final bool adaptive;
+
+  @override
+  Widget build(BuildContext context) {
+    final sw = adaptive
+        ? Switch.adaptive(value: value, onChanged: onChanged)
+        : Switch(value: value, onChanged: onChanged);
+    return Transform.translate(offset: const Offset(4, 0), child: sw);
+  }
+}
+
+/// Trailing disclosure chevron shifted right to cancel empty glyph sidebearing
+/// so its visible tip aligns flush with buttons and switches above it.
+class AlignedChevron extends StatelessWidget {
+  const AlignedChevron({super.key, this.size = 20, this.color});
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.translate(
+      offset: const Offset(5, 0),
+      child: Icon(
+        AppIcons.chevronRight,
+        size: size,
+        color: color ?? AppColors.ofContext(context).text3,
+      ),
+    );
+  }
+}
+
 /// Large page title with an optional context line and a command bar.
 class PageHeader extends StatelessWidget {
   const PageHeader({

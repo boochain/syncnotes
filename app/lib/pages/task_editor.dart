@@ -417,10 +417,10 @@ class TaskEditorState extends State<TaskEditor> {
                 ],
               ),
               const SizedBox(height: Space.m),
-              SwitchListTile(
+              _switchTile(
+                colors,
                 key: const Key('taskAllDay'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(tr('全天', 'All day'), style: AppText.body.style.copyWith(color: colors.text)),
+                title: tr('全天', 'All day'),
                 value: _task.allDay,
                 onChanged: (v) {
                   _task.allDay = v;
@@ -559,21 +559,21 @@ class TaskEditorState extends State<TaskEditor> {
               else
                 Text(tr('已到 5 层上限，不能再嵌套子任务。', 'Maximum depth (5 levels) reached.'), style: AppText.caption.style.copyWith(color: colors.text3)),
               const SizedBox(height: Space.m),
-              SwitchListTile(
+              _switchTile(
+                colors,
                 key: const Key('taskAutoCompleteParent'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(tr('子项全部完成后自动完成此任务', 'Auto-complete when all subtasks finish'), style: AppText.body.style.copyWith(color: colors.text)),
+                title: tr('子项全部完成后自动完成此任务', 'Auto-complete when all subtasks finish'),
                 value: _task.autoCompleteParent,
                 onChanged: (v) {
                   _task.autoCompleteParent = v;
                   _schedule();
                 },
               ),
-              SwitchListTile(
+              _switchTile(
+                colors,
                 key: const Key('taskAutoCompleteChildren'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(tr('完成此任务时勾选全部子任务', 'Complete all subtasks when marking done'), style: AppText.body.style.copyWith(color: colors.text)),
-                subtitle: Text(tr('默认关闭，以免误伤未做完的子项', 'Off by default to protect unfinished subtasks'), style: AppText.caption.style.copyWith(color: colors.text3)),
+                title: tr('完成此任务时勾选全部子任务', 'Complete all subtasks when marking done'),
+                subtitle: tr('默认关闭，以免误伤未做完的子项', 'Off by default to protect unfinished subtasks'),
                 value: _task.autoCompleteChildren,
                 onChanged: (v) {
                   _task.autoCompleteChildren = v;
@@ -601,6 +601,24 @@ class TaskEditorState extends State<TaskEditor> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _switchTile(
+    AppColors colors, {
+    required Key key,
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return ListTile(
+      key: key,
+      contentPadding: EdgeInsets.zero,
+      title: Text(title, style: AppText.body.style.copyWith(color: colors.text)),
+      subtitle: subtitle == null ? null : Text(subtitle, style: AppText.caption.style.copyWith(color: colors.text3)),
+      trailing: AlignedSwitch(value: value, onChanged: onChanged),
+      onTap: () => onChanged(!value),
     );
   }
 

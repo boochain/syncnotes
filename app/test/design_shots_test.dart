@@ -502,7 +502,8 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     final search = find.byKey(const Key('sidebarQuickSwitch'));
     _near('sidebar search surface left', r(search).left, 10);
     _near('sidebar search glyph left', r(find.descendant(of: search, matching: find.byType(Icon))).left, 20);
-    _near('sidebar account name left', r(find.byKey(const Key('sidebarAccount'))).left, 20 + 32 + 10);
+    _near('sidebar avatar left', r(find.byKey(const Key('sidebarAvatar'))).left, 10);
+    _near('sidebar account name left', r(find.byKey(const Key('sidebarAccount'))).left, 50);
     _near('页面 label left', r(find.text('页面')).left, 20);
     _near(
       'nav label left',

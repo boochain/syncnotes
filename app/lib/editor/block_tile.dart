@@ -287,7 +287,7 @@ class _BlockTileState extends State<BlockTile> {
     final desktop = m == Metrics.desktop;
     _ctl.bind(block, baseStyle: _base(colors), colors: colors);
     final indentPx = (desktop ? 24.0 : 20.0) * (widget.depth + block.indent);
-    final gutterW = desktop ? EditorType.gutterWidth : EditorType.mobileGutterWidth;
+    final sidePad = desktop ? EditorType.gutterWidth : EditorType.mobileGutterWidth;
     final showControls = widget.readOnly
         ? false
         : (desktop ? _hovered : (_hasFocus || widget.isFocused));
@@ -299,18 +299,18 @@ class _BlockTileState extends State<BlockTile> {
         key: Key('block-${block.id}'),
         padding: EdgeInsets.only(
           left: indentPx,
-          right: desktop ? Space.l : Space.m,
+          right: sidePad,
           top: _topGap(),
           bottom: _bottomGap(),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Notion-style hover-only left margin gutter (`[+][⋮⋮]`), keeping
-            // every block's left edge aligned with the page title on one exact
-            // vertical axis on both desktop (52px) and mobile (36px).
+            // Symmetric left margin gutter (`[+][⋮⋮]` on desktop, `[⋮⋮]` on mobile),
+            // keeping every block aligned with the cover and title AND centered
+            // with the bottom floating dock (`left == right == sidePad`).
             SizedBox(
-              width: gutterW,
+              width: sidePad,
               child: Padding(
                 padding: EdgeInsets.only(top: _handleTopOffset()),
                 child: AnimatedOpacity(
@@ -328,9 +328,10 @@ class _BlockTileState extends State<BlockTile> {
                       _Handle(
                         blockId: block.id,
                         index: widget.reorderIndex,
+                        compact: !desktop,
                         onMenu: widget.onMenu,
                       ),
-                      const SizedBox(width: 6),
+                      SizedBox(width: desktop ? 6 : 4),
                     ],
                   ),
                 ),
@@ -351,18 +352,18 @@ class _BlockTileState extends State<BlockTile> {
     );
   }
 
-  /// Centers the 24px gutter controls (`[+][⋮⋮]`) against the exact first-line
-  /// box of each block (`contentPadding: vertical 3` + `lineHeight`).
+  /// Centers the 24px gutter controls (`[+][⋮⋮]`) against the visual glyph
+  /// centerline of each block's first line.
   double _handleTopOffset() => switch (block.type) {
-    BlockType.heading1 => 8.0,
-    BlockType.heading2 => 5.0,
-    BlockType.heading3 => 3.5,
-    BlockType.callout => 13.0,
+    BlockType.heading1 => 5.5,
+    BlockType.heading2 => 3.0,
+    BlockType.heading3 => 1.5,
+    BlockType.callout => 11.0,
     BlockType.code => 6.0,
     BlockType.image => 14.0,
     BlockType.childPage => 8.0,
     BlockType.divider => 0.0,
-    _ => 3.0,
+    _ => 0.5,
   };
 
   double _topGap() => switch (block.type) {
@@ -417,7 +418,7 @@ class _BlockTileState extends State<BlockTile> {
           children: [
             SizedBox(
               width: 22,
-              height: 30,
+              height: 28,
               child: Center(
                 child: SizedBox(
                   width: 18,
@@ -449,7 +450,7 @@ class _BlockTileState extends State<BlockTile> {
           children: [
             SizedBox(
               width: 22,
-              height: 30,
+              height: 28,
               child: Center(
                 child: Tooltip(
                   message: block.collapsed
@@ -550,21 +551,18 @@ class _BlockTileState extends State<BlockTile> {
       padding: const EdgeInsets.only(right: 6),
       child: SizedBox(
         width: 22,
-        height: 30,
-        child: isBullet
-            ? Center(
-                child: Container(
+        height: 28,
+        child: Center(
+          child: isBullet
+              ? Container(
                   width: 5.5,
                   height: 5.5,
                   decoration: BoxDecoration(
                     color: colors.text2,
                     shape: BoxShape.circle,
                   ),
-                ),
-              )
-            : Align(
-                alignment: Alignment.centerLeft,
-                child: OpticalText(
+                )
+              : OpticalText(
                   label,
                   softWrap: false,
                   overflow: TextOverflow.visible,
@@ -573,41 +571,47 @@ class _BlockTileState extends State<BlockTile> {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }
 
   Widget _field(AppColors colors, {required String hint}) {
     final style = _base(colors);
-    return TextField(
-      key: widget.showNoteBodyKey
-          ? const Key('noteBody')
-          : Key('blockText-${block.id}'),
-      controller: _ctl,
-      focusNode: widget.focusNode,
-      readOnly: widget.readOnly,
-      style: style,
-      maxLines: null,
-      keyboardType: TextInputType.multiline,
-      textInputAction: block.type == BlockType.code
-          ? TextInputAction.newline
-          : TextInputAction.none,
-      cursorColor: colors.accent,
-      decoration: InputDecoration(
-        hintText: hint.isEmpty ? null : hint,
-        hintStyle: style.copyWith(
-          color: colors.text3.withValues(alpha: 0.75),
-          fontWeight: style.fontWeight,
+    // Isolate each TextField in its own Semantics container so Flutter Web's
+    // SemanticTextField never reuses a <textarea> node when a block converts
+    // between multiline text blocks and single-line image URL inputs.
+    return Semantics(
+      container: true,
+      child: TextField(
+        key: widget.showNoteBodyKey
+            ? const Key('noteBody')
+            : Key('blockText-${block.id}'),
+        controller: _ctl,
+        focusNode: widget.focusNode,
+        readOnly: widget.readOnly,
+        style: style,
+        maxLines: null,
+        keyboardType: TextInputType.multiline,
+        textInputAction: block.type == BlockType.code
+            ? TextInputAction.newline
+            : TextInputAction.none,
+        cursorColor: colors.accent,
+        decoration: InputDecoration(
+          hintText: hint.isEmpty ? null : hint,
+          hintStyle: style.copyWith(
+            color: colors.text3.withValues(alpha: 0.75),
+            fontWeight: style.fontWeight,
+          ),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          filled: false,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 3),
         ),
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        filled: false,
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(vertical: 3),
+        onChanged: _onChanged,
       ),
-      onChanged: _onChanged,
     );
   }
 
@@ -924,30 +928,33 @@ class _BlockTileState extends State<BlockTile> {
                   ),
                 if (canPick) const SizedBox(width: Space.s),
                 Expanded(
-                  child: TextField(
-                    key: Key('imageUrl-${block.id}'),
-                    controller: _url,
-                    style: caption,
-                    textAlignVertical: TextAlignVertical.center,
-                    decoration: InputDecoration(
-                      hintText: canPick
-                          ? context.t(
-                              '或粘贴图片链接（https://…）',
-                              'Or paste image URL (https://…)',
-                            )
-                          : context.t('图片链接（https://…）', 'Image URL (https://…)'),
-                      hintStyle: AppText.caption.style.copyWith(color: colors.text3),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 6,
+                  child: Semantics(
+                    container: true,
+                    child: TextField(
+                      key: Key('imageUrl-${block.id}'),
+                      controller: _url,
+                      style: caption,
+                      textAlignVertical: TextAlignVertical.center,
+                      decoration: InputDecoration(
+                        hintText: canPick
+                            ? context.t(
+                                '或粘贴图片链接（https://…）',
+                                'Or paste image URL (https://…)',
+                              )
+                            : context.t('图片链接（https://…）', 'Image URL (https://…)'),
+                        hintStyle: AppText.caption.style.copyWith(color: colors.text3),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
                       ),
+                      onChanged: widget.onUrl,
                     ),
-                    onChanged: widget.onUrl,
                   ),
                 ),
               ],
@@ -1034,9 +1041,15 @@ class _GutterIconButton extends StatelessWidget {
 }
 
 class _Handle extends StatelessWidget {
-  const _Handle({required this.blockId, required this.index, this.onMenu});
+  const _Handle({
+    required this.blockId,
+    required this.index,
+    this.compact = false,
+    this.onMenu,
+  });
   final String blockId;
   final int index;
+  final bool compact;
   final void Function(Rect? anchor)? onMenu;
 
   @override
@@ -1055,7 +1068,7 @@ class _Handle extends StatelessWidget {
             borderRadius: BorderRadius.circular(5),
             hoverColor: colors.hover,
             child: SizedBox(
-              width: 22,
+              width: compact ? 18 : 22,
               height: 24,
               child: Icon(
                 Icons.drag_indicator_rounded,

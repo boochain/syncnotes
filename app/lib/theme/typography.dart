@@ -173,12 +173,13 @@ abstract final class EditorType {
   static const body = TypeStyle(15.5, 24, FontWeight.w400);
   static const code = TypeStyle(13.5, 20, FontWeight.w400);
 
-  /// Notion's default (non full-width) page column: 708px of aligned text plus
-  /// a 52px left gutter for hover-only `[+][⋮⋮]` block controls (36px on mobile
-  /// for the drag/menu handle so title, meta bar, and blocks share one axis).
+  /// Notion-style symmetric page column: 688px of centered text flanked by
+  /// equal 52px desktop margins (left hosts hover-only `[+][⋮⋮]` controls) or
+  /// equal 28px mobile margins so cover, title, blocks, and bottom floating
+  /// dock share the exact same horizontal center.
   static const gutterWidth = 52.0;
-  static const mobileGutterWidth = 36.0;
-  static const maxWidth = 760.0;
+  static const mobileGutterWidth = 28.0;
+  static const maxWidth = 792.0;
 }
 
 TextTheme buildTextTheme(Color color) {

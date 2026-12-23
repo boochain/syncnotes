@@ -864,7 +864,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   Widget _panelHeading(AppColors colors, String label) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.xs, Space.l, Space.xs, Space.xs),
+      padding: const EdgeInsets.fromLTRB(0, Space.l, 0, Space.xs),
       child: Text(label, style: AppText.label.style.copyWith(color: colors.text3)),
     );
   }
@@ -2161,11 +2161,11 @@ class _EventRow extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: height),
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: compact ? Space.xs : Space.s, vertical: Space.xs),
+          padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
           child: Row(
             children: [
-              leading,
-              SizedBox(width: compact ? Space.xs : Space.s),
+              SizedBox(width: 18, child: Center(child: leading)),
+              const SizedBox(width: Space.s),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

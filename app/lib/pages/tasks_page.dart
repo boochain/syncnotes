@@ -278,7 +278,7 @@ class TasksPageState extends State<TasksPage> {
                   padding: const EdgeInsets.fromLTRB(Space.s + 2, Space.l + 2, Space.s + 2, Space.l),
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
+                      padding: const EdgeInsets.fromLTRB(Space.s + 2, 0, Space.s + 2, Space.s),
                       child: Text(
                         context.t('智能列表', 'Smart Lists'),
                         style: AppText.label.style.copyWith(color: colors.text3),
@@ -299,7 +299,7 @@ class TasksPageState extends State<TasksPage> {
                     if (tags.isNotEmpty || _tag != null) ...[
                       const SizedBox(height: Space.l),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(Space.s, 0, Space.s, Space.s),
+                        padding: const EdgeInsets.fromLTRB(Space.s + 2, 0, Space.s + 2, Space.s),
                         child: Text(
                           context.t('标签', 'Tags'),
                           style: AppText.label.style.copyWith(color: colors.text3),
@@ -631,7 +631,7 @@ class TasksPageState extends State<TasksPage> {
       );
     }
     return SurfaceCard(
-      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s + 2),
+      padding: EdgeInsets.symmetric(horizontal: Metrics.desktop.rowPadH, vertical: Space.s + 2),
       child: Row(
         key: const Key('taskOverview'),
         children: [
@@ -774,7 +774,7 @@ class TasksPageState extends State<TasksPage> {
                       child: StatusDot(color: colors.danger, size: 6),
                     ),
                   ),
-                  const SizedBox(width: Space.xs + 2),
+                  if (progress > 0 && !closed) const SizedBox(width: Space.xs + 2),
                 ],
                 if (progress > 0 && !closed) ...[
                   ProgressRing(value: progress, size: 14, color: ringColor),

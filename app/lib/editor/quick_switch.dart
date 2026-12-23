@@ -133,7 +133,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                        contentPadding: const EdgeInsets.fromLTRB(0, 0, 0, 2),
                       ),
                       onChanged: (_) => setState(() => _index = 0),
                       onSubmitted: (_) => _confirm(),
@@ -249,16 +249,20 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                   children: [
                     const KeyCap('↑↓'),
                     const SizedBox(width: 5),
-                    Text(
+                    OpticalText(
                       context.t('选择', 'Navigate'),
-                      style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5),
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: AppText.caption.buttonStyle.copyWith(color: colors.text3, fontSize: 11.5),
                     ),
                     const SizedBox(width: Space.m),
                     const KeyCap('Enter'),
                     const SizedBox(width: 5),
-                    Text(
+                    OpticalText(
                       context.t('打开', 'Open'),
-                      style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 11.5),
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: AppText.caption.buttonStyle.copyWith(color: colors.text3, fontSize: 11.5),
                     ),
                   ],
                 ),

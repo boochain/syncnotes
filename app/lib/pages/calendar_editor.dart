@@ -552,13 +552,27 @@ class CalendarEditorState extends State<CalendarEditor> {
           ],
         ),
         if (_entry.recur.freq == RecurFreq.yearly)
-          SwitchListTile(
+          ListTile(
             key: const Key('calendarLunarBirthday'),
             contentPadding: EdgeInsets.zero,
             title: Text(tr('按农历重复', 'Repeat by lunar calendar'), style: AppText.body.style.copyWith(color: colors.text)),
             subtitle: Text(tr('生日按农历月日计算，不是公历每年同一天', 'Calculates date by lunar month and day each year'), style: AppText.caption.style.copyWith(color: colors.text3)),
-            value: _entry.recur.lunar,
-            onChanged: (value) {
+            trailing: AlignedSwitch(
+              value: _entry.recur.lunar,
+              onChanged: (value) {
+                setState(() => _entry = _entry.copyWith(
+                      recur: RecurRule(
+                        freq: _entry.recur.freq,
+                        interval: _entry.recur.interval,
+                        until: _entry.recur.until,
+                        lunar: value,
+                      ),
+                    ));
+                unawaited(flush());
+              },
+            ),
+            onTap: () {
+              final value = !_entry.recur.lunar;
               setState(() => _entry = _entry.copyWith(
                     recur: RecurRule(
                       freq: _entry.recur.freq,
@@ -804,11 +818,11 @@ class CalendarEditorState extends State<CalendarEditor> {
   }
 
   Widget _toggle(AppColors colors, {required String label, required bool value, required ValueChanged<bool> onChanged}) {
-    return SwitchListTile.adaptive(
+    return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: AppText.body.style.copyWith(color: colors.text)),
-      value: value,
-      onChanged: onChanged,
+      trailing: AlignedSwitch(value: value, onChanged: onChanged, adaptive: true),
+      onTap: () => onChanged(!value),
     );
   }
 

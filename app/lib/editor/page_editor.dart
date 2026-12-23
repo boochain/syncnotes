@@ -438,6 +438,11 @@ class PageEditorState extends State<PageEditor> {
     _session.doc.setType(id, cmd.type);
     _session.doc.setText(id, leftover);
     _slashId = null;
+    if (!blockHasText(cmd.type)) {
+      // Close any active multiline <textarea> input connection before mounting
+      // a non-text block (such as image URL <input>) on Flutter Web.
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     if (cmd.type == BlockType.childPage) {
       await _session.createChildPage(
         blockId: id,
@@ -447,9 +452,12 @@ class PageEditorState extends State<PageEditor> {
     if (cmd.type == BlockType.divider) {
       _focusId = _session.doc.insert(afterId: id).id;
       _focusOffset = 0;
-    } else {
+    } else if (blockHasText(cmd.type)) {
       _focusId = id;
       _focusOffset = leftover.length;
+    } else {
+      _focusId = null;
+      _focusOffset = 0;
     }
     _structure();
   }
@@ -771,6 +779,10 @@ class PageEditorState extends State<PageEditor> {
         (t) => t.name == name,
         orElse: () => BlockType.paragraph,
       );
+      if (!blockHasText(type)) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        _focusId = null;
+      }
       _session.doc.setType(id, type);
       if (type == BlockType.childPage) {
         await _session.createChildPage(blockId: id);
@@ -924,7 +936,9 @@ class PageEditorState extends State<PageEditor> {
                                 ? _slashHits
                                 : const <SlashCommand>[];
                             return BlockTile(
-                              key: ValueKey(block.id),
+                              key: ValueKey(
+                                '${block.id}:${block.type == BlockType.image ? 'img' : 'blk'}',
+                              ),
                               block: block,
                               doc: doc,
                               depth: _depthOf(block),
@@ -1129,7 +1143,8 @@ class PageEditorState extends State<PageEditor> {
               ? context.t('无结果', 'No matches')
               : '${(_findIndex % hits.length) + 1}/${hits.length}');
     final m = Metrics.of(context);
-    final btnSize = m == Metrics.desktop ? 30.0 : 36.0;
+    final desktop = m == Metrics.desktop;
+    final btnSize = desktop ? m.control : m.hitTarget;
     Widget findBtn({
       Key? key,
       required String tooltip,
@@ -1151,7 +1166,7 @@ class PageEditorState extends State<PageEditor> {
     return Container(
       key: const Key('editorFindBar'),
       padding: EdgeInsets.symmetric(
-        horizontal: m == Metrics.desktop ? Space.m : Space.s,
+        horizontal: desktop ? Space.m : Space.s,
         vertical: Space.xs,
       ),
       decoration: BoxDecoration(
@@ -1166,8 +1181,10 @@ class PageEditorState extends State<PageEditor> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                // Matches the top bar's back-button box width so `←`, `🔍`, and `✎`
+                // share one vertical icon centerline and title/input share one left axis.
                 SizedBox(
-                  width: 24,
+                  width: btnSize,
                   child: Center(
                     child: Icon(AppIcons.search, size: 16, color: colors.text3),
                   ),
@@ -1194,9 +1211,11 @@ class PageEditorState extends State<PageEditor> {
                       focusedBorder: InputBorder.none,
                       filled: false,
                       isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 6,
+                      contentPadding: const EdgeInsets.fromLTRB(
+                        Space.xs,
+                        5,
+                        Space.xs,
+                        7,
                       ),
                     ),
                     onChanged: (_) => setState(() => _findIndex = 0),
@@ -1257,7 +1276,7 @@ class PageEditorState extends State<PageEditor> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   SizedBox(
-                    width: 24,
+                    width: btnSize,
                     child: Center(
                       child: Icon(AppIcons.edit, size: 16, color: colors.text3),
                     ),
@@ -1283,9 +1302,11 @@ class PageEditorState extends State<PageEditor> {
                         focusedBorder: InputBorder.none,
                         filled: false,
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 6,
+                        contentPadding: const EdgeInsets.fromLTRB(
+                          Space.xs,
+                          5,
+                          Space.xs,
+                          7,
                         ),
                       ),
                     ),
@@ -1621,10 +1642,12 @@ class PageEditorState extends State<PageEditor> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Space.s),
                       child: Center(
-                        child: OpticalText(
+                        child: Text(
                           status,
+                          maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.visible,
+                          textHeightBehavior: FontTokens.buttonTextHeightBehavior,
                           style: AppText.caption.buttonStyle.copyWith(
                             color: _session.lastError != null
                                 ? colors.danger
@@ -1722,7 +1745,7 @@ class PageEditorState extends State<PageEditor> {
     final doc = _session.doc;
     final m = Metrics.of(context);
     final desktop = m == Metrics.desktop;
-    final leftAxis = desktop ? EditorType.gutterWidth : EditorType.mobileGutterWidth;
+    final sidePad = desktop ? EditorType.gutterWidth : EditorType.mobileGutterWidth;
     Widget quiet(
       String label,
       IconData icon,
@@ -1772,17 +1795,17 @@ class PageEditorState extends State<PageEditor> {
           if (doc.coverColor != null)
             Padding(
               padding: EdgeInsets.fromLTRB(
-                leftAxis,
+                sidePad,
                 Space.l,
-                desktop ? Space.l : Space.m,
+                sidePad,
                 Space.s,
               ),
               child: _cover(colors, doc.coverColor!),
             ),
           Padding(
             padding: EdgeInsets.only(
-              left: leftAxis,
-              right: desktop ? Space.l : Space.m,
+              left: sidePad,
+              right: sidePad,
               top: doc.coverColor == null ? Space.xxl + 4 : Space.s,
               bottom: Space.m,
             ),
@@ -1818,9 +1841,9 @@ class PageEditorState extends State<PageEditor> {
                   opacity: showMetaControls ? 1.0 : 0.0,
                   duration: Motion.hover,
                   child: Transform.translate(
-                    // Shift left by the 6px pill padding so the leading icon sits
-                    // dead-flush on leftAxis with Cover, Title, and Body blocks.
-                    offset: const Offset(-6, 0),
+                    // Shift left by 6px pill padding + 2px glyph sidebearing so
+                    // the leading icon stroke aligns dead-flush with Cover & Title.
+                    offset: const Offset(-8, 0),
                     child: Wrap(
                       spacing: 2,
                       runSpacing: 2,

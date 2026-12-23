@@ -56,7 +56,7 @@ class SettingsPageState extends State<SettingsPage> {
               onPressed: () => _appLock(lock, AppLockAction.change),
               child: Text(context.t('修改 PIN', 'Change PIN')),
             ),
-          Switch(
+          AlignedSwitch(
             key: const Key('settingsAppLockSwitch'),
             value: lock.enabled,
             onChanged: (_) =>
@@ -101,7 +101,7 @@ class SettingsPageState extends State<SettingsPage> {
         title: title,
         subtitle: subtitle,
         onTap: onChanged == null ? null : () => onChanged(!value),
-        trailing: Switch(value: value, onChanged: onChanged),
+        trailing: AlignedSwitch(value: value, onChanged: onChanged),
       );
     }
 
@@ -122,7 +122,7 @@ class SettingsPageState extends State<SettingsPage> {
         subtitle: subtitle,
         danger: danger,
         onTap: onTap,
-        trailing: Icon(AppIcons.chevronRight, size: 20, color: colors.text3),
+        trailing: AlignedChevron(size: 20, color: colors.text3),
       );
     }
 
@@ -239,9 +239,8 @@ class SettingsPageState extends State<SettingsPage> {
                   ? context.t('未设置 · 窗口背景使用纯色', 'None · Solid tonal canvas')
                   : _baseName(sync.appSettings.wallpaperPath!),
               stackTrailing: narrow,
-              trailing: Wrap(
-                spacing: Space.xs,
-                children: [
+              trailing: () {
+                final btns = <Widget>[
                   if (sync.appSettings.wallpaperPath != null)
                     TextButton(
                       key: const Key('settingsWallpaperClear'),
@@ -272,8 +271,19 @@ class SettingsPageState extends State<SettingsPage> {
                           : context.t('更换', 'Change'),
                     ),
                   ),
-                ],
-              ),
+                ];
+                return narrow
+                    ? Wrap(spacing: Space.s, runSpacing: Space.xs, children: btns)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < btns.length; i++) ...[
+                            if (i > 0) const SizedBox(width: Space.s),
+                            btns[i],
+                          ],
+                        ],
+                      );
+              }(),
             ),
         ],
       ),
@@ -618,10 +628,8 @@ class SettingsPageState extends State<SettingsPage> {
                   : context.t('版本检查与热更新', 'Check & Apply Hot Update'),
               subtitle: subParts.join(' · '),
               stackTrailing: narrow,
-              trailing: Wrap(
-                spacing: Space.s,
-                runSpacing: Space.xs,
-                children: [
+              trailing: () {
+                final btns = <Widget>[
                   if (kIsWeb)
                     OutlinedButton(
                       key: const Key('settingsWebHotReload'),
@@ -661,8 +669,19 @@ class SettingsPageState extends State<SettingsPage> {
                             : context.t('立即热更新', 'Update now'),
                       ),
                     ),
-                ],
-              ),
+                ];
+                return narrow
+                    ? Wrap(spacing: Space.s, runSpacing: Space.xs, children: btns)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < btns.length; i++) ...[
+                            if (i > 0) const SizedBox(width: Space.s),
+                            btns[i],
+                          ],
+                        ],
+                      );
+              }(),
             ),
             if (downloading)
               Padding(
@@ -703,7 +722,7 @@ class SettingsPageState extends State<SettingsPage> {
                   );
                   setState(() {});
                 },
-                trailing: Switch(
+                trailing: AlignedSwitch(
                   value: sync.appSettings.autoUpdateCheck,
                   onChanged: (v) async {
                     await sync.appSettings.setAutoUpdateCheck(v);
@@ -1481,11 +1500,13 @@ class _SettingRow extends StatelessWidget {
                     padding: EdgeInsets.only(left: m.leadTile + m.leadGap),
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: trailing!,
-                      ),
+                      child: trailing is Wrap
+                          ? trailing!
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: trailing!,
+                            ),
                     ),
                   ),
                 ],

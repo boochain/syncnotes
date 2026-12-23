@@ -194,12 +194,18 @@ class AppSidebar extends StatelessWidget {
       );
     }
     return Padding(
-      // Shared sidebar alignment grid: surfaces x=10, glyphs x=20, labels x=50, account name x=62.
-      padding: EdgeInsets.fromLTRB(wide ? 20 : Space.m + Space.l, Space.m + 2, wide ? Space.s : Space.m, Space.s),
+      // Strict desktop sidebar 3-line grid: surfaces x=10..249, labels x=50
+      // (avatar 10..42 + 8px gap = 50, matching Search & nav items' 10+10+20+10=50).
+      padding: EdgeInsets.fromLTRB(
+        wide ? Space.m - 2 : Space.m + Space.l,
+        Space.m + 2,
+        wide ? Space.m - 2 : Space.m,
+        Space.s,
+      ),
       child: Row(
         children: [
           avatar,
-          const SizedBox(width: Space.m - 2),
+          SizedBox(width: wide ? Space.s : Space.m - 2),
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -270,11 +276,14 @@ class AppSidebar extends StatelessWidget {
               onPressed: onToggleTheme!,
             ),
           if (wide)
-            _iconButton(
-              key: const Key('sidebarToggle'),
-              tooltip: context.t('收起侧边栏 (Ctrl+\\)', 'Collapse sidebar (Ctrl+\\)'),
-              icon: AppIcons.sidebarCollapse,
-              onPressed: onToggleCollapsed,
+            Transform.translate(
+              offset: const Offset(4, 0),
+              child: _iconButton(
+                key: const Key('sidebarToggle'),
+                tooltip: context.t('收起侧边栏 (Ctrl+\\)', 'Collapse sidebar (Ctrl+\\)'),
+                icon: AppIcons.sidebarCollapse,
+                onPressed: onToggleCollapsed,
+              ),
             ),
         ],
       ),
@@ -335,12 +344,15 @@ class AppSidebar extends StatelessWidget {
             ),
           ),
           if (onCreatePage != null)
-            _iconButton(
-              key: const Key('sidebarNewPage'),
-              tooltip: context.t('新建页面', 'New page'),
-              icon: AppIcons.add,
-              onPressed: onCreatePage!,
-              size: 26,
+            Transform.translate(
+              offset: Offset(wide ? 4 : 0, 0),
+              child: _iconButton(
+                key: const Key('sidebarNewPage'),
+                tooltip: context.t('新建页面', 'New page'),
+                icon: AppIcons.add,
+                onPressed: onCreatePage!,
+                size: 26,
+              ),
             ),
         ],
       ),

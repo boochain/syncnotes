@@ -13,6 +13,8 @@ import 'package:syncnotes/theme/app_icons.dart';
 import 'package:syncnotes/theme/motion.dart';
 import 'package:syncnotes/theme/theme.dart';
 import 'package:syncnotes/theme/typography.dart';
+import 'package:syncnotes/widgets/app_shell.dart';
+import 'package:syncnotes/widgets/destination.dart';
 import 'package:syncnotes/widgets/item_card.dart';
 
 void main() {
@@ -342,9 +344,16 @@ void main() {
       await tester.tap(find.byKey(const Key('inboxItem-p1')));
       await tester.pumpAndSettle();
 
+      final editorRect = tester.getRect(find.byKey(const Key('pageNoteEditor')));
       final titleRect = tester.getRect(find.byKey(const Key('noteTitle')));
       final bodyRect = tester.getRect(find.byKey(const Key('noteBody')));
       expect(bodyRect.left, closeTo(titleRect.left, 0.5), reason: 'Body must share left axis with Title at $size');
+      expect(bodyRect.right, closeTo(titleRect.right, 0.5), reason: 'Body must share right axis with Title at $size');
+      expect(
+        (bodyRect.left + bodyRect.right) / 2,
+        closeTo(editorRect.center.dx, 0.5),
+        reason: 'Note text column must be horizontally centered inside editor pane at $size',
+      );
 
       final bulletRect = tester.getRect(find.byKey(const Key('blockText-b2')));
       final todoRect = tester.getRect(find.byKey(const Key('blockText-b3')));
@@ -407,5 +416,50 @@ void main() {
     final titleRect = tester.getRect(find.byKey(const Key('taskTitle')));
     final planRect = tester.getRect(find.byKey(const Key('taskPlan')));
     expect(planRect.left, closeTo(titleRect.left, 0.5));
+  });
+
+  testWidgets('Settings hot-update row keeps readable width after narrow->wide resize', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+      ..ready = true
+      ..session = Session(
+        serverUrl: 'http://127.0.0.1:7700',
+        userId: 'u1',
+        username: 'ben',
+        accessToken: 'a',
+        accessExpiresAt: 0,
+        refreshToken: 'r',
+        deviceId: 'd1',
+        deviceName: 'Test',
+      )
+      ..status = SyncStatus.offline;
+    addTearDown(sync.dispose);
+    await tester.pumpWidget(
+      SyncNotesApp(
+        key: const ValueKey('settingsResize'),
+        themeMode: ThemeMode.dark,
+        prefs: prefs,
+        controller: sync,
+        pollInterval: Duration.zero,
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.state<AppShellState>(find.byType(AppShell)).select(ShellDestination.settings);
+    await tester.pumpAndSettle();
+
+    // Resize narrow -> wide and verify title text inside settingsHotUpdateRow is never squished.
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('settingsHotUpdateRow'));
+    expect(row, findsOneWidget);
+    final titleFinder = find.descendant(of: row, matching: find.byType(Text)).first;
+    final titleRect = tester.getRect(titleFinder);
+    expect(titleRect.width, greaterThanOrEqualTo(100));
+    expect(titleRect.height, lessThanOrEqualTo(30));
   });
 }
