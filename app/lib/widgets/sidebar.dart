@@ -169,6 +169,7 @@ class AppSidebar extends StatelessWidget {
       size: 32,
       statusColor: dot,
       statusRingColor: colors.sidebar,
+      showTooltip: wide,
       onTap: onAvatarTap,
     );
     if (collapsed) {

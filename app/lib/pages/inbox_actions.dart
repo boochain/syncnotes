@@ -46,6 +46,8 @@ void showFileSaveSnackBar(
   }
   messenger.showSnackBar(
     SnackBar(
+      persist: false,
+      duration: const Duration(seconds: 4),
       content: Text(res.message),
       action: action,
     ),
@@ -239,6 +241,8 @@ Future<void> toggleItemDone(BuildContext context, SyncController sync, Item item
   messenger?.hideCurrentSnackBar();
   messenger?.showSnackBar(
     SnackBar(
+      persist: false,
+      duration: const Duration(seconds: 4),
       content: Text(
         was
             ? context.t('已标为未完成', 'Marked incomplete')

@@ -1368,12 +1368,67 @@ class PageEditorState extends State<PageEditor> {
               ),
               const SizedBox(width: Space.xs),
               Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < crumbs.length; i++) ...[
-                        if (i > 0)
+                child: crumbs.length <= 1
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Space.xs,
+                          vertical: Space.xs,
+                        ),
+                        child: Text(
+                          crumbs.isEmpty ? '' : crumbs.first.displayTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body.style.copyWith(color: colors.text),
+                        ),
+                      )
+                    : Row(
+                        children: [
+                          for (var i = 0; i < crumbs.length - 1; i++) ...[
+                            if (i > 0)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: Space.xs,
+                                ),
+                                child: Text(
+                                  '/',
+                                  style: AppText.body.style.copyWith(
+                                    color: colors.text3,
+                                  ),
+                                ),
+                              ),
+                            Flexible(
+                              flex: 0,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: m == Metrics.desktop ? 140 : 84,
+                                ),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(m.controlRadius),
+                                  onTap: () {
+                                    final item = crumbs[i];
+                                    if (item.type == 'page' ||
+                                        item.type == 'note') {
+                                      widget.onOpenPage?.call(item);
+                                    }
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: Space.xs,
+                                      vertical: Space.xs,
+                                    ),
+                                    child: Text(
+                                      crumbs[i].displayTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppText.body.style.copyWith(
+                                        color: colors.text2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: Space.xs,
@@ -1385,37 +1440,24 @@ class PageEditorState extends State<PageEditor> {
                               ),
                             ),
                           ),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(m.controlRadius),
-                          onTap: i == crumbs.length - 1
-                              ? null
-                              : () {
-                                  final item = crumbs[i];
-                                  if (item.type == 'page' ||
-                                      item.type == 'note') {
-                                    widget.onOpenPage?.call(item);
-                                  }
-                                },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: Space.xs,
-                              vertical: Space.xs,
-                            ),
-                            child: Text(
-                              crumbs[i].displayTitle,
-                              maxLines: 1,
-                              style: AppText.body.style.copyWith(
-                                color: i == crumbs.length - 1
-                                    ? colors.text
-                                    : colors.text2,
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: Space.xs,
+                                vertical: Space.xs,
+                              ),
+                              child: Text(
+                                crumbs.last.displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.body.style.copyWith(
+                                  color: colors.text,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                        ],
+                      ),
               ),
               const SizedBox(width: Space.s),
               Tooltip(

@@ -1012,13 +1012,55 @@ class FrostPauseScope extends InheritedWidget {
   bool updateShouldNotify(FrostPauseScope oldWidget) => oldWidget.paused != paused;
 }
 
+/// Owner-tracked mobile app-bar subtitle controller.
+///
+/// Prevents an outgoing destination still finishing its [SharedAxisSwitcher]
+/// exit animation from overwriting or clearing the newly mounted destination's
+/// status subtitle.
+class PhoneStatusController extends ValueNotifier<Widget?> {
+  PhoneStatusController() : super(null);
+
+  bool _disposed = false;
+  Object? _owner;
+
+  void claim(Object owner, Widget status) {
+    if (_disposed) return;
+    _owner = owner;
+    super.value = status;
+  }
+
+  void updateIfOwner(Object owner, Widget status) {
+    if (_disposed || !identical(_owner, owner)) return;
+    super.value = status;
+  }
+
+  void release(Object owner) {
+    if (_disposed || !identical(_owner, owner)) return;
+    _owner = null;
+    super.value = null;
+  }
+
+  @override
+  set value(Widget? newValue) {
+    if (_disposed) return;
+    super.value = newValue;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _owner = null;
+    super.dispose();
+  }
+}
+
 /// Provided by the narrow app shell: the page header publishes its status line
 /// here and the shell shows it as the app bar subtitle.
 class ShellStatusScope extends InheritedWidget {
   const ShellStatusScope({super.key, required this.notifier, required super.child});
-  final ValueNotifier<Widget?> notifier;
+  final PhoneStatusController notifier;
 
-  static ValueNotifier<Widget?>? maybeOf(BuildContext context) =>
+  static PhoneStatusController? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ShellStatusScope>()?.notifier;
 
   @override
@@ -1027,7 +1069,7 @@ class ShellStatusScope extends InheritedWidget {
 
 class _StatusPublisher extends StatefulWidget {
   const _StatusPublisher({required this.notifier, required this.status});
-  final ValueNotifier<Widget?> notifier;
+  final PhoneStatusController notifier;
   final Widget status;
 
   @override
@@ -1035,31 +1077,41 @@ class _StatusPublisher extends StatefulWidget {
 }
 
 class _StatusPublisherState extends State<_StatusPublisher> {
-  void _publish() {
+  void _claim() {
     final status = widget.status;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.notifier.value = status;
+      if (mounted) widget.notifier.claim(this, status);
+    });
+  }
+
+  void _update() {
+    final status = widget.status;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.notifier.updateIfOwner(this, status);
     });
   }
 
   @override
   void initState() {
     super.initState();
-    _publish();
+    _claim();
   }
 
   @override
   void didUpdateWidget(_StatusPublisher oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _publish();
+    if (oldWidget.notifier != widget.notifier) {
+      _claim();
+    } else {
+      _update();
+    }
   }
 
   @override
   void dispose() {
     final n = widget.notifier;
-    final mine = widget.status;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(n.value, mine)) n.value = null;
+      n.release(this);
     });
     super.dispose();
   }

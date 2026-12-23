@@ -27,6 +27,8 @@ void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String
   messenger?.showSnackBar(
     SnackBar(
       key: const Key('trashUndoBar'),
+      persist: false,
+      duration: const Duration(seconds: 4),
       content: Text(
         list.length == 1
             ? context.t('已移入回收站', 'Moved to Trash')

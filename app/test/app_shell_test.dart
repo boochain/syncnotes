@@ -153,4 +153,29 @@ void main() {
     expect(ShellDestination.transfers.label, '传输');
     expect(ShellDestination.settings.label, '设置');
   });
+
+  testWidgets('narrow phone keeps Transfers subtitle after switching from Tasks', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false, pollInterval: Duration.zero));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('openDrawer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sidebarTasks')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('openDrawer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sidebarTransfers')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: find.byKey(const Key('narrowTitle')), matching: find.textContaining('进行中')),
+      findsOneWidget,
+    );
+  });
 }

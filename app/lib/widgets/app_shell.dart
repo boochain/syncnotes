@@ -56,7 +56,7 @@ class AppShell extends StatefulWidget {
 }
 
 class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  final _PhoneStatusNotifier _phoneStatus = _PhoneStatusNotifier();
+  final PhoneStatusController _phoneStatus = PhoneStatusController();
 
   ShellDestination _dest = ShellDestination.inbox;
   bool _collapsed = false;
@@ -300,6 +300,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
       return;
     }
     _flushActiveEditor();
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     _assignFreshEditorKey(entry);
     setState(() {
       if (push) {
@@ -337,6 +338,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 
   void _popTopEditor() {
     if (_editorStack.isEmpty) return;
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() {
       _editorStack.removeLast();
       if (_editorStack.isNotEmpty) {
@@ -350,6 +352,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     final hadEditor = _editorStack.isNotEmpty;
     if (dest == _dest && _wide && !hadEditor) return;
     if (hadEditor) _flushActiveEditor();
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     OpenOrigin.last = null;
     setState(() {
       _dest = dest;
@@ -935,23 +938,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
 }
 
 enum _EditorKind { page, calendar, task }
-
-class _PhoneStatusNotifier extends ValueNotifier<Widget?> {
-  _PhoneStatusNotifier() : super(null);
-  bool _disposed = false;
-
-  @override
-  set value(Widget? newValue) {
-    if (_disposed) return;
-    super.value = newValue;
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
-}
 
 class _EditorEntry {
   const _EditorEntry(this.kind, this.itemId);

@@ -86,6 +86,7 @@ class UserAvatar extends StatelessWidget {
     this.statusColor,
     this.statusRingColor,
     this.showEditBadge = false,
+    this.showTooltip = true,
     this.onTap,
   });
 
@@ -96,6 +97,7 @@ class UserAvatar extends StatelessWidget {
   final Color? statusColor;
   final Color? statusRingColor;
   final bool showEditBadge;
+  final bool showTooltip;
   final VoidCallback? onTap;
 
   @override
@@ -174,13 +176,21 @@ class UserAvatar extends StatelessWidget {
     }
 
     if (onTap == null) return circle;
+    final tappable = InkWell(
+      onTap: onTap,
+      customBorder: const CircleBorder(),
+      child: circle,
+    );
+    if (!showTooltip) {
+      return Semantics(
+        button: true,
+        label: context.t('设置头像', 'Customize avatar'),
+        child: tappable,
+      );
+    }
     return Tooltip(
       message: context.t('设置头像', 'Customize avatar'),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: circle,
-      ),
+      child: tappable,
     );
   }
 

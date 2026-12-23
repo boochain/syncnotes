@@ -654,6 +654,8 @@ class TasksPageState extends State<TasksPage> {
     messenger?.hideCurrentSnackBar();
     messenger?.showSnackBar(
       SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 4),
         content: Text(
           was
               ? context.t('已标为未完成', 'Marked incomplete')
@@ -925,7 +927,7 @@ class TasksPageState extends State<TasksPage> {
       children: [
         Row(
           children: [
-            const SizedBox(width: 96),
+            const SizedBox(width: 96 + Space.m),
             Expanded(
               child: Row(
                 children: [
@@ -952,6 +954,7 @@ class TasksPageState extends State<TasksPage> {
                     style: AppText.caption.style.copyWith(color: colors.text),
                   ),
                 ),
+                const SizedBox(width: Space.m),
                 Expanded(
                   child: Semantics(
                     label:

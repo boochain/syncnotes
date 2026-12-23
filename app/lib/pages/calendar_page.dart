@@ -1752,6 +1752,18 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           return na.compareTo(nb);
         });
     final totals = subscriptionTotals(entries, today);
+    if (entries.isEmpty) {
+      return EmptyState(
+        key: const Key('calendarSubscriptions'),
+        icon: AppIcons.calendar(),
+        title: tr('还没有订阅记录', 'No subscriptions yet'),
+        message: tr(
+          '点击「新建 → 订阅」，集中跟踪周期续费、下次扣费日与月度开销。',
+          'Tap New → Subscription to track recurring renewals, next charge dates, and monthly spend.',
+        ),
+        tint: 'calendar',
+      );
+    }
     return Column(
       key: const Key('calendarSubscriptions'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1831,6 +1843,18 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       final c = rank(da).compareTo(rank(db));
       return c != 0 ? c : a.title.compareTo(b.title);
     });
+    if (entries.isEmpty) {
+      return EmptyState(
+        key: const Key('calendarCountdowns'),
+        icon: AppIcons.flag,
+        title: tr('还没有倒数或重要日', 'No countdowns or important days'),
+        message: tr(
+          '点击「新建 → 倒数 / 重要日」，记录纪念日、生日与重要截止倒计时。',
+          'Tap New → Countdown or Important Day to track anniversaries and key deadlines.',
+        ),
+        tint: 'calendar',
+      );
+    }
     return ListView.builder(
       key: const Key('calendarCountdowns'),
       itemCount: entries.length,
