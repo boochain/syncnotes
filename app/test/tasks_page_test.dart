@@ -28,7 +28,7 @@ void main() {
 
     expect(find.byKey(const Key('pageTasks')), findsOneWidget);
     expect(find.byKey(const Key('taskList-today')), findsOneWidget);
-    expect(find.byKey(const Key('taskList-atRisk')), findsOneWidget);
+    expect(find.byKey(const Key('taskList-atRisk')), findsNothing);
     expect(find.textContaining('任务仪表盘将在后续里程碑接入'), findsNothing);
     expect(find.byKey(const Key('taskEmpty')), findsOneWidget);
   });

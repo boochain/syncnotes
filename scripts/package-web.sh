@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 if [ "${1-}" = "--build" ]; then
-  (cd app && flutter pub get && flutter build web --wasm --release)
+  (cd app && flutter pub get && flutter build web --wasm --release --no-web-resources-cdn)
 fi
 
 WEB="app/build/web"

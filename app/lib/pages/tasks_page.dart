@@ -194,7 +194,7 @@ class TasksPageState extends State<TasksPage> {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.fromLTRB(Space.m, Space.xs, Space.xl, Space.xs),
                       children: [
-                        for (final list in SmartList.values)
+                        for (final list in _visibleLists)
                           Padding(
                             padding: const EdgeInsets.only(right: Space.xs + 2),
                             child: _RailItem(
@@ -284,7 +284,7 @@ class TasksPageState extends State<TasksPage> {
                         style: AppText.label.style.copyWith(color: colors.text3),
                       ),
                     ),
-                    for (final list in SmartList.values) ...[
+                    for (final list in _visibleLists) ...[
                       if (list == SmartList.incomplete) const SizedBox(height: Space.m),
                       _RailItem(
                         key: Key('taskList-${list.name}'),
@@ -333,6 +333,17 @@ class TasksPageState extends State<TasksPage> {
       },
     );
   }
+
+  static const _visibleLists = <SmartList>[
+    SmartList.overview,
+    SmartList.today,
+    SmartList.upcoming,
+    SmartList.overdue,
+    SmartList.inProgress,
+    SmartList.incomplete,
+    SmartList.done,
+    SmartList.milestone,
+  ];
 
   static IconData _listIcon(SmartList list) => switch (list) {
     SmartList.overview => AppIcons.overview,
@@ -587,7 +598,6 @@ class TasksPageState extends State<TasksPage> {
       stat('taskCard-overdue', context.t('逾期', 'Overdue'), c.overdue, SmartList.overdue, danger: true),
       stat('taskCard-today', context.t('今天', 'Today'), c.today, SmartList.today),
       stat('taskCard-inProgress', context.t('进行中', 'In progress'), c.inProgress, SmartList.inProgress),
-      stat('taskCard-atRisk', context.t('有风险', 'At risk'), c.atRisk, SmartList.atRisk, warn: true),
       stat('taskCard-weekDone', context.t('本周完成', 'Done this week'), c.completedThisWeek, SmartList.done),
     ];
     final summaryText = Column(
@@ -735,7 +745,6 @@ class TasksPageState extends State<TasksPage> {
       if (task.items.isNotEmpty)
         tr('子任务 ${task.items.where((i) => i.done).length}/${task.items.length}', 'Subtasks ${task.items.where((i) => i.done).length}/${task.items.length}'),
       if (task.milestone) tr('里程碑', 'Milestone'),
-      if (health == TaskHealth.atRisk) healthLabel(health),
       for (final t in taskTags(task)) '#$t',
     ].take(3).toList();
     final ringColor = switch (health) {

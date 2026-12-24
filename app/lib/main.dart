@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'platform/bootstrap.dart';
+import 'sync/settings_prefs.dart';
+import 'theme/font_loader.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +22,12 @@ Future<void> main() async {
     unawaited(BrowserContextMenu.disableContextMenu());
   }
   final prefs = await SharedPreferences.getInstance();
+  final fontPreset = AppSettings(prefs).fontPreset();
   await preparePlatform(prefs);
+  // Load only the primary Regular weight before frame 1 so Web first paint
+  // never stalls on ~22 MB of extra weights / secondary font families.
+  await AppFonts.ensurePrimaryLoaded(fontPreset);
   runApp(SyncNotesApp(prefs: prefs));
+  unawaited(AppFonts.loadSecondaryWeights(fontPreset));
   unawaited(postRunPlatform(prefs));
 }

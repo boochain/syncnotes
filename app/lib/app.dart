@@ -15,6 +15,7 @@ import 'sync/app_lock.dart';
 import 'sync/controller.dart';
 import 'sync/settings_prefs.dart';
 import 'theme/colors.dart';
+import 'theme/font_loader.dart';
 import 'theme/motion.dart';
 import 'theme/theme.dart';
 import 'theme/typography.dart';
@@ -89,6 +90,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   void setFontPreset(AppFontPreset preset) {
     FontTokens.activePreset = preset;
     setState(() => _fontPreset = preset);
+    unawaited(AppFonts.ensureFullLoaded(preset));
     final prefs = widget.prefs ?? controller?.prefs;
     if (prefs != null) {
       AppSettings(prefs).setFontPreset(preset);

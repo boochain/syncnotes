@@ -17,6 +17,7 @@ import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import '../widgets/countdown_widgets.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/ui.dart';
 
@@ -270,9 +271,7 @@ class CalendarEditorState extends State<CalendarEditor> {
     final today = DateTime.now();
     final nextCharge = _entry.role == CalendarRole.subscription ? subscriptionNextCharge(_entry, today) : null;
     final status = _entry.role == CalendarRole.subscription ? subscriptionStatus(_entry, today) : null;
-    final count = (_entry.role == CalendarRole.countdown || _entry.role == CalendarRole.important)
-        ? countDisplay(_entry, today)
-        : null;
+    final count = _entry.countdownEnabled ? countDisplay(_entry, today) : null;
     final size = MediaQuery.sizeOf(context);
     final m = Metrics.of(context);
     final desktop = m == Metrics.desktop;
@@ -495,7 +494,7 @@ class CalendarEditorState extends State<CalendarEditor> {
               ),
               if (_entry.role == CalendarRole.event) _eventRecur(colors),
               if (_entry.role == CalendarRole.subscription) _billing(colors, status),
-              if (_entry.role == CalendarRole.countdown || _entry.role == CalendarRole.important) _count(colors),
+              _countdownSection(colors),
               const SizedBox(height: Space.m),
               Text(tr('备注', 'Notes'), style: AppText.caption.style.copyWith(color: colors.text3)),
               const SizedBox(height: Space.xs),
@@ -735,13 +734,50 @@ class CalendarEditorState extends State<CalendarEditor> {
     );
   }
 
+  Widget _countdownSection(AppColors colors) {
+    final enabled = _entry.countdownEnabled;
+    final count = _entry.count ??
+        CountInfo(
+          enabled: enabled,
+          mode: _entry.role == CalendarRole.event ? CountMode.countdown : CountMode.both,
+          repeatYearly: _entry.recur.freq == RecurFreq.yearly,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: Space.s),
+        _toggle(
+          colors,
+          key: const Key('calendarCountdownToggle'),
+          label: tr('开启倒计时', 'Enable countdown'),
+          value: enabled,
+          onChanged: (v) {
+            setState(() {
+              _entry = _entry.copyWith(
+                count: count.copyWith(
+                  enabled: v,
+                  repeatYearly: _entry.recur.freq == RecurFreq.yearly || count.repeatYearly,
+                ),
+              );
+            });
+            unawaited(flush());
+          },
+        ),
+        if (enabled) ...[
+          CountdownEditorPreview(entry: _entry),
+          _count(colors),
+        ],
+      ],
+    );
+  }
+
   Widget _count(AppColors colors) {
     final count = _entry.count ?? const CountInfo();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: Space.m),
-        Text(tr('倒数', 'Countdown'), style: AppText.caption.style.copyWith(color: colors.text3)),
+        Text(tr('倒计时方式', 'Countdown mode'), style: AppText.caption.style.copyWith(color: colors.text3)),
         const SizedBox(height: Space.xs),
         Wrap(
           spacing: Space.s,
@@ -754,37 +790,38 @@ class CalendarEditorState extends State<CalendarEditor> {
                 showCheckmark: false,
                 label: Text(switch (mode) {
                   CountMode.both => tr('倒数与累计', 'Countdown & Elapsed'),
-                  CountMode.countdown => tr('倒数', 'Countdown'),
+                  CountMode.countdown => tr('倒计时', 'Countdown'),
                   CountMode.countup => tr('累计', 'Elapsed'),
                 }),
                 selected: count.mode == mode,
                 onSelected: (_) {
-                  setState(() => _entry = _entry.copyWith(count: CountInfo(mode: mode, repeatYearly: count.repeatYearly, showAge: count.showAge)));
+                  setState(() => _entry = _entry.copyWith(count: count.copyWith(enabled: true, mode: mode)));
                   unawaited(flush());
                 },
               ),
           ],
         ),
-        _toggle(
-          colors,
-          label: tr('每年重复', 'Repeat yearly'),
-          value: count.repeatYearly || _entry.recur.freq == RecurFreq.yearly,
-          onChanged: (v) {
-            setState(() {
-              _entry = _entry.copyWith(
-                count: CountInfo(mode: count.mode, repeatYearly: v, showAge: count.showAge),
-                recur: v ? const RecurRule(freq: RecurFreq.yearly) : const RecurRule(),
-              );
-            });
-            unawaited(flush());
-          },
-        ),
+        if (_entry.role != CalendarRole.event)
+          _toggle(
+            colors,
+            label: tr('每年重复', 'Repeat yearly'),
+            value: count.repeatYearly || _entry.recur.freq == RecurFreq.yearly,
+            onChanged: (v) {
+              setState(() {
+                _entry = _entry.copyWith(
+                  count: count.copyWith(enabled: true, repeatYearly: v),
+                  recur: v ? const RecurRule(freq: RecurFreq.yearly) : const RecurRule(),
+                );
+              });
+              unawaited(flush());
+            },
+          ),
         _toggle(
           colors,
           label: tr('显示岁数', 'Show age / years'),
           value: count.showAge,
           onChanged: (v) {
-            setState(() => _entry = _entry.copyWith(count: CountInfo(mode: count.mode, repeatYearly: count.repeatYearly, showAge: v)));
+            setState(() => _entry = _entry.copyWith(count: count.copyWith(enabled: true, showAge: v)));
             unawaited(flush());
           },
         ),
@@ -817,8 +854,9 @@ class CalendarEditorState extends State<CalendarEditor> {
     );
   }
 
-  Widget _toggle(AppColors colors, {required String label, required bool value, required ValueChanged<bool> onChanged}) {
+  Widget _toggle(AppColors colors, {Key? key, required String label, required bool value, required ValueChanged<bool> onChanged}) {
     return ListTile(
+      key: key,
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: AppText.body.style.copyWith(color: colors.text)),
       trailing: AlignedSwitch(value: value, onChanged: onChanged, adaptive: true),

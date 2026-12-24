@@ -25,7 +25,7 @@ CalendarRole? parseCalendarRole(String? raw) {
     'event' || '普通日程' || '日程' => CalendarRole.event,
     'subscription' || 'sub' || '会员订阅' || '订阅' => CalendarRole.subscription,
     'important' || '重要日期' || '重要' => CalendarRole.important,
-    'countdown' || '倒数日' || '倒数' || 'countup' => CalendarRole.countdown,
+    'countdown' || '倒数日' || '倒数' || '倒计时' || 'countup' => CalendarRole.countdown,
     _ => null,
   };
 }
@@ -41,7 +41,7 @@ String calendarRoleLabel(CalendarRole role) => switch (role) {
       CalendarRole.event => tr('普通日程', 'Event'),
       CalendarRole.subscription => tr('会员订阅', 'Subscription'),
       CalendarRole.important => tr('重要日期', 'Important Date'),
-      CalendarRole.countdown => tr('倒数日', 'Countdown'),
+      CalendarRole.countdown => tr('倒计时', 'Countdown'),
     };
 
 RecurFreq parseRecurFreq(String? raw) {
@@ -260,11 +260,13 @@ class BillingInfo {
 
 class CountInfo {
   const CountInfo({
+    this.enabled = true,
     this.mode = CountMode.both,
     this.repeatYearly = false,
     this.showAge = false,
   });
 
+  final bool enabled;
   final CountMode mode;
   final bool repeatYearly;
   final bool showAge;
@@ -273,6 +275,7 @@ class CountInfo {
     if (raw is! Map) return const CountInfo();
     final map = raw.cast<String, dynamic>();
     return CountInfo(
+      enabled: map['enabled'] != false,
       mode: parseCountMode(map['mode'] as String?),
       repeatYearly: map['repeat_yearly'] == true,
       showAge: map['show_age'] == true,
@@ -280,10 +283,24 @@ class CountInfo {
   }
 
   Map<String, dynamic> toJson() => {
+        'enabled': enabled,
         'mode': countModeWire(mode),
         'repeat_yearly': repeatYearly,
         'show_age': showAge,
       };
+
+  CountInfo copyWith({
+    bool? enabled,
+    CountMode? mode,
+    bool? repeatYearly,
+    bool? showAge,
+  }) =>
+      CountInfo(
+        enabled: enabled ?? this.enabled,
+        mode: mode ?? this.mode,
+        repeatYearly: repeatYearly ?? this.repeatYearly,
+        showAge: showAge ?? this.showAge,
+      );
 }
 
 /// A first-class calendar record parsed from a sync item.
@@ -333,6 +350,12 @@ class CalendarEntry {
   final Item? item;
 
   bool get isCalendar => true;
+
+  /// True when this calendar entry should appear in live countdown surfaces
+  /// (either a dedicated countdown/important entry, or an ordinary schedule
+  /// with countdown explicitly enabled).
+  bool get countdownEnabled =>
+      count?.enabled ?? (role == CalendarRole.countdown || role == CalendarRole.important);
 
   static CalendarEntry? fromItem(Item item) {
     if (item.type != calendarItemType && item.type != 'event') return null;

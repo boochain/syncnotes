@@ -228,6 +228,23 @@ void main() {
     expect(find.byKey(const Key('calendarTitleField')), findsOneWidget);
     final created = sync.items.values.where((i) => i.type == calendarItemType).toList();
     expect(created, isNotEmpty);
+
+    // Enable countdown on the ordinary schedule and verify it appears both on
+    // the Calendar home page and the dedicated Countdown view.
+    await tester.ensureVisible(find.byKey(const Key('calendarCountdownToggle')));
+    await tester.tap(find.byKey(const Key('calendarCountdownToggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('calendarCountdownPreview')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('calendarEditorBack')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('calendarHomeCountdowns')), findsOneWidget);
+    expect(find.byKey(Key('homeCountdown-${created.first.id}')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('calendarHomeCountdownsAll')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('calendarCountdowns')), findsOneWidget);
+    expect(find.byKey(Key('countdownCard-${created.first.id}')), findsOneWidget);
     expect(CalendarEntry.fromItem(created.first)?.notes, isNull);
   });
 

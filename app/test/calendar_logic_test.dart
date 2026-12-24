@@ -322,6 +322,102 @@ void main() {
       expect(d.label, '还有 6 天');
       expect(d.age, 26);
     });
+
+    test('liveCountdown adapts units automatically across months, days, hours, minutes, seconds', () {
+      final base = DateTime(2026, 12, 24, 12, 0, 0);
+
+      // >= 1 month: 月 天 时 分 秒
+      final monthsOut = CalendarEntry(
+        id: 'm1',
+        title: '上线里程碑',
+        role: CalendarRole.event,
+        allDay: false,
+        startDate: DateTime(2027, 2, 28),
+        startTime: '15:30',
+        count: const CountInfo(enabled: true, mode: CountMode.countdown),
+      );
+      final lm = liveCountdown(monthsOut, base)!;
+      expect(lm.isPast, isFalse);
+      expect(lm.totalMonths, 2);
+      expect(lm.days, 4);
+      expect(lm.hours, 3);
+      expect(lm.minutes, 30);
+      expect(lm.units.map((u) => u.label).toList(), ['月', '天', '时', '分', '秒']);
+
+      // < 1 month, >= 1 day: 天 时 分 秒
+      final daysOut = CalendarEntry(
+        id: 'd1',
+        title: '周会',
+        role: CalendarRole.event,
+        allDay: false,
+        startDate: DateTime(2026, 12, 27),
+        startTime: '14:05',
+        count: const CountInfo(enabled: true, mode: CountMode.countdown),
+      );
+      final ld = liveCountdown(daysOut, base)!;
+      expect(ld.units.map((u) => u.label).toList(), ['天', '时', '分', '秒']);
+      expect(ld.days, 3);
+      expect(ld.hours, 2);
+      expect(ld.minutes, 5);
+
+      // < 1 day, >= 1 hour: 时 分 秒
+      final hoursOut = CalendarEntry(
+        id: 'h1',
+        title: '发版',
+        role: CalendarRole.event,
+        allDay: false,
+        startDate: DateTime(2026, 12, 24),
+        startTime: '16:20',
+        count: const CountInfo(enabled: true, mode: CountMode.countdown),
+      );
+      final lh = liveCountdown(hoursOut, base)!;
+      expect(lh.units.map((u) => u.label).toList(), ['时', '分', '秒']);
+      expect(lh.hours, 4);
+      expect(lh.minutes, 20);
+
+      // < 1 hour, >= 1 minute: 分 秒
+      final minsOut = CalendarEntry(
+        id: 'min1',
+        title: '面试',
+        role: CalendarRole.event,
+        allDay: false,
+        startDate: DateTime(2026, 12, 24),
+        startTime: '12:15',
+        count: const CountInfo(enabled: true, mode: CountMode.countdown),
+      );
+      final lmin = liveCountdown(minsOut, base)!;
+      expect(lmin.units.map((u) => u.label).toList(), ['分', '秒']);
+      expect(lmin.minutes, 15);
+
+      // < 1 minute: 秒
+      final secsOut = CalendarEntry(
+        id: 's1',
+        title: '开抢',
+        role: CalendarRole.event,
+        allDay: false,
+        startDate: DateTime(2026, 12, 24),
+        startTime: '12:01',
+        count: const CountInfo(enabled: true, mode: CountMode.countdown),
+      );
+      final ls = liveCountdown(secsOut, DateTime(2026, 12, 24, 12, 0, 25))!;
+      expect(ls.units.map((u) => u.label).toList(), ['秒']);
+      expect(ls.seconds, 35);
+
+      // Past event reports elapsed
+      final pastEv = CalendarEntry(
+        id: 'p1',
+        title: '已过去',
+        role: CalendarRole.event,
+        allDay: false,
+        startDate: DateTime(2026, 12, 24),
+        startTime: '10:00',
+        count: const CountInfo(enabled: true, mode: CountMode.countdown),
+      );
+      final lp = liveCountdown(pastEv, base)!;
+      expect(lp.isPast, isTrue);
+      expect(lp.statusLabel, '已过');
+      expect(lp.units.map((u) => u.label).toList(), ['时', '分', '秒']);
+    });
   });
 
   group('lunar', () {

@@ -37,6 +37,7 @@ import '../theme/typography.dart';
 import '../widgets/overlay_card.dart';
 import '../widgets/page_motion.dart';
 import '../widgets/stage.dart';
+import '../widgets/countdown_widgets.dart';
 import '../widgets/ui.dart';
 import 'inbox_actions.dart';
 import 'calendar_bars.dart';
@@ -53,7 +54,7 @@ String calendarViewLabel(CalendarViewKind view) => switch (view) {
   CalendarViewKind.year => tr('年', 'Year'),
   CalendarViewKind.agenda => tr('议程', 'Agenda'),
   CalendarViewKind.subscriptions => tr('订阅', 'Subs'),
-  CalendarViewKind.countdowns => tr('倒数', 'Days'),
+  CalendarViewKind.countdowns => tr('倒计时', 'Countdown'),
 };
 
 class CalendarPage extends StatefulWidget {
@@ -309,7 +310,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       CalendarRole.event => tr('新的日程', 'New event'),
       CalendarRole.subscription => tr('新的订阅', 'New subscription'),
       CalendarRole.important => tr('新的重要日期', 'New important date'),
-      CalendarRole.countdown => tr('新的倒数日', 'New countdown'),
+      CalendarRole.countdown => tr('新的倒计时', 'New countdown'),
     };
     final payload = <String, dynamic>{
       'start_date': formatIsoDate(start),
@@ -556,7 +557,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     CalendarViewKind.year => yearTitle(_focus),
     CalendarViewKind.agenda => tr('议程', 'Agenda'),
     CalendarViewKind.subscriptions => tr('订阅', 'Subscriptions'),
-    CalendarViewKind.countdowns => tr('倒数', 'Countdowns'),
+    CalendarViewKind.countdowns => tr('倒计时', 'Countdowns'),
   };
 
   @override
@@ -1064,6 +1065,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         ? _upcomingCache!
         : (_upcomingCache = upcomingStrip(items: all, today: now));
     _upcomingCacheKey = upKey;
+    final countdowns = activeCountdownEntries(all, now: now);
     final reminders = _editing ? const <LocalReminder>[] : calendarReminders.plan.take(4).toList();
     final header = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -1173,6 +1175,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             ),
           ),
           dayList,
+          if (countdowns.isNotEmpty)
+            CountdownHomeSection(
+              entries: countdowns,
+              onOpen: (e, rowCtx) => openItemId(e.id, from: rowCtx),
+              onOpenAll: () => setState(() => _view = CalendarViewKind.countdowns),
+            ),
           if (strip.isNotEmpty && _view == CalendarViewKind.month) _upcomingSection(colors, strip),
           if (reminders.isNotEmpty) _reminderSection(colors, reminders),
         ],
@@ -1826,59 +1834,42 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
   }
 
-  Widget _countdowns(AppColors colors, Iterable<Item> items) {
-    final today = DateTime.now();
-    final entries =
-        [
-              for (final item in items)
-                if (item.lifecycle == Lifecycle.active) CalendarEntry.fromItem(item),
-            ]
-            .whereType<CalendarEntry>()
-            .where((e) => e.role == CalendarRole.countdown || e.role == CalendarRole.important)
-            .toList();
-    entries.sort((a, b) {
-      final da = countDisplay(a, today)?.days ?? 1 << 20;
-      final db = countDisplay(b, today)?.days ?? 1 << 20;
-      int rank(int d) => d == 0 ? -1 : (d > 0 ? d : 100000 + (-d));
-      final c = rank(da).compareTo(rank(db));
-      return c != 0 ? c : a.title.compareTo(b.title);
-    });
-    if (entries.isEmpty) {
-      return EmptyState(
-        key: const Key('calendarCountdowns'),
-        icon: AppIcons.flag,
-        title: tr('还没有倒数或重要日', 'No countdowns or important days'),
-        message: tr(
-          '点击「新建 → 倒数 / 重要日」，记录纪念日、生日与重要截止倒计时。',
-          'Tap New → Countdown or Important Day to track anniversaries and key deadlines.',
-        ),
-        tint: 'calendar',
-      );
-    }
-    return ListView.builder(
-      key: const Key('calendarCountdowns'),
-      itemCount: entries.length,
-      itemBuilder: (context, i) {
-        final e = entries[i];
-        final d = countDisplay(e, today);
-        return Builder(
-          builder: (rowCtx) => _EventRow(
-            height: _hit,
-            leading: Icon(
-              e.pinned || e.role == CalendarRole.important ? AppIcons.pin : AppIcons.flag,
-              color: calendarColor(e.color, e.role, colors),
-              size: 18,
-            ),
-            title: e.title,
-            subtitle: [
-              calendarRoleLabel(e.role),
-              if (d != null) d.label,
-              if (d?.age != null) ageLabel(d!.age!),
-            ].join(' · '),
-            onTap: () => openItemId(e.id, from: rowCtx),
-          ),
-        );
+  Future<void> _createQuickCountdown({BuildContext? anchor}) async {
+    final sync = AppScope.maybeOf(context);
+    if (sync == null) return;
+    final anchorRect = anchor == null ? null : globalRectOf(anchor);
+    final start = dateOnly(_selected);
+    final item = await sync.createCalendar(
+      title: tr('新的倒计时', 'New countdown'),
+      role: CalendarRole.countdown,
+      payload: <String, dynamic>{
+        'start_date': formatIsoDate(start),
+        'end_date': formatIsoDate(start),
+        'all_day': true,
+        'timezone': CalendarEntry.defaultTimezone,
+        'reminders': const [0, 1, 7],
+        'count': const CountInfo(enabled: true, mode: CountMode.countdown).toJson(),
       },
+    );
+    if (!mounted) return;
+    if (widget.onOpenItem != null) {
+      widget.onOpenItem!(item, origin: anchorRect);
+    } else {
+      setState(() {
+        _openOrigin = anchorRect;
+        _openCalendarId = item.id;
+      });
+    }
+  }
+
+  Widget _countdowns(AppColors colors, Iterable<Item> items) {
+    final entries = activeCountdownEntries(items);
+    return CountdownFullPage(
+      entries: entries,
+      onOpen: (e, rowCtx) => openItemId(e.id, from: rowCtx),
+      onCreate: AppScope.maybeOf(context) == null
+          ? null
+          : (btnCtx) => unawaited(_createQuickCountdown(anchor: btnCtx)),
     );
   }
 
