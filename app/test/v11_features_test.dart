@@ -75,20 +75,20 @@ void main() {
 
     final mock = MockClient((req) async {
       if (req.url.path.endsWith('/health')) {
-        return http.Response(jsonEncode({'version': '0.9.9', 'protocol': 'syncnotes-9'}), 200);
+        return http.Response(jsonEncode({'version': '9.9.9', 'protocol': 'syncnotes-9'}), 200);
       }
       if (req.url.path.endsWith('/v1/updates')) {
         return http.Response(
           jsonEncode({
-            'server_version': '0.9.9',
+            'server_version': '9.9.9',
             'protocol': 'syncnotes-9',
             'assets': [
               {
-                'name': 'SyncNotes-v0.9.9-android.apk',
+                'name': 'SyncNotes-v9.9.9-android.apk',
                 'platform': 'android',
                 'size': 71000000,
                 'sha256': 'a' * 64,
-                'path': '/v1/updates/SyncNotes-v0.9.9-android.apk',
+                'path': '/v1/updates/SyncNotes-v9.9.9-android.apk',
               },
               {
                 'name': 'SyncNotes-windows-x64.zip',
@@ -115,7 +115,7 @@ void main() {
     addTearDown(updater.dispose);
     await updater.checkForUpdates(serverUrl: 'https://notes.example.com');
     expect(updater.phase, UpdatePhase.available);
-    expect(updater.available?.version, '0.9.9');
+    expect(updater.available?.version, '9.9.9');
     expect(updater.available?.source, 'server');
   });
 
