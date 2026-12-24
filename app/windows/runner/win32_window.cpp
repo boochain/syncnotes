@@ -16,6 +16,16 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+// Windows 11 system backdrop. Acrylic (3) and Mica (2) sample the window's
+// swap-chain alpha. Flutter's Windows renderer leaves that alpha undefined,
+// and DWM composites it as TV static (雪花屏). NONE keeps the client opaque.
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE 38
+#endif
+#ifndef DWMSBT_NONE
+#define DWMSBT_NONE 1
+#endif
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
@@ -28,6 +38,19 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
+
+// Refuse the two Win32 states that turn a Flutter frame into snow:
+// a layered window (undefined alpha) and a DWM acrylic/mica backdrop.
+void KeepClientOpaque(HWND hwnd) {
+  if (hwnd == nullptr) return;
+  const LONG ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+  if (ex & WS_EX_LAYERED) {
+    SetWindowLong(hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+  }
+  const int backdrop = DWMSBT_NONE;
+  DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
+                        sizeof(backdrop));
+}
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
@@ -97,7 +120,10 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    // A null brush shows uninitialized framebuffer memory in any pixel Flutter
+    // has not covered yet, or through a translucent layer. That memory is the
+    // snow screen. COLOR_WINDOW is an opaque system brush.
+    window_class.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);
@@ -144,6 +170,7 @@ bool Win32Window::Create(const std::wstring& title,
     return false;
   }
 
+  KeepClientOpaque(window);
   UpdateTheme(window);
 
   return OnCreate();
@@ -285,4 +312,6 @@ void Win32Window::UpdateTheme(HWND const window) {
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));
   }
+  // Theme changes must not turn the system backdrop back on.
+  KeepClientOpaque(window);
 }

@@ -1,0 +1,307 @@
+/// Countdown / count-up copy and adaptive live remaining-time breakdown for
+/// calendar schedules, important days, and countdown items.
+library;
+
+import '../l10n/strings.dart';
+import '../sync/models.dart';
+import 'dates.dart';
+import 'model.dart';
+import 'recurrence.dart';
+
+class CountDisplay {
+  const CountDisplay({
+    required this.target,
+    required this.days,
+    required this.label,
+    this.age,
+  });
+
+  /// The date being counted to or from (the next anniversary when yearly).
+  final DateTime target;
+  final int days;
+  final String label;
+  final int? age;
+}
+
+class CountdownUnit {
+  const CountdownUnit({
+    required this.value,
+    required this.label,
+    this.pad2 = false,
+  });
+
+  final int value;
+  final String label;
+  final bool pad2;
+
+  String get formatted => pad2 ? value.toString().padLeft(2, '0') : '$value';
+}
+
+class LiveCountdown {
+  const LiveCountdown({
+    required this.target,
+    required this.isPast,
+    required this.isReached,
+    required this.totalSeconds,
+    required this.years,
+    required this.months,
+    required this.totalMonths,
+    required this.days,
+    required this.hours,
+    required this.minutes,
+    required this.seconds,
+    required this.units,
+    required this.compactText,
+    required this.statusLabel,
+    this.age,
+  });
+
+  final DateTime target;
+  final bool isPast;
+  final bool isReached;
+  final int totalSeconds;
+  final int years;
+  final int months;
+  final int totalMonths;
+  final int days;
+  final int hours;
+  final int minutes;
+  final int seconds;
+
+  /// Adaptive units dynamically pruned to the largest non-zero unit down to
+  /// seconds (月/日/时/分/秒, or 年/月/日/时/分/秒 when >= 1 year).
+  final List<CountdownUnit> units;
+
+  /// Compact one-line summary (e.g. `剩余 2月 5天 08时 32分 14秒` or `剩余 15分 42秒`).
+  final String compactText;
+
+  /// Short prefix (`剩余` / `已过` / `就在此时`).
+  final String statusLabel;
+
+  final int? age;
+}
+
+/// Builds the 还有 N 天 / 就是今天 / 已经 N 天 line.
+CountDisplay? countDisplay(CalendarEntry entry, DateTime today) {
+  final start = entry.startDate;
+  if (start == null) return null;
+  final day = dateOnly(today);
+  final origin = dateOnly(start);
+  final yearly = entry.count?.repeatYearly == true ||
+      entry.recur.freq == RecurFreq.yearly ||
+      (entry.role == CalendarRole.important && entry.recur.freq != RecurFreq.none);
+  final mode = entry.count?.mode ?? CountMode.both;
+  late DateTime target;
+  late int days;
+  if (yearly) {
+    target = nextAnniversary(origin, day);
+    if (mode == CountMode.countup) {
+      final last = target.isAtSameMomentAs(day) ? target : _previousAnniversary(origin, day);
+      days = daysBetween(last, day);
+      target = last;
+    } else {
+      days = daysBetween(day, target);
+    }
+  } else {
+    target = origin;
+    days = daysBetween(day, origin);
+    if (mode == CountMode.countup) {
+      days = daysBetween(origin, day);
+    }
+  }
+  final label = days > 0
+      ? (mode == CountMode.countup ? '已经 $days 天' : '还有 $days 天')
+      : days == 0
+          ? '就是今天'
+          : '已经 ${-days} 天';
+  int? age;
+  if (entry.count?.showAge == true) {
+    age = _ageOn(origin, yearly ? nextAnniversary(origin, day) : (origin.isBefore(day) ? day : origin));
+  }
+  return CountDisplay(target: target, days: days, label: label, age: age);
+}
+
+/// Computes exact second-precision target timestamp and adaptive
+/// 年/月/日/时/分/秒 breakdown for live countdown display.
+LiveCountdown? liveCountdown(CalendarEntry entry, DateTime now) {
+  final start = entry.startDate;
+  if (start == null) return null;
+
+  final originDay = dateOnly(start);
+  final hm = !entry.allDay ? parseHm(entry.startTime) : null;
+  final targetHour = hm?.$1 ?? 0;
+  final targetMinute = hm?.$2 ?? 0;
+
+  DateTime atDate(DateTime d) => DateTime(d.year, d.month, d.day, targetHour, targetMinute);
+
+  final yearly = entry.count?.repeatYearly == true ||
+      entry.recur.freq == RecurFreq.yearly ||
+      (entry.role == CalendarRole.important && entry.recur.freq != RecurFreq.none);
+  final mode = entry.count?.mode ?? CountMode.countdown;
+
+  late DateTime target;
+  if (yearly) {
+    final todayDay = dateOnly(now);
+    final candidateDay = nextAnniversary(originDay, todayDay);
+    var candidate = atDate(candidateDay);
+    if (mode == CountMode.countup) {
+      if (candidate.isAfter(now)) {
+        candidate = atDate(_previousAnniversary(originDay, todayDay));
+      }
+    } else {
+      if (candidate.isBefore(now)) {
+        final nextYear = candidateDay.year + 1;
+        final clamped = originDay.day.clamp(1, daysInMonth(nextYear, originDay.month));
+        candidate = atDate(DateTime(nextYear, originDay.month, clamped));
+      }
+    }
+    target = candidate;
+  } else {
+    target = atDate(originDay);
+  }
+
+  final diffSeconds = target.difference(now).inSeconds;
+  final isReached = diffSeconds == 0;
+  final isPast = diffSeconds < 0;
+
+  final from = isPast ? target : now;
+  final to = isPast ? now : target;
+
+  // Calendar-accurate month stepping from [from] to [to].
+  var totalMonths = (to.year - from.year) * 12 + (to.month - from.month);
+  var cursor = _addMonthsClamped(from, totalMonths);
+  if (cursor.isAfter(to)) {
+    totalMonths -= 1;
+    cursor = _addMonthsClamped(from, totalMonths);
+  }
+  if (totalMonths < 0) {
+    totalMonths = 0;
+    cursor = from;
+  }
+
+  final rem = to.difference(cursor);
+  final days = rem.inDays;
+  final hours = rem.inHours % 24;
+  final minutes = rem.inMinutes % 60;
+  final seconds = rem.inSeconds % 60;
+  final years = totalMonths ~/ 12;
+  final months = totalMonths % 12;
+
+  final en = AppI18n.isEn;
+  final units = <CountdownUnit>[];
+  if (!isReached) {
+    if (years > 0) {
+      units.add(CountdownUnit(value: years, label: en ? 'y' : '年'));
+      units.add(CountdownUnit(value: months, label: en ? 'mo' : '月'));
+      units.add(CountdownUnit(value: days, label: en ? 'd' : '天'));
+      units.add(CountdownUnit(value: hours, label: en ? 'h' : '时', pad2: true));
+      units.add(CountdownUnit(value: minutes, label: en ? 'm' : '分', pad2: true));
+      units.add(CountdownUnit(value: seconds, label: en ? 's' : '秒', pad2: true));
+    } else if (totalMonths > 0) {
+      units.add(CountdownUnit(value: totalMonths, label: en ? 'mo' : '月'));
+      units.add(CountdownUnit(value: days, label: en ? 'd' : '天'));
+      units.add(CountdownUnit(value: hours, label: en ? 'h' : '时', pad2: true));
+      units.add(CountdownUnit(value: minutes, label: en ? 'm' : '分', pad2: true));
+      units.add(CountdownUnit(value: seconds, label: en ? 's' : '秒', pad2: true));
+    } else if (days > 0) {
+      units.add(CountdownUnit(value: days, label: en ? 'd' : '天'));
+      units.add(CountdownUnit(value: hours, label: en ? 'h' : '时', pad2: true));
+      units.add(CountdownUnit(value: minutes, label: en ? 'm' : '分', pad2: true));
+      units.add(CountdownUnit(value: seconds, label: en ? 's' : '秒', pad2: true));
+    } else if (hours > 0) {
+      units.add(CountdownUnit(value: hours, label: en ? 'h' : '时', pad2: true));
+      units.add(CountdownUnit(value: minutes, label: en ? 'm' : '分', pad2: true));
+      units.add(CountdownUnit(value: seconds, label: en ? 's' : '秒', pad2: true));
+    } else if (minutes > 0) {
+      units.add(CountdownUnit(value: minutes, label: en ? 'm' : '分', pad2: true));
+      units.add(CountdownUnit(value: seconds, label: en ? 's' : '秒', pad2: true));
+    } else {
+      units.add(CountdownUnit(value: seconds, label: en ? 's' : '秒', pad2: true));
+    }
+  }
+
+  final statusLabel = isReached
+      ? tr('就在此时', 'Now')
+      : (isPast ? tr('已过', 'Elapsed') : tr('剩余', 'In'));
+
+  final compactText = isReached
+      ? statusLabel
+      : '$statusLabel ${units.map((u) => '${u.formatted}${u.label}').join(' ')}';
+
+  int? age;
+  if (entry.count?.showAge == true) {
+    final day = dateOnly(now);
+    age = _ageOn(originDay, yearly ? dateOnly(target) : (originDay.isBefore(day) ? day : originDay));
+  }
+
+  return LiveCountdown(
+    target: target,
+    isPast: isPast,
+    isReached: isReached,
+    totalSeconds: diffSeconds,
+    years: years,
+    months: months,
+    totalMonths: totalMonths,
+    days: days,
+    hours: hours,
+    minutes: minutes,
+    seconds: seconds,
+    units: units,
+    compactText: compactText,
+    statusLabel: statusLabel,
+    age: age,
+  );
+}
+
+/// Active calendar items that have countdown enabled, sorted with nearest
+/// upcoming targets first, then reached, then most recently elapsed.
+List<CalendarEntry> activeCountdownEntries(Iterable<Item> items, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
+  final entries = <CalendarEntry>[
+    for (final item in items)
+      if (item.lifecycle == Lifecycle.active)
+        if (CalendarEntry.fromItem(item) case final e?)
+          if (e.countdownEnabled && e.startDate != null) e,
+  ];
+  int rank(CalendarEntry e) {
+    final c = liveCountdown(e, clock);
+    if (c == null) return 1 << 30;
+    if (!c.isPast) return c.totalSeconds;
+    return (1 << 29) + (-c.totalSeconds);
+  }
+
+  entries.sort((a, b) {
+    final c = rank(a).compareTo(rank(b));
+    return c != 0 ? c : a.title.compareTo(b.title);
+  });
+  return entries;
+}
+
+DateTime _addMonthsClamped(DateTime dt, int deltaMonths) {
+  final total = (dt.year * 12 + (dt.month - 1)) + deltaMonths;
+  final y = total ~/ 12;
+  final m = (total % 12) + 1;
+  final d = dt.day.clamp(1, daysInMonth(y, m));
+  return DateTime(y, m, d, dt.hour, dt.minute, dt.second, dt.millisecond, dt.microsecond);
+}
+
+DateTime _previousAnniversary(DateTime original, DateTime today) {
+  final day = dateOnly(today);
+  final thisYear = DateTime(day.year, original.month, 1);
+  final lastThis = daysInMonth(thisYear.year, original.month);
+  final candidate = DateTime(thisYear.year, original.month, original.day < lastThis ? original.day : lastThis);
+  if (!candidate.isAfter(day)) return candidate;
+  final y = day.year - 1;
+  final lastPrev = daysInMonth(y, original.month);
+  return DateTime(y, original.month, original.day < lastPrev ? original.day : lastPrev);
+}
+
+int _ageOn(DateTime birth, DateTime on) {
+  var years = on.year - birth.year;
+  if (on.month < birth.month || (on.month == birth.month && on.day < birth.day)) {
+    years -= 1;
+  }
+  return years < 0 ? 0 : years;
+}
+
+String ageLabel(int age) => '$age 岁';

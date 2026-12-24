@@ -13,15 +13,22 @@ OFFICIAL_CERT_SHA256="4eed67b836d5712bd2c9200e153433353f0e0f4ef96071a0bbdad29bc8
 
 fail() { echo "android-release-gate: $*" >&2; exit 1; }
 
-APK="${1:-dist/SyncNotes-android.apk}"
-[ -f "$APK" ] || fail "APK not found: $APK"
-
 # Cheap source-of-truth check first (also run as its own early CI job).
 bash "$ROOT/scripts/check-version-consistency.sh"
 
 pubspec_line="$(sed -nE 's/^version:[[:space:]]*["'\'']?([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)["'\'']?[[:space:]]*$/\1+\2/p' app/pubspec.yaml | head -1)"
 pubspec_name="${pubspec_line%%+*}"
 pubspec_code="${pubspec_line##*+}"
+
+APK="${1:-}"
+if [ -z "$APK" ]; then
+  if [ -f "dist/SyncNotes-v${pubspec_name}-android.apk" ]; then
+    APK="dist/SyncNotes-v${pubspec_name}-android.apk"
+  else
+    APK="dist/SyncNotes-android.apk"
+  fi
+fi
+[ -f "$APK" ] || fail "APK not found: $APK"
 
 find_build_tool() {
   local name="$1"
@@ -86,11 +93,11 @@ if [ -n "$tag_name" ]; then
   echo "previous release: $prev_tag"
   tmpdir="$(mktemp -d)"
   trap 'rm -rf "$tmpdir"' EXIT
-  if ! gh release download "$prev_tag" --pattern 'SyncNotes-android.apk' --dir "$tmpdir"; then
-    fail "could not download SyncNotes-android.apk from $prev_tag"
+  if ! gh release download "$prev_tag" --pattern '*android*.apk' --dir "$tmpdir"; then
+    fail "could not download Android APK from $prev_tag"
   fi
-  prev_apk="$tmpdir/SyncNotes-android.apk"
-  [ -f "$prev_apk" ] || fail "downloaded APK missing from $prev_tag"
+  prev_apk="$(find "$tmpdir" -maxdepth 1 -type f -name '*.apk' | head -1)"
+  [ -n "$prev_apk" ] && [ -f "$prev_apk" ] || fail "downloaded APK missing from $prev_tag"
   prev_code="$("$AAPT" dump badging "$prev_apk" | sed -nE "s/.*versionCode='([^']+)'.*/\1/p" | head -1)"
   [ -n "$prev_code" ] || fail "could not parse versionCode from $prev_tag APK"
   echo "previous versionCode: $prev_code"
@@ -99,15 +106,32 @@ if [ -n "$tag_name" ]; then
   fi
 fi
 
-# Verify signature and official certificate. Do not print keystore secrets.
-verify_out="$("$APKSIGNER" verify --print-certs "$APK" 2>&1)" || {
+# Verify signature across all schemes (v1 + v2 + v3 from minSdk 23) and official certificate.
+# Do not print keystore secrets.
+verify_out="$("$APKSIGNER" verify --verbose --min-sdk-version 23 --print-certs "$APK" 2>&1)" || {
   echo "$verify_out" >&2
   fail "apksigner verify failed"
 }
 echo "$verify_out"
 
-# Collect every SHA-256 digest apksigner printed and require an exact official match.
-mapfile -t certs < <(printf '%s\n' "$verify_out" | sed -nE 's/.*SHA-256 digest:[[:space:]]*([0-9A-Fa-f]+).*/\1/p')
+for scheme in "v1 scheme (JAR signing): true" "v2 scheme (APK Signature Scheme v2): true" "v3 scheme (APK Signature Scheme v3): true"; do
+  grep -Fq "$scheme" <<<"$verify_out" || fail "APK missing expected verification: $scheme"
+done
+
+# Structural integrity check: no zip gaps, proper .so / resources.arsc alignment, exact CHUNKED_SHA256 match.
+if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT/scripts/inspect-apk-structure.py" ]; then
+  struct_out="$(python3 "$ROOT/scripts/inspect-apk-structure.py" "$APK")"
+  grep -Fq "gaps []" <<<"$struct_out" || { echo "$struct_out" >&2; fail "APK has zip gaps"; }
+  grep -Fq "issues []" <<<"$struct_out" || { echo "$struct_out" >&2; fail "APK has alignment or zip header issues"; }
+  grep -Fq "testzip None" <<<"$struct_out" || { echo "$struct_out" >&2; fail "APK failed zipfile.testzip()"; }
+  recomp="$(sed -nE 's/^ recomputed CHUNKED_SHA256 ([0-9a-f]+).*/\1/p' <<<"$struct_out" | head -1)"
+  [ -n "$recomp" ] && grep -Eq "^[[:space:]]+digest .* ${recomp}$" <<<"$struct_out" || { echo "$struct_out" >&2; fail "APK CHUNKED_SHA256 verification failed"; }
+  echo "apk-structure: ok (no gaps/issues, CHUNKED_SHA256=$recomp)"
+fi
+
+# Collect every certificate SHA-256 digest apksigner printed (ignoring public key SHA-256
+# printed under --verbose) and require an exact official match.
+mapfile -t certs < <(printf '%s\n' "$verify_out" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f]+).*/\1/p')
 [ "${#certs[@]}" -gt 0 ] || fail "apksigner did not print a certificate SHA-256 digest"
 
 official_lc="$(printf '%s' "$OFFICIAL_CERT_SHA256" | tr 'A-F' 'a-f')"
