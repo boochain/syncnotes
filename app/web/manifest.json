@@ -1,6 +1,6 @@
 {
     "name": "SyncNotes",
-    "version": "0.9.8",
+    "version": "0.9.9",
     "short_name": "SyncNotes",
     "start_url": ".",
     "display": "standalone",
