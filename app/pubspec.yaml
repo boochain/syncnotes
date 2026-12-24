@@ -1,9 +1,9 @@
 name: syncnotes
 description: "SyncNotes - 多设备实时同步笔记/消息"
 publish_to: "none"
-# Product version on this rewrite branch. Build number 40 follows 0.9.6+39
+# Product version on this rewrite branch. Build number 41 follows 0.9.7+40
 # (and 0.8.5+32) so Android one-tap upgrades over the official cert work seamlessly.
-version: 0.9.7+40
+version: 0.9.8+41
 
 environment:
   sdk: ^3.12.2
@@ -41,23 +41,11 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  fonts:
-    - family: Noto Sans SC
-      fonts:
-        - asset: assets/fonts/NotoSansSC-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/NotoSansSC-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/NotoSansSC-SemiBold.ttf
-          weight: 600
-    - family: SyncNotes WenKai
-      fonts:
-        - asset: assets/fonts/SyncNotesWenKai-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/SyncNotesWenKai-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/SyncNotesWenKai-Medium.ttf
-          weight: 600
   assets:
+    - assets/fonts/NotoSansSC-Regular.ttf
+    - assets/fonts/NotoSansSC-Medium.ttf
+    - assets/fonts/NotoSansSC-SemiBold.ttf
+    - assets/fonts/SyncNotesWenKai-Regular.ttf
+    - assets/fonts/SyncNotesWenKai-Medium.ttf
     - assets/tray_icon.png
     - assets/tray_icon.ico
