@@ -305,7 +305,13 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       );
     }
     if (chosen == null || !mounted) return;
-    final start = dateOnly(day ?? _selected);
+    final today = dateOnly(DateTime.now());
+    final pickedDay = dateOnly(day ?? _selected);
+    // A brand-new countdown defaults to tomorrow when today/past is selected
+    // so it starts counting down instead of immediately showing "elapsed".
+    final start = (chosen == CalendarRole.countdown && !pickedDay.isAfter(today))
+        ? addDays(today, 1)
+        : pickedDay;
     final title = switch (chosen) {
       CalendarRole.event => tr('新的日程', 'New event'),
       CalendarRole.subscription => tr('新的订阅', 'New subscription'),
@@ -700,7 +706,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             builder: (anchor) => InkWell(
               key: const Key('calendarCreate'),
               borderRadius: BorderRadius.circular(m.controlRadius),
-              onTap: () => unawaited(_create(anchor: anchor)),
+              onTap: () => unawaited(
+                _view == CalendarViewKind.countdowns
+                    ? _createQuickCountdown(anchor: anchor)
+                    : _create(anchor: anchor),
+              ),
               child: PrimaryActionChip(label: tr('新建', 'New'), compact: !wide),
             ),
           );
@@ -741,7 +751,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
               ),
             ),
           if (wide) _viewPills(colors),
-          nav,
+          if (_view != CalendarViewKind.subscriptions && _view != CalendarViewKind.countdowns) nav,
           options,
         ],
       ),
@@ -1838,7 +1848,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final sync = AppScope.maybeOf(context);
     if (sync == null) return;
     final anchorRect = anchor == null ? null : globalRectOf(anchor);
-    final start = dateOnly(_selected);
+    final today = dateOnly(DateTime.now());
+    final selectedDay = dateOnly(_selected);
+    final start = selectedDay.isAfter(today) ? selectedDay : addDays(today, 1);
     final item = await sync.createCalendar(
       title: tr('新的倒计时', 'New countdown'),
       role: CalendarRole.countdown,

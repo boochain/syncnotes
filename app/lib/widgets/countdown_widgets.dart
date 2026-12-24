@@ -291,7 +291,7 @@ class _HomeCountdownRow extends StatelessWidget {
 
 /// Dedicated full-page Countdown view showing every countdown-enabled schedule
 /// and countdown item with adaptive live 月/日/时/分/秒 counters.
-class CountdownFullPage extends StatelessWidget {
+class CountdownFullPage extends StatefulWidget {
   const CountdownFullPage({
     super.key,
     required this.entries,
@@ -304,7 +304,17 @@ class CountdownFullPage extends StatelessWidget {
   final void Function(BuildContext btnCtx)? onCreate;
 
   @override
+  State<CountdownFullPage> createState() => _CountdownFullPageState();
+}
+
+enum _CountdownFilter { all, upcoming, past }
+
+class _CountdownFullPageState extends State<CountdownFullPage> {
+  _CountdownFilter _filter = _CountdownFilter.all;
+
+  @override
   Widget build(BuildContext context) {
+    final entries = widget.entries;
     if (entries.isEmpty) {
       return EmptyState(
         key: const Key('calendarCountdowns'),
@@ -314,12 +324,12 @@ class CountdownFullPage extends StatelessWidget {
           '新建日程并开启「倒计时」，或直接新建倒计时，自动按剩余时间显示月、日、时、分、秒。',
           'Enable Countdown on any schedule or create a new countdown to track remaining time live.',
         ),
-        action: onCreate == null
+        action: widget.onCreate == null
             ? null
             : Builder(
                 builder: (btnCtx) => FilledButton.icon(
                   key: const Key('countdownEmptyCreate'),
-                  onPressed: () => onCreate!(btnCtx),
+                  onPressed: () => widget.onCreate!(btnCtx),
                   icon: Icon(AppIcons.add, size: 16),
                   label: Text(tr('新建倒计时', 'New countdown')),
                 ),
@@ -333,8 +343,22 @@ class CountdownFullPage extends StatelessWidget {
 
     return LiveCountdownTicker(
       builder: (context, now) {
-        final upcoming = entries.where((e) => !(liveCountdown(e, now)?.isPast ?? false)).length;
-        final past = entries.length - upcoming;
+        final upcomingList = <CalendarEntry>[];
+        final pastList = <CalendarEntry>[];
+        for (final e in entries) {
+          if (liveCountdown(e, now)?.isPast ?? false) {
+            pastList.add(e);
+          } else {
+            upcomingList.add(e);
+          }
+        }
+        final showFilter = upcomingList.isNotEmpty && pastList.isNotEmpty;
+        final activeFilter = showFilter ? _filter : _CountdownFilter.all;
+        final visible = switch (activeFilter) {
+          _CountdownFilter.upcoming => upcomingList,
+          _CountdownFilter.past => pastList,
+          _CountdownFilter.all => entries,
+        };
         return Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
@@ -349,32 +373,36 @@ class CountdownFullPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Text(
-                        past == 0
-                            ? tr('共 ${entries.length} 项进行中', '$upcoming upcoming')
-                            : tr('进行中 $upcoming 项 · 已过 $past 项', '$upcoming upcoming · $past elapsed'),
+                        pastList.isEmpty
+                            ? tr('共 ${upcomingList.length} 项进行中', '${upcomingList.length} upcoming')
+                            : tr(
+                                '进行中 ${upcomingList.length} 项 · 已过 ${pastList.length} 项',
+                                '${upcomingList.length} upcoming · ${pastList.length} elapsed',
+                              ),
                         style: AppText.caption.style.copyWith(color: colors.text2),
                       ),
                       const Spacer(),
-                      if (onCreate != null)
-                        Builder(
-                          builder: (btnCtx) => OutlinedButton.icon(
-                            key: const Key('countdownPageNew'),
-                            onPressed: () => onCreate!(btnCtx),
-                            icon: Icon(AppIcons.add, size: 15),
-                            label: Text(tr('新建倒计时', 'New countdown')),
-                          ),
+                      if (showFilter)
+                        PillSegmented<_CountdownFilter>(
+                          selected: activeFilter,
+                          onChanged: (v) => setState(() => _filter = v),
+                          segments: [
+                            Segment(value: _CountdownFilter.all, label: tr('全部', 'All')),
+                            Segment(value: _CountdownFilter.upcoming, label: tr('进行中', 'Upcoming')),
+                            Segment(value: _CountdownFilter.past, label: tr('已过', 'Elapsed')),
+                          ],
                         ),
                     ],
                   ),
                 ),
-                for (final e in entries)
+                for (final e in visible)
                   Padding(
                     padding: const EdgeInsets.only(bottom: Space.s + 2),
                     child: _CountdownPageCard(
                       entry: e,
                       now: now,
                       wide: wide,
-                      onOpen: onOpen,
+                      onOpen: widget.onOpen,
                     ),
                   ),
               ],

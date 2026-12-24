@@ -46,6 +46,8 @@ class TaskEditorState extends State<TaskEditor> {
   late final TextEditingController _title;
   late final TextEditingController _notes;
   Timer? _debounce;
+  bool _dirty = false;
+  bool _saving = false;
   final _uuid = const Uuid();
 
   @override
@@ -89,11 +91,13 @@ class TaskEditorState extends State<TaskEditor> {
   Map<String, TaskRecord> get _byId => taskIndex(widget.sync.items);
 
   void _schedule({bool rebuild = true}) {
+    final becameDirty = !_dirty;
+    _dirty = true;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
       unawaited(flush());
     });
-    if (rebuild && mounted) setState(() {});
+    if ((rebuild || becameDirty) && mounted) setState(() {});
   }
 
   Future<void> _delete() async {
@@ -107,8 +111,14 @@ class TaskEditorState extends State<TaskEditor> {
     _debounce?.cancel();
     final latest = widget.sync.items[_task.id];
     if (latest == null) return;
-    _task.revision = latest.revision;
-    await saveTask(widget.sync, _task);
+    if (mounted && !_saving) setState(() => _saving = true);
+    try {
+      _task.revision = latest.revision;
+      await saveTask(widget.sync, _task);
+      _dirty = false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> close() async {
@@ -157,6 +167,22 @@ class TaskEditorState extends State<TaskEditor> {
     final d = '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
     if (_task.allDay) return d;
     return '$d ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  String _headerStatusLabel(TaskHealth health) {
+    if (_task.status == TaskStatus.done) return tr('已完成', 'Done');
+    if (_task.status == TaskStatus.cancelled) return tr('已取消', 'Cancelled');
+    if (health == TaskHealth.overdue) return tr('已逾期', 'Overdue');
+    if (_task.status == TaskStatus.inProgress) return tr('进行中', 'In progress');
+    return tr('待办', 'To do');
+  }
+
+  void _setQuickDue(int daysFromToday) {
+    final now = DateTime.now();
+    final d = DateTime(now.year, now.month, now.day).add(Duration(days: daysFromToday));
+    final target = _task.allDay ? d : DateTime(d.year, d.month, d.day, 18, 0);
+    _task.dueAt = target.millisecondsSinceEpoch;
+    _schedule();
   }
 
   Color _importanceColor(AppColors colors, TaskImportance p) => switch (p) {
@@ -238,11 +264,13 @@ class TaskEditorState extends State<TaskEditor> {
                             ),
                           ),
                           OpticalText(
-                            healthLabel(health),
+                            _saving || _dirty ? tr('保存中…', 'Saving…') : _headerStatusLabel(health),
                             softWrap: false,
                             overflow: TextOverflow.visible,
                             style: AppText.caption.buttonStyle.copyWith(
-                              color: health == TaskHealth.overdue ? colors.danger : colors.text2,
+                              color: (_saving || _dirty)
+                                  ? colors.text3
+                                  : (health == TaskHealth.overdue ? colors.danger : colors.text2),
                             ),
                           ),
                           const SizedBox(width: Space.s),
@@ -435,6 +463,36 @@ class TaskEditorState extends State<TaskEditor> {
                 _task.dueAt = null;
                 _schedule();
               }),
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.xs),
+                child: Wrap(
+                  spacing: Space.xs + 2,
+                  runSpacing: Space.xs,
+                  children: [
+                    ActionChip(
+                      key: const Key('taskQuickDueToday'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      label: Text(tr('今天', 'Today')),
+                      onPressed: () => _setQuickDue(0),
+                    ),
+                    ActionChip(
+                      key: const Key('taskQuickDueTomorrow'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      label: Text(tr('明天', 'Tomorrow')),
+                      onPressed: () => _setQuickDue(1),
+                    ),
+                    ActionChip(
+                      key: const Key('taskQuickDueNextWeek'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      label: Text(tr('下周', 'Next week')),
+                      onPressed: () => _setQuickDue(7),
+                    ),
+                  ],
+                ),
+              ),
               _dateTile(
                 colors,
                 '完成',

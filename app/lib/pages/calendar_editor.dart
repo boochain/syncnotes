@@ -46,7 +46,24 @@ class CalendarEditorState extends State<CalendarEditor> {
   late final TextEditingController _amount;
   late final TextEditingController _currency;
   late final TextEditingController _url;
+  final FocusNode _titleFocus = FocusNode();
+  bool _titleAutoSelected = false;
+  bool _timezoneExpanded = false;
+  bool _dirty = false;
+  bool _saving = false;
   Timer? _debounce;
+
+  static const _defaultTitles = <String>{
+    '新的日程',
+    '新的倒计时',
+    '新的倒数日',
+    '新的订阅',
+    '新的重要日期',
+    'New event',
+    'New countdown',
+    'New subscription',
+    'New important date',
+  };
 
   @override
   void initState() {
@@ -66,6 +83,12 @@ class CalendarEditorState extends State<CalendarEditor> {
     _amount.addListener(_onText);
     _currency.addListener(_onText);
     _url.addListener(_onText);
+    _titleFocus.addListener(() {
+      if (_titleFocus.hasFocus && !_titleAutoSelected && _defaultTitles.contains(_title.text.trim())) {
+        _titleAutoSelected = true;
+        _title.selection = TextSelection(baseOffset: 0, extentOffset: _title.text.length);
+      }
+    });
   }
 
   @override
@@ -79,6 +102,7 @@ class CalendarEditorState extends State<CalendarEditor> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _titleFocus.dispose();
     _title.dispose();
     _notes.dispose();
     _category.dispose();
@@ -111,11 +135,13 @@ class CalendarEditorState extends State<CalendarEditor> {
   void _onText() => _scheduleSave();
 
   void _scheduleSave({bool rebuild = false}) {
+    final becameDirty = !_dirty;
+    _dirty = true;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
       unawaited(flush());
     });
-    if (rebuild && mounted) setState(() {});
+    if ((rebuild || becameDirty) && mounted) setState(() {});
   }
 
   CalendarEntry _draft() {
@@ -149,13 +175,19 @@ class CalendarEditorState extends State<CalendarEditor> {
     _debounce?.cancel();
     final latest = widget.sync.items[_entry.id];
     if (latest == null) return;
-    final draft = _draft();
-    _entry = draft;
-    await widget.sync.enqueueUpdate(draft.id, payload: {
-      'title': draft.title,
-      'text': draft.title,
-      ...draft.toPayload(),
-    });
+    if (mounted && !_saving) setState(() => _saving = true);
+    try {
+      final draft = _draft();
+      _entry = draft;
+      await widget.sync.enqueueUpdate(draft.id, payload: {
+        'title': draft.title,
+        'text': draft.title,
+        ...draft.toPayload(),
+      });
+      _dirty = false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> close() async {
@@ -330,6 +362,13 @@ class CalendarEditorState extends State<CalendarEditor> {
                               style: AppText.bodyStrong.buttonStyle.copyWith(color: colors.text, fontSize: 15),
                             ),
                           ),
+                          OpticalText(
+                            _saving || _dirty ? tr('保存中…', 'Saving…') : tr('已保存', 'Saved'),
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: AppText.caption.buttonStyle.copyWith(color: colors.text3),
+                          ),
+                          const SizedBox(width: Space.xs),
                           IconButton(
                             key: const Key('calendarDelete'),
                             tooltip: tr('删除', 'Delete'),
@@ -353,6 +392,7 @@ class CalendarEditorState extends State<CalendarEditor> {
               TextField(
                 key: const Key('calendarTitleField'),
                 controller: _title,
+                focusNode: _titleFocus,
                 style: AppText.headline.style.copyWith(color: colors.text),
                 decoration: InputDecoration(
                   hintText: tr('标题', 'Title'),
@@ -364,7 +404,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                   contentPadding: const EdgeInsets.symmetric(vertical: 4),
                 ),
               ),
-              if (count != null) ...[
+              if (count != null && !_entry.countdownEnabled) ...[
                 Text(
                   count.age == null ? count.label : '${count.label} · ${ageLabel(count.age!)}',
                   style: AppText.body.style.copyWith(color: color),
@@ -388,7 +428,21 @@ class CalendarEditorState extends State<CalendarEditor> {
                 label: tr('全天', 'All day'),
                 value: _entry.allDay,
                 onChanged: (v) {
-                  setState(() => _entry = _entry.copyWith(allDay: v));
+                  setState(() {
+                    if (!v && _entry.startTime == null) {
+                      final now = DateTime.now();
+                      final isToday = _entry.startDate != null && sameDay(_entry.startDate!, now);
+                      final startH = isToday ? (now.hour + 1).clamp(0, 23) : 9;
+                      final endH = (startH + 1).clamp(0, 23);
+                      _entry = _entry.copyWith(
+                        allDay: false,
+                        startTime: formatHm(startH, 0),
+                        endTime: _entry.endTime ?? formatHm(endH, 0),
+                      );
+                    } else {
+                      _entry = _entry.copyWith(allDay: v);
+                    }
+                  });
                   unawaited(flush());
                 },
               ),
@@ -410,22 +464,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                 _actionRow(colors, tr('开始时间', 'Start time'), _entry.startTime ?? tr('未设置', 'Not set'), () => _pickTime(end: false)),
                 _actionRow(colors, tr('结束时间', 'End time'), _entry.endTime ?? tr('未设置', 'Not set'), () => _pickTime(end: true)),
               ],
-              const SizedBox(height: Space.m),
-              Text(tr('时区', 'Timezone'), style: AppText.caption.style.copyWith(color: colors.text3)),
-              const SizedBox(height: Space.xs),
-              TextField(
-                controller: _timezone,
-                decoration: InputDecoration(
-                  hintText: tr('IANA 时区，例如 Asia/Shanghai（全天日期不做时区换算）', 'IANA timezone, e.g. Asia/Shanghai'),
-                ),
-              ),
-              const SizedBox(height: Space.m),
-              Text(tr('分类', 'Category'), style: AppText.caption.style.copyWith(color: colors.text3)),
-              const SizedBox(height: Space.xs),
-              TextField(
-                controller: _category,
-                decoration: InputDecoration(hintText: tr('例如：工作、生活、纪念日', 'e.g. Work, Personal')),
-              ),
+              _countdownSection(colors),
               const SizedBox(height: Space.m),
               Text(tr('颜色', 'Color'), style: AppText.caption.style.copyWith(color: colors.text3)),
               const SizedBox(height: Space.xs),
@@ -436,7 +475,7 @@ class CalendarEditorState extends State<CalendarEditor> {
                     _colorDot(name, colors),
                 ],
               ),
-              const SizedBox(height: Space.m),
+              const SizedBox(height: Space.s),
               _toggle(
                 colors,
                 label: tr('图钉标记', 'Pin'),
@@ -494,7 +533,13 @@ class CalendarEditorState extends State<CalendarEditor> {
               ),
               if (_entry.role == CalendarRole.event) _eventRecur(colors),
               if (_entry.role == CalendarRole.subscription) _billing(colors, status),
-              _countdownSection(colors),
+              const SizedBox(height: Space.m),
+              Text(tr('分类', 'Category'), style: AppText.caption.style.copyWith(color: colors.text3)),
+              const SizedBox(height: Space.xs),
+              TextField(
+                controller: _category,
+                decoration: InputDecoration(hintText: tr('例如：工作、生活、纪念日', 'e.g. Work, Personal')),
+              ),
               const SizedBox(height: Space.m),
               Text(tr('备注', 'Notes'), style: AppText.caption.style.copyWith(color: colors.text3)),
               const SizedBox(height: Space.xs),
@@ -504,7 +549,23 @@ class CalendarEditorState extends State<CalendarEditor> {
                 maxLines: 8,
                 decoration: InputDecoration(hintText: tr('添加备注…', 'Add notes…')),
               ),
-              const SizedBox(height: Space.l),
+              const SizedBox(height: Space.s),
+              _actionRow(
+                colors,
+                tr('时区', 'Timezone'),
+                _timezone.text.trim().isEmpty ? CalendarEntry.defaultTimezone : _timezone.text.trim(),
+                () => setState(() => _timezoneExpanded = !_timezoneExpanded),
+              ),
+              if (_timezoneExpanded) ...[
+                TextField(
+                  controller: _timezone,
+                  decoration: InputDecoration(
+                    hintText: tr('IANA 时区，例如 Asia/Shanghai（全天日期不做时区换算）', 'IANA timezone, e.g. Asia/Shanghai'),
+                  ),
+                ),
+                const SizedBox(height: Space.s),
+              ],
+              const SizedBox(height: Space.m),
               Text(tr('不申请日历权限', 'No OS calendar permissions required'), style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
                       ),

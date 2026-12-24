@@ -245,6 +245,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('calendarCountdowns')), findsOneWidget);
     expect(find.byKey(Key('countdownCard-${created.first.id}')), findsOneWidget);
+    // Non-date views hide the inactive "< 今天 >" date stepper.
+    expect(find.text('今天'), findsNothing);
     expect(CalendarEntry.fromItem(created.first)?.notes, isNull);
   });
 

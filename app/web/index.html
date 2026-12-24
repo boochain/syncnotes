@@ -17,6 +17,12 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <!-- Parallel preload of core Wasm runtime + primary CJK Regular font so
+       cold startup downloads everything concurrently instead of serially. -->
+  <link rel="preload" href="canvaskit/skwasm.wasm" as="fetch" crossorigin="anonymous">
+  <link rel="preload" href="main.dart.wasm" as="fetch" crossorigin="anonymous">
+  <link rel="preload" href="assets/assets/fonts/NotoSansSC-Regular.ttf" as="fetch" crossorigin="anonymous">
+
   <title>SyncNotes</title>
   <link rel="manifest" href="manifest.json">
   <style>
