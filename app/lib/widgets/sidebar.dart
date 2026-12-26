@@ -82,10 +82,16 @@ class AppSidebar extends StatelessWidget {
   final VoidCallback? onToggleTheme;
   final bool overWallpaper;
 
-  static const _primary = [ShellDestination.inbox, ShellDestination.tasks, ShellDestination.calendar];
+  static const _primary = [
+    ShellDestination.overview,
+    ShellDestination.inbox,
+    ShellDestination.tasks,
+    ShellDestination.calendar,
+  ];
   static const _secondary = [ShellDestination.transfers, ShellDestination.trash, ShellDestination.settings];
 
   static IconData iconFor(ShellDestination dest, {bool filled = false}) => switch (dest) {
+    ShellDestination.overview => AppIcons.overview,
     ShellDestination.inbox => AppIcons.inbox(filled: filled),
     ShellDestination.tasks => AppIcons.tasks(filled: filled),
     ShellDestination.calendar => AppIcons.calendar(filled: filled),

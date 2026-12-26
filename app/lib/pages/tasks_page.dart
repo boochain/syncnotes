@@ -33,8 +33,9 @@ import 'task_quick_add.dart';
 import 'trash_page.dart';
 
 class TasksPage extends StatefulWidget {
-  const TasksPage({super.key, this.onOpenTask, this.onOpenSourcePage});
+  const TasksPage({super.key, this.initialList, this.onOpenTask, this.onOpenSourcePage});
 
+  final SmartList? initialList;
   final void Function(Item task, {bool push, Rect? origin})? onOpenTask;
   final void Function(Item page)? onOpenSourcePage;
 
@@ -43,7 +44,12 @@ class TasksPage extends StatefulWidget {
 }
 
 class TasksPageState extends State<TasksPage> {
-  SmartList _list = SmartList.overview;
+  late SmartList _list = widget.initialList ?? SmartList.overview;
+
+  void setList(SmartList list) {
+    if (!mounted) return;
+    setState(() => _list = list);
+  }
   String? _tag;
   String _board = 'list';
   TaskSort _sort = TaskSort.importance;
@@ -129,7 +135,7 @@ class TasksPageState extends State<TasksPage> {
       if (quick.recur != null) setTaskRecur(task, quick.recur!);
       await sync.enqueueUpdate(item.id, payload: task.toPayload());
     }
-    if (mounted) openTask(item);
+    if (mounted && quick.openEditor) openTask(item);
   }
 
   @override

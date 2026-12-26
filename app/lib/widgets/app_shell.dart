@@ -14,6 +14,7 @@ import '../pages/calendar_editor.dart';
 import '../pages/calendar_page.dart';
 import '../pages/inbox_actions.dart';
 import '../pages/inbox_page.dart';
+import '../pages/overview_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/task_editor.dart';
 import '../pages/tasks_page.dart';
@@ -70,6 +71,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   final GlobalKey<CalendarPageState> _calendar = GlobalKey<CalendarPageState>();
   final GlobalKey<TrashPageState> _trash = GlobalKey<TrashPageState>();
   final GlobalKey<SettingsPageState> _settings = GlobalKey<SettingsPageState>();
+  CalendarViewKind? _initialCalendarView;
+  SmartList? _initialTaskList;
   final Set<String> _expandedPages = {};
   final List<_EditorEntry> _editorStack = [];
   Rect? _editorOrigin;
@@ -361,6 +364,22 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     if (hadEditor) unawaited(_rescheduleReminders());
     _exit.reset();
     if (!_wide) _closeDrawer();
+  }
+
+  void openCalendarView(CalendarViewKind view, {bool focusToday = false}) {
+    _initialCalendarView = view;
+    select(ShellDestination.calendar);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _calendar.currentState?.setView(view, focusToday: focusToday);
+    });
+  }
+
+  void openTasksList(SmartList list) {
+    _initialTaskList = list;
+    select(ShellDestination.tasks);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _tasks.currentState?.setList(list);
+    });
   }
 
   void _closeDrawer() {
@@ -923,6 +942,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   }
 
   Widget _page(ShellDestination dest) => switch (dest) {
+    ShellDestination.overview => OverviewPage(
+      onOpenCalendarView: openCalendarView,
+      onOpenTasksList: openTasksList,
+      onOpenInbox: () => select(ShellDestination.inbox),
+      onOpenPage: _openPageItem,
+      onOpenTask: _openTaskItem,
+      onOpenCalendar: _openCalendarItem,
+    ),
     ShellDestination.inbox => InboxPage(
       key: _inbox,
       onOpenPage: _openPageItem,
@@ -932,11 +959,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
     ),
     ShellDestination.tasks => TasksPage(
       key: _tasks,
+      initialList: _initialTaskList,
       onOpenTask: _openTaskItem,
       onOpenSourcePage: _openSourcePage,
     ),
     ShellDestination.calendar => CalendarPage(
       key: _calendar,
+      initialView: _initialCalendarView,
       onOpenItem: _openCalendarItem,
     ),
     ShellDestination.settings => SettingsPage(key: _settings),
