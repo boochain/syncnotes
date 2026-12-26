@@ -14,7 +14,14 @@ String planLabel(TaskRecord task) {
   final comments = taskComments(task).length;
   final hours = workMinutes(task);
   final recur = recurLabel(taskRecur(task));
-  return '协作与计划 · $people 人 · $comments 条评论 · ${hours ~/ 60} 小时 ${hours % 60} 分${recur.isEmpty ? '' : ' · $recur'}';
+  final parts = <String>[
+    if (people > 0) '$people 人',
+    if (comments > 0) '$comments 条评论',
+    if (hours > 0) '${hours ~/ 60} 小时 ${hours % 60} 分',
+    if (recur.isNotEmpty) recur,
+  ];
+  if (parts.isEmpty) return '协作与计划';
+  return '协作与计划 · ${parts.join(' · ')}';
 }
 
 String recurLabel(RecurRule rule) => switch (rule.freq) {

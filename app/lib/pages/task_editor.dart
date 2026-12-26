@@ -185,13 +185,6 @@ class TaskEditorState extends State<TaskEditor> {
     _schedule();
   }
 
-  Color _importanceColor(AppColors colors, TaskImportance p) => switch (p) {
-        TaskImportance.urgent => colors.danger,
-        TaskImportance.high => colors.warning,
-        TaskImportance.medium => colors.accent,
-        TaskImportance.low || TaskImportance.none => colors.text3,
-      };
-
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
@@ -230,7 +223,7 @@ class TaskEditorState extends State<TaskEditor> {
       child: Focus(
         autofocus: false,
         child: Material(
-          color: colors.background,
+          color: colors.canvas,
           child: SafeArea(
             child: Column(
               key: const Key('taskEditor'),
@@ -238,10 +231,11 @@ class TaskEditorState extends State<TaskEditor> {
               children: [
                 DecoratedBox(
                   decoration: BoxDecoration(
+                    color: colors.background,
                     border: Border(bottom: BorderSide(color: colors.separator)),
                   ),
                   child: SizedBox(
-                    height: desktop ? 46 : m.appBar,
+                    height: desktop ? 52 : m.appBar,
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: desktop ? Space.m : Space.s),
                       child: Row(
@@ -255,12 +249,12 @@ class TaskEditorState extends State<TaskEditor> {
                             style: topBtnStyle,
                           ),
                           const SizedBox(width: Space.s),
-                          ProgressRing(value: progress, size: 26, showPercent: true),
+                          ProgressRing(value: progress, size: 24, showPercent: true),
                           const SizedBox(width: Space.s),
                           Expanded(
                             child: OpticalText(
                               tr('任务', 'Task'),
-                              style: AppText.bodyStrong.buttonStyle.copyWith(color: colors.text, fontSize: 15),
+                              style: AppText.title.buttonStyle.copyWith(color: colors.text),
                             ),
                           ),
                           OpticalText(
@@ -290,366 +284,435 @@ class TaskEditorState extends State<TaskEditor> {
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
+                      constraints: const BoxConstraints(maxWidth: 680),
                       child: ListView(
                         padding: EdgeInsets.fromLTRB(hPad, Space.l, hPad, Space.xxxl),
-            children: [
-              TextField(
-                key: const Key('taskTitle'),
-                controller: _title,
-                style: AppText.headline.style.copyWith(color: colors.text),
-                decoration: InputDecoration(
-                  hintText: tr('任务标题', 'Task title'),
-                  hintStyle: AppText.headline.style.copyWith(color: colors.text3),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                ),
-              ),
-              TextField(
-                key: const Key('taskNotes'),
-                controller: _notes,
-                maxLines: null,
-                style: AppText.body.style.copyWith(color: colors.text),
-                decoration: InputDecoration(
-                  hintText: tr('备注', 'Notes'),
-                  hintStyle: AppText.body.style.copyWith(color: colors.text3),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                ),
-              ),
-              const SizedBox(height: Space.s),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(
-                  spacing: Space.s,
-                  runSpacing: Space.xs,
-                  children: [
-                    Builder(
-                      builder: (buttonContext) => OutlinedButton.icon(
-                        key: const Key('taskPlan'),
-                        onPressed: () async {
-                          final changed = await editTaskPlan(
-                            context,
-                            _task,
-                            byId: _byId,
-                            anchor: globalRectOf(buttonContext),
-                          );
-                          if (!mounted) return;
-                          if (changed) {
-                            setState(() {});
-                            _schedule();
-                          }
-                        },
-                        icon: Icon(AppIcons.calendar(), size: 14),
-                        label: Text(planLabel(_task)),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('taskEditorTags'),
-                      onPressed: () async {
-                        final tags = await showTagEditor(
-                          context: context,
-                          sync: widget.sync,
-                          current: taskTags(_task),
-                        );
-                        if (!mounted || tags == null) return;
-                        setState(() => setTaskTags(_task, tags));
-                        _schedule();
-                      },
-                      icon: Icon(AppIcons.tag, size: 14),
-                      label: Text(
-                        taskTags(_task).isEmpty ? tr('添加标签', 'Add tags') : taskTags(_task).map((t) => '#$t').join(' '),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: Space.m),
-              Text(tr('状态', 'Status'), style: AppText.caption.style.copyWith(color: colors.text3)),
-              const SizedBox(height: Space.xs),
-              Wrap(
-                spacing: Space.s,
-                runSpacing: Space.s,
-                children: [
-                  for (final s in TaskStatus.values)
-                    ChoiceChip(
-                      key: Key('taskStatus-${s.name}'),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      showCheckmark: false,
-                      label: Text(statusLabel(s)),
-                      selected: _task.status == s,
-                      onSelected: (_) => unawaited(_setStatus(s)),
-                    ),
-                ],
-              ),
-              const SizedBox(height: Space.m),
-              Text(tr('优先级', 'Priority'), style: AppText.caption.style.copyWith(color: colors.text3)),
-              const SizedBox(height: Space.xs),
-              Wrap(
-                spacing: Space.s,
-                runSpacing: Space.s,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final p in TaskImportance.values)
-                    ChoiceChip(
-                      key: Key('taskImportance-${p.name}'),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      showCheckmark: false,
-                      label: Text(importanceLabel(p)),
-                      selected: _task.importance == p,
-                      avatar: CircleAvatar(backgroundColor: _importanceColor(colors, p), radius: 5),
-                      onSelected: (_) {
-                        _task.importance = p;
-                        _schedule();
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: Space.m),
-              Text(tr('标记', 'Markers'), style: AppText.caption.style.copyWith(color: colors.text3)),
-              const SizedBox(height: Space.xs),
-              Wrap(
-                spacing: Space.s,
-                runSpacing: Space.s,
-                children: [
-                  FilterChip(
-                    key: const Key('taskFlagged'),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                    label: Text(tr('旗标', 'Flagged')),
-                    selected: _task.flagged,
-                    onSelected: (v) {
-                      _task.flagged = v;
-                      _schedule();
-                    },
-                  ),
-                  FilterChip(
-                    key: const Key('taskMilestone'),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                    label: Text(tr('里程碑', 'Milestone')),
-                    selected: _task.milestone,
-                    onSelected: (v) {
-                      _task.milestone = v;
-                      _schedule();
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: Space.m),
-              _switchTile(
-                colors,
-                key: const Key('taskAllDay'),
-                title: tr('全天', 'All day'),
-                value: _task.allDay,
-                onChanged: (v) {
-                  _task.allDay = v;
-                  _schedule();
-                },
-              ),
-              _dateTile(colors, '开始', tr('开始', 'Start'), _fmt(_task.startAt), () => _pickInstant(start: true, due: false, completed: false), hasValue: _task.startAt != null, onClear: () {
-                _task.startAt = null;
-                _schedule();
-              }),
-              _dateTile(colors, '截止', tr('截止', 'Due'), _fmt(_task.dueAt), () => _pickInstant(start: false, due: true, completed: false), hasValue: _task.dueAt != null, onClear: () {
-                _task.dueAt = null;
-                _schedule();
-              }),
-              Padding(
-                padding: const EdgeInsets.only(bottom: Space.xs),
-                child: Wrap(
-                  spacing: Space.xs + 2,
-                  runSpacing: Space.xs,
-                  children: [
-                    ActionChip(
-                      key: const Key('taskQuickDueToday'),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      label: Text(tr('今天', 'Today')),
-                      onPressed: () => _setQuickDue(0),
-                    ),
-                    ActionChip(
-                      key: const Key('taskQuickDueTomorrow'),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      label: Text(tr('明天', 'Tomorrow')),
-                      onPressed: () => _setQuickDue(1),
-                    ),
-                    ActionChip(
-                      key: const Key('taskQuickDueNextWeek'),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      label: Text(tr('下周', 'Next week')),
-                      onPressed: () => _setQuickDue(7),
-                    ),
-                  ],
-                ),
-              ),
-              _dateTile(
-                colors,
-                '完成',
-                tr('完成', 'Completed'),
-                _fmt(_task.completedAt),
-                _task.status == TaskStatus.done ? () => _pickInstant(start: false, due: false, completed: true) : null,
-                hasValue: _task.completedAt != null,
-              ),
-              if (warnings.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: Space.s),
-                  child: Text(
-                    key: const Key('taskDateWarning'),
-                    tr(
-                      '日期提示：${warnings.join('；')}（仍可保存）',
-                      'Date hint: ${warnings.join('; ')} (still saveable)',
-                    ),
-                    style: AppText.caption.style.copyWith(color: colors.warning),
-                  ),
-                ),
-              const SizedBox(height: Space.l),
-              Text(tr('进度', 'Progress'), style: AppText.title.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.s),
-              Row(
-                children: [
-                  Expanded(
-                    child: LinearProgressIndicator(
-                      key: const Key('taskProgressBar'),
-                      value: progress,
-                      minHeight: 8,
-                      borderRadius: BorderRadius.circular(Radii.extraSmall),
-                    ),
-                  ),
-                  const SizedBox(width: Space.s),
-                  Text('${(progress * 100).round()}%', style: AppText.bodyStrong.style.copyWith(color: colors.text)),
-                ],
-              ),
-              const SizedBox(height: Space.s),
-              Wrap(
-                spacing: Space.s,
-                children: [
-                  for (final m in ProgressMode.values)
-                    ChoiceChip(
-                      key: Key('taskProgressMode-${m.name}'),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      showCheckmark: false,
-                      label: Text(progressModeLabel(m)),
-                      selected: _task.progressMode == m,
-                      onSelected: (_) {
-                        _task.progressMode = m;
-                        _schedule();
-                      },
-                    ),
-                ],
-              ),
-              if (_task.progressMode == ProgressMode.manual)
-                Slider(
-                  key: const Key('taskManualProgress'),
-                  value: _task.manualRatio,
-                  onChanged: (v) {
-                    _task.manualProgress = v;
-                    setState(() {});
-                  },
-                  onChangeEnd: (_) => _schedule(),
-                ),
-              const SizedBox(height: Space.m),
-              Text(tr('进度组成', 'Checklist & Weights'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.xs),
-              for (final item in _task.items) _itemRow(colors, item),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const Key('taskAddProgressItem'),
-                  style: flushTextBtnStyle,
-                  onPressed: () {
-                    _task.items.add(ProgressItem(id: _uuid.v4(), title: tr('新进度项', 'New item'), weight: 1));
-                    _schedule();
-                  },
-                  icon: Icon(AppIcons.add, size: 16),
-                  label: Text(tr('添加进度项', 'Add checklist item')),
-                ),
-              ),
-              const SizedBox(height: Space.m),
-              Text(tr('子任务', 'Subtasks'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.xs),
-              if (kids.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: Space.xs),
-                  child: Text(
-                    tr('还没有子任务。子任务最多 5 层，进度会滚入父任务；已取消的不计入分母。', 'No subtasks yet. Up to 5 nesting levels; progress rolls up to parent.'),
-                    style: AppText.caption.style.copyWith(color: colors.text3),
-                  ),
-                ),
-              for (final child in kids)
-                ListTile(
-                  key: Key('taskChild-${child.id}'),
-                  contentPadding: EdgeInsets.zero,
-                  leading: ProgressRing(value: taskProgress(child.id, byId), size: 22),
-                  title: Text(child.title.isEmpty ? tr('（无标题）', '(Untitled)') : child.title),
-                  subtitle: Text(
-                    '${statusLabel(child.status)} · ${(taskProgress(child.id, byId) * 100).round()}%',
-                    style: AppText.caption.style.copyWith(color: colors.text3),
-                  ),
-                  trailing: Icon(AppIcons.chevronRight),
-                  onTap: () {
-                    final item = widget.sync.items[child.id];
-                    if (item != null) widget.onOpenTask?.call(item);
-                  },
-                ),
-              if (taskDepth(_task.id, byId) < 5)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    key: const Key('taskAddSubtask'),
-                    style: flushTextBtnStyle,
-                    onPressed: () => unawaited(_addSubtask()),
-                    icon: Icon(AppIcons.add, size: 16),
-                    label: Text(tr('添加子任务', 'Add subtask')),
-                  ),
-                )
-              else
-                Text(tr('已到 5 层上限，不能再嵌套子任务。', 'Maximum depth (5 levels) reached.'), style: AppText.caption.style.copyWith(color: colors.text3)),
-              const SizedBox(height: Space.m),
-              _switchTile(
-                colors,
-                key: const Key('taskAutoCompleteParent'),
-                title: tr('子项全部完成后自动完成此任务', 'Auto-complete when all subtasks finish'),
-                value: _task.autoCompleteParent,
-                onChanged: (v) {
-                  _task.autoCompleteParent = v;
-                  _schedule();
-                },
-              ),
-              _switchTile(
-                colors,
-                key: const Key('taskAutoCompleteChildren'),
-                title: tr('完成此任务时勾选全部子任务', 'Complete all subtasks when marking done'),
-                subtitle: tr('默认关闭，以免误伤未做完的子项', 'Off by default to protect unfinished subtasks'),
-                value: _task.autoCompleteChildren,
-                onChanged: (v) {
-                  _task.autoCompleteChildren = v;
-                  _schedule();
-                },
-              ),
-              if (source != null)
-                ListTile(
-                  key: const Key('taskOpenSource'),
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(AppIcons.page),
-                  title: Text(tr('打开所在页面的待办块', 'Open source to-do block')),
-                  onTap: () {
-                    final page = _pageOfBlock(source);
-                    if (page != null) widget.onOpenSource?.call(page);
-                  },
-                ),
-            ],
+                        children: [
+                          EditorCard(
+                            padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
+                            children: [
+                              TextField(
+                                key: const Key('taskTitle'),
+                                controller: _title,
+                                style: AppText.headline.style.copyWith(color: colors.text),
+                                decoration: InputDecoration(
+                                  hintText: tr('任务标题', 'Task title'),
+                                  hintStyle: AppText.headline.style.copyWith(color: colors.text3),
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                                ),
+                              ),
+                              TextField(
+                                key: const Key('taskNotes'),
+                                controller: _notes,
+                                maxLines: null,
+                                style: AppText.body.style.copyWith(color: colors.text),
+                                decoration: InputDecoration(
+                                  hintText: tr('备注', 'Notes'),
+                                  hintStyle: AppText.body.style.copyWith(color: colors.text3),
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                                ),
+                              ),
+                              const SizedBox(height: Space.s),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Wrap(
+                                  spacing: Space.s,
+                                  runSpacing: Space.xs,
+                                  children: [
+                                    Builder(
+                                      builder: (buttonContext) => OutlinedButton.icon(
+                                        key: const Key('taskPlan'),
+                                        onPressed: () async {
+                                          final changed = await editTaskPlan(
+                                            context,
+                                            _task,
+                                            byId: _byId,
+                                            anchor: globalRectOf(buttonContext),
+                                          );
+                                          if (!mounted) return;
+                                          if (changed) {
+                                            setState(() {});
+                                            _schedule();
+                                          }
+                                        },
+                                        icon: Icon(AppIcons.calendar(), size: 14),
+                                        label: Text(planLabel(_task)),
+                                      ),
+                                    ),
+                                    OutlinedButton.icon(
+                                      key: const Key('taskEditorTags'),
+                                      onPressed: () async {
+                                        final tags = await showTagEditor(
+                                          context: context,
+                                          sync: widget.sync,
+                                          current: taskTags(_task),
+                                        );
+                                        if (!mounted || tags == null) return;
+                                        setState(() => setTaskTags(_task, tags));
+                                        _schedule();
+                                      },
+                                      icon: Icon(AppIcons.tag, size: 14),
+                                      label: Text(
+                                        taskTags(_task).isEmpty ? tr('添加标签', 'Add tags') : taskTags(_task).map((t) => '#$t').join(' '),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: Space.m),
+                          EditorCard(
+                            children: [
+                              _segmentedRow<TaskStatus>(
+                                colors,
+                                narrow: size.width < 560,
+                                label: tr('状态', 'Status'),
+                                picker: PillSegmented<TaskStatus>(
+                                  dense: true,
+                                  selected: _task.status,
+                                  onChanged: (s) => unawaited(_setStatus(s)),
+                                  segments: [
+                                    for (final s in TaskStatus.values)
+                                      Segment(
+                                        key: Key('taskStatus-${s.name}'),
+                                        value: s,
+                                        label: statusLabel(s),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              _segmentedRow<TaskImportance>(
+                                colors,
+                                narrow: size.width < 560,
+                                label: tr('优先级', 'Priority'),
+                                picker: PillSegmented<TaskImportance>(
+                                  dense: true,
+                                  selected: _task.importance,
+                                  onChanged: (p) {
+                                    _task.importance = p;
+                                    _schedule();
+                                  },
+                                  segments: [
+                                    for (final p in TaskImportance.values)
+                                      Segment(
+                                        key: Key('taskImportance-${p.name}'),
+                                        value: p,
+                                        label: importanceLabel(p),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              _switchTile(
+                                colors,
+                                key: const Key('taskFlagged'),
+                                title: tr('旗标', 'Flagged'),
+                                value: _task.flagged,
+                                onChanged: (v) {
+                                  _task.flagged = v;
+                                  _schedule();
+                                },
+                              ),
+                              _switchTile(
+                                colors,
+                                key: const Key('taskMilestone'),
+                                title: tr('里程碑', 'Milestone'),
+                                value: _task.milestone,
+                                onChanged: (v) {
+                                  _task.milestone = v;
+                                  _schedule();
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: Space.m),
+                          EditorCard(
+                            children: [
+                              _switchTile(
+                                colors,
+                                key: const Key('taskAllDay'),
+                                title: tr('全天', 'All day'),
+                                value: _task.allDay,
+                                onChanged: (v) {
+                                  _task.allDay = v;
+                                  _schedule();
+                                },
+                              ),
+                              _dateTile(
+                                colors,
+                                '开始',
+                                tr('开始', 'Start'),
+                                _fmt(_task.startAt),
+                                () => _pickInstant(start: true, due: false, completed: false),
+                                hasValue: _task.startAt != null,
+                                onClear: () {
+                                  _task.startAt = null;
+                                  _schedule();
+                                },
+                              ),
+                              _dateTile(
+                                colors,
+                                '截止',
+                                tr('截止', 'Due'),
+                                _fmt(_task.dueAt),
+                                () => _pickInstant(start: false, due: true, completed: false),
+                                hasValue: _task.dueAt != null,
+                                onClear: () {
+                                  _task.dueAt = null;
+                                  _schedule();
+                                },
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(Space.l, Space.s + 2, Space.l, Space.s + 2),
+                                child: Wrap(
+                                  spacing: Space.s,
+                                  runSpacing: Space.xs,
+                                  children: [
+                                    ActionChip(
+                                      key: const Key('taskQuickDueToday'),
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(tr('今天', 'Today')),
+                                      onPressed: () => _setQuickDue(0),
+                                    ),
+                                    ActionChip(
+                                      key: const Key('taskQuickDueTomorrow'),
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(tr('明天', 'Tomorrow')),
+                                      onPressed: () => _setQuickDue(1),
+                                    ),
+                                    ActionChip(
+                                      key: const Key('taskQuickDueNextWeek'),
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(tr('下周', 'Next week')),
+                                      onPressed: () => _setQuickDue(7),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              _dateTile(
+                                colors,
+                                '完成',
+                                tr('完成', 'Completed'),
+                                _fmt(_task.completedAt),
+                                _task.status == TaskStatus.done
+                                    ? () => _pickInstant(start: false, due: false, completed: true)
+                                    : null,
+                                hasValue: _task.completedAt != null,
+                              ),
+                              if (warnings.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(Space.l, Space.s + 2, Space.l, Space.s + 2),
+                                  child: Text(
+                                    key: const Key('taskDateWarning'),
+                                    tr(
+                                      '日期提示：${warnings.join('；')}（仍可保存）',
+                                      'Date hint: ${warnings.join('; ')} (still saveable)',
+                                    ),
+                                    style: AppText.caption.style.copyWith(color: colors.warning),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: Space.m),
+                          EditorCard(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(tr('进度', 'Progress'), style: AppText.bodyStrong.style.copyWith(color: colors.text)),
+                                        const Spacer(),
+                                        Text(
+                                          '${(progress * 100).round()}%',
+                                          style: AppText.bodyStrong.style.copyWith(
+                                            color: colors.accent,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: Space.s),
+                                    LinearProgressIndicator(
+                                      key: const Key('taskProgressBar'),
+                                      value: progress,
+                                      minHeight: 6,
+                                      borderRadius: BorderRadius.circular(Radii.extraSmall),
+                                    ),
+                                    const SizedBox(height: Space.m),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: PillSegmented<ProgressMode>(
+                                        dense: true,
+                                        selected: _task.progressMode,
+                                        onChanged: (mode) {
+                                          _task.progressMode = mode;
+                                          _schedule();
+                                        },
+                                        segments: [
+                                          for (final mode in ProgressMode.values)
+                                            Segment(
+                                              key: Key('taskProgressMode-${mode.name}'),
+                                              value: mode,
+                                              label: progressModeLabel(mode),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (_task.progressMode == ProgressMode.manual)
+                                      Slider(
+                                        key: const Key('taskManualProgress'),
+                                        value: _task.manualRatio,
+                                        onChanged: (v) {
+                                          _task.manualProgress = v;
+                                          setState(() {});
+                                        },
+                                        onChangeEnd: (_) => _schedule(),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(tr('进度组成', 'Checklist & Weights'), style: AppText.caption.style.copyWith(color: colors.text2)),
+                                    const SizedBox(height: Space.xs),
+                                    for (final item in _task.items) _itemRow(colors, item),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: TextButton.icon(
+                                        key: const Key('taskAddProgressItem'),
+                                        style: flushTextBtnStyle,
+                                        onPressed: () {
+                                          _task.items.add(ProgressItem(id: _uuid.v4(), title: tr('新进度项', 'New item'), weight: 1));
+                                          _schedule();
+                                        },
+                                        icon: Icon(AppIcons.add, size: 16),
+                                        label: Text(tr('添加进度项', 'Add checklist item')),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: Space.m),
+                          EditorCard(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(tr('子任务', 'Subtasks'), style: AppText.caption.style.copyWith(color: colors.text2)),
+                                    const SizedBox(height: Space.xs),
+                                    if (kids.isEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: Space.xs),
+                                        child: Text(
+                                          tr('还没有子任务。子任务最多 5 层，进度会滚入父任务；已取消的不计入分母。', 'No subtasks yet. Up to 5 nesting levels; progress rolls up to parent.'),
+                                          style: AppText.caption.style.copyWith(color: colors.text3),
+                                        ),
+                                      ),
+                                    for (final child in kids)
+                                      InkWell(
+                                        key: Key('taskChild-${child.id}'),
+                                        borderRadius: BorderRadius.circular(Radii.small),
+                                        onTap: () {
+                                          final item = widget.sync.items[child.id];
+                                          if (item != null) widget.onOpenTask?.call(item);
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: Space.s),
+                                          child: Row(
+                                            children: [
+                                              ProgressRing(value: taskProgress(child.id, byId), size: 22),
+                                              const SizedBox(width: Space.m),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      child.title.isEmpty ? tr('（无标题）', '(Untitled)') : child.title,
+                                                      style: AppText.body.style.copyWith(color: colors.text),
+                                                    ),
+                                                    Text(
+                                                      '${statusLabel(child.status)} · ${(taskProgress(child.id, byId) * 100).round()}%',
+                                                      style: AppText.caption.style.copyWith(color: colors.text3),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              AlignedChevron(size: 16, color: colors.text3),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    if (taskDepth(_task.id, byId) < 5)
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: TextButton.icon(
+                                          key: const Key('taskAddSubtask'),
+                                          style: flushTextBtnStyle,
+                                          onPressed: () => unawaited(_addSubtask()),
+                                          icon: Icon(AppIcons.add, size: 16),
+                                          label: Text(tr('添加子任务', 'Add subtask')),
+                                        ),
+                                      )
+                                    else
+                                      Text(tr('已到 5 层上限，不能再嵌套子任务。', 'Maximum depth (5 levels) reached.'), style: AppText.caption.style.copyWith(color: colors.text3)),
+                                  ],
+                                ),
+                              ),
+                              _switchTile(
+                                colors,
+                                key: const Key('taskAutoCompleteParent'),
+                                title: tr('子项全部完成后自动完成此任务', 'Auto-complete when all subtasks finish'),
+                                value: _task.autoCompleteParent,
+                                onChanged: (v) {
+                                  _task.autoCompleteParent = v;
+                                  _schedule();
+                                },
+                              ),
+                              _switchTile(
+                                colors,
+                                key: const Key('taskAutoCompleteChildren'),
+                                title: tr('完成此任务时勾选全部子任务', 'Complete all subtasks when marking done'),
+                                subtitle: tr('默认关闭，以免误伤未做完的子项', 'Off by default to protect unfinished subtasks'),
+                                value: _task.autoCompleteChildren,
+                                onChanged: (v) {
+                                  _task.autoCompleteChildren = v;
+                                  _schedule();
+                                },
+                              ),
+                              if (source != null)
+                                EditorRow(
+                                  key: const Key('taskOpenSource'),
+                                  label: tr('打开所在页面的待办块', 'Open source to-do block'),
+                                  trailing: AlignedChevron(size: 16, color: colors.text3),
+                                  onTap: () {
+                                    final page = _pageOfBlock(source);
+                                    if (page != null) widget.onOpenSource?.call(page);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -662,6 +725,28 @@ class TaskEditorState extends State<TaskEditor> {
     );
   }
 
+  Widget _segmentedRow<T>(
+    AppColors colors, {
+    required bool narrow,
+    required String label,
+    required Widget picker,
+  }) {
+    if (narrow) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: AppText.body.style.copyWith(color: colors.text)),
+            const SizedBox(height: Space.s),
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: picker),
+          ],
+        ),
+      );
+    }
+    return EditorRow(label: label, trailing: picker);
+  }
+
   Widget _switchTile(
     AppColors colors, {
     required Key key,
@@ -670,21 +755,27 @@ class TaskEditorState extends State<TaskEditor> {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    return ListTile(
+    return EditorRow(
       key: key,
-      contentPadding: EdgeInsets.zero,
-      title: Text(title, style: AppText.body.style.copyWith(color: colors.text)),
-      subtitle: subtitle == null ? null : Text(subtitle, style: AppText.caption.style.copyWith(color: colors.text3)),
+      label: title,
+      subtitle: subtitle,
       trailing: AlignedSwitch(value: value, onChanged: onChanged),
       onTap: () => onChanged(!value),
     );
   }
 
-  Widget _dateTile(AppColors colors, String keyName, String label, String value, VoidCallback? onTap, {required bool hasValue, VoidCallback? onClear}) {
-    return ListTile(
+  Widget _dateTile(
+    AppColors colors,
+    String keyName,
+    String label,
+    String value,
+    VoidCallback? onTap, {
+    required bool hasValue,
+    VoidCallback? onClear,
+  }) {
+    return EditorRow(
       key: Key('taskDate-$keyName'),
-      contentPadding: EdgeInsets.zero,
-      title: Text(label, style: AppText.body.style.copyWith(color: colors.text)),
+      label: label,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -702,6 +793,9 @@ class TaskEditorState extends State<TaskEditor> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
+          ] else if (onTap != null) ...[
+            const SizedBox(width: 2),
+            AlignedChevron(size: 16, color: colors.text3),
           ],
         ],
       ),

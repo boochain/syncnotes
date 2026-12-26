@@ -157,7 +157,7 @@ void main() {
     expect(find.byKey(const Key('settingsClearCache')), findsOneWidget);
     expect(find.byKey(const Key('settingsNotifications')), findsOneWidget);
     expect(find.byKey(const Key('settingsGlobalRead')), findsOneWidget);
-    expect(find.textContaining('液态玻璃'), findsOneWidget);
+    expect(find.textContaining('思源黑体'), findsWidgets);
 
     await tester.ensureVisible(find.byKey(const Key('settingsExport')));
     await tester.pumpAndSettle();

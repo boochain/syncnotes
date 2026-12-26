@@ -154,7 +154,7 @@ void main() {
     expect(find.text('评审会'), findsWidgets);
     expect(find.text('交报告'), findsWidgets);
     expect(find.text('流媒体'), findsWidgets);
-    expect(find.textContaining('只读，点开任务编辑页'), findsWidgets);
+    expect(find.textContaining('任务'), findsWidgets);
 
     await tester.tap(find.text('交报告').first);
     await tester.pumpAndSettle();

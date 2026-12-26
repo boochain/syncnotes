@@ -431,10 +431,13 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     expect(gap, inInclusiveRange(0, 4), reason: 'title to status gap $gap');
     _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
   } else {
-    // v0.8.5 / Linear desktop workspace header: left-aligned title + status, right-aligned controls + 新建.
-    _near('title left', r(inPage(find.text('收件箱'))).left, left);
-    _near('status left', r(status).left, left);
-    _near('new button right', r(find.byKey(const Key('inboxCreate'))).right, right);
+    // Unified full-width 52px workspace top bar: title + inline status anchored
+    // at paneLeft (sidebar + 24px), controls + 新建 flush at paneRight.
+    final titleRect = r(inPage(find.text('收件箱')));
+    _near('title left', titleRect.left, paneLeft);
+    expect(r(status).left, greaterThan(titleRect.right));
+    _near('status vertical align', r(status).center.dy, titleRect.center.dy);
+    _near('new button right', r(find.byKey(const Key('inboxCreate'))).right, paneRight);
   }
   if (searchBtn.evaluate().isEmpty) {
     expect(find.byKey(const Key('narrowSearch')), findsOneWidget);
