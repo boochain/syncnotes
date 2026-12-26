@@ -12,6 +12,7 @@ class QuickTask {
     this.importance = TaskImportance.none,
     this.recur,
     this.hints = const [],
+    this.openEditor = true,
   });
 
   final String title;
@@ -22,6 +23,9 @@ class QuickTask {
 
   /// Human-readable summary of what was recognised.
   final List<String> hints;
+
+  /// Whether the caller should open the full [TaskEditor] right after creation.
+  final bool openEditor;
 }
 
 const _importanceWords = <String, TaskImportance>{

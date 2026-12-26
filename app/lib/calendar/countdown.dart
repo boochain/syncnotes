@@ -160,9 +160,10 @@ LiveCountdown? liveCountdown(CalendarEntry entry, DateTime now) {
     target = atDate(originDay);
   }
 
-  final diffSeconds = target.difference(now).inSeconds;
-  final isReached = diffSeconds == 0;
-  final isPast = diffSeconds < 0;
+  final isAllDayToday = entry.allDay && sameDay(dateOnly(target), now);
+  final diffSeconds = isAllDayToday ? 0 : target.difference(now).inSeconds;
+  final isReached = isAllDayToday || diffSeconds == 0;
+  final isPast = !isAllDayToday && diffSeconds < 0;
 
   final from = isPast ? target : now;
   final to = isPast ? now : target;
@@ -220,7 +221,9 @@ LiveCountdown? liveCountdown(CalendarEntry entry, DateTime now) {
     }
   }
 
-  final statusLabel = isReached
+  final statusLabel = isAllDayToday
+      ? tr('就是今天', 'Today')
+      : isReached
       ? tr('就在此时', 'Now')
       : (isPast ? tr('已过', 'Elapsed') : tr('剩余', 'In'));
 

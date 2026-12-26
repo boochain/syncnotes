@@ -58,8 +58,9 @@ String calendarViewLabel(CalendarViewKind view) => switch (view) {
 };
 
 class CalendarPage extends StatefulWidget {
-  const CalendarPage({super.key, this.onOpenItem});
+  const CalendarPage({super.key, this.initialView, this.onOpenItem});
 
+  final CalendarViewKind? initialView;
   final void Function(Item item, {Rect? origin})? onOpenItem;
 
   @override
@@ -69,7 +70,7 @@ class CalendarPage extends StatefulWidget {
 class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver {
   DateTime _focus = dateOnly(DateTime.now());
   DateTime _selected = dateOnly(DateTime.now());
-  CalendarViewKind _view = CalendarViewKind.month;
+  late CalendarViewKind _view = widget.initialView ?? CalendarViewKind.month;
   bool _showLunar = true;
   String? _openCalendarId;
   Item? _openTask;
@@ -228,6 +229,18 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     });
   }
 
+  void setView(CalendarViewKind view, {bool focusToday = false}) {
+    if (!mounted) return;
+    setState(() {
+      _view = view;
+      if (focusToday) {
+        final today = dateOnly(DateTime.now());
+        _focus = today;
+        _selected = today;
+      }
+    });
+  }
+
   Future<void> _create({DateTime? day, CalendarRole? role, BuildContext? anchor}) async {
     final sync = _listening;
     if (sync == null) return;
@@ -239,38 +252,22 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(tr('新建', 'New'), style: AppText.title.style.copyWith(color: colors.text)),
-          const SizedBox(height: Space.s),
-          Text(tr('选择类型。任务请到任务页创建，不会出现在日历的新建里。', 'Choose an entry type. Create tasks on the Tasks tab.'), style: AppText.body.style.copyWith(color: colors.text2)),
           const SizedBox(height: Space.m),
           for (final r in CalendarRole.values)
             _MenuRow(
               key: Key('calendarRole-${calendarRoleWire(r)}'),
-              leading: Icon(Icons.circle, color: roleColor(r, colors), size: 12),
+              leading: Icon(Icons.circle, color: roleColor(r, colors), size: 11),
               title: calendarRoleLabel(r),
               onTap: () => Navigator.pop(sheetCtx, r),
             ),
+          const Divider(height: Space.l),
           _MenuRow(
             key: const Key('calendarNatural'),
-            title: tr('用一句话新建', 'Quick natural entry'),
+            leading: Icon(AppIcons.textFont, size: 15, color: colors.text3),
+            title: tr('用一句话快录（可选）', 'Quick sentence entry'),
             onTap: () {
               Navigator.pop(sheetCtx);
               unawaited(_createFromSentence(day: day));
-            },
-          ),
-          _MenuRow(
-            key: const Key('calendarImportIcs'),
-            title: tr('导入 ICS', 'Import ICS'),
-            onTap: () {
-              Navigator.pop(sheetCtx);
-              unawaited(_importIcs());
-            },
-          ),
-          _MenuRow(
-            key: const Key('calendarExportIcs'),
-            title: tr('导出 ICS', 'Export ICS'),
-            onTap: () {
-              Navigator.pop(sheetCtx);
-              unawaited(_exportIcs());
             },
           ),
         ],
@@ -360,27 +357,35 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     if (sync == null) return;
     final sentence = await promptText(
       context: context,
-      title: tr('用一句话新建', 'Quick natural entry'),
-      hintText: tr('明天下午3点开会 / 下周五网飞续费', 'Tomorrow 3pm meeting / Next Friday Netflix'),
+      title: tr('用一句话快录', 'Quick sentence entry'),
+      hintText: tr('明天下午3点开会 / 下周五网飞续费（未写日期默认当天）', 'Tomorrow 3pm meeting / Netflix next Friday'),
       confirm: tr('创建', 'Create'),
       fieldKey: const Key('calendarSentence'),
       submitKey: const Key('calendarSentenceSubmit'),
     );
-    if (sentence == null || sentence.isEmpty || !mounted) return;
+    if (sentence == null || sentence.trim().isEmpty || !mounted) return;
     final parsed = parseNaturalEvent(sentence, today: day ?? DateTime.now());
     if (parsed == null) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(
-        SnackBar(
-          content: Text(
-            tr(
-              '没有认出日期。可以写「明天下午3点开会」或「下周五网飞续费」。',
-              'Could not parse a date. Try "Tomorrow 3pm meeting" or "Next Friday Netflix".',
-            ),
-          ),
-        ),
+      // Fall back gracefully to the selected date and open CalendarEditor so
+      // the user is never blocked by strict natural-language syntax.
+      final targetDay = dateOnly(day ?? _selected);
+      final item = await sync.createCalendar(
+        title: sentence.trim(),
+        role: CalendarRole.event,
+        payload: <String, dynamic>{
+          'start_date': formatIsoDate(targetDay),
+          'end_date': formatIsoDate(targetDay),
+          'all_day': true,
+          'timezone': CalendarEntry.defaultTimezone,
+          'reminders': const [0, 1, 7],
+        },
       );
+      if (!mounted) return;
+      setState(() {
+        _selected = targetDay;
+        _focus = targetDay;
+      });
+      openItem(item);
       return;
     }
     final payload = <String, dynamic>{
@@ -627,6 +632,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!_desktop) _mobileViewStrip(colors),
         _toolbar(colors, sync),
         Expanded(
           child: Padding(
@@ -723,15 +729,16 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final options = Builder(
       builder: (btnCtx) => RoundIconButton(
         buttonKey: const Key('calendarViewMenu'),
-        icon: wide ? AppIcons.options : AppIcons.viewGrid,
-        tooltip: wide ? tr('视图选项', 'View options') : tr('视图', 'Views'),
-        onTap: () => unawaited(_pickView(includeViews: !wide, anchor: btnCtx)),
+        icon: AppIcons.options,
+        tooltip: tr('视图选项', 'View options'),
+        onTap: () => unawaited(_pickView(includeViews: false, anchor: btnCtx)),
       ),
     );
     return CenteredHeader(
       title: _title,
       titleKey: const Key('calendarTitle'),
       showTitle: wide,
+      spreadNarrow: true,
       status: Text(_todayLine, maxLines: 1, overflow: TextOverflow.ellipsis),
       action: create,
       controls: [
@@ -763,6 +770,49 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           width: m == Metrics.desktop ? 28 : 32,
           height: m.control,
           child: Center(child: Icon(icon, size: m == Metrics.desktop ? 16 : 18, color: colors.text2)),
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileViewStrip(AppColors colors) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.background.withValues(alpha: colors.isDark ? 0.50 : 0.65),
+        border: Border(bottom: BorderSide(color: colors.separator)),
+      ),
+      child: SizedBox(
+        height: 40,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(Space.m, 5, Space.m, 5),
+          children: [
+            for (final v in CalendarViewKind.values)
+              Padding(
+                padding: const EdgeInsets.only(right: Space.xs + 2),
+                child: Material(
+                  color: _view == v ? colors.accentContainer : Colors.transparent,
+                  borderRadius: BorderRadius.circular(Radii.small),
+                  child: InkWell(
+                    key: Key('calendarView-${v.name}'),
+                    borderRadius: BorderRadius.circular(Radii.small),
+                    onTap: () => setState(() => _view = v),
+                    child: Container(
+                      height: 30,
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      alignment: Alignment.center,
+                      child: OpticalText(
+                        calendarViewLabel(v),
+                        style: (_view == v ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
+                          color: _view == v ? colors.onAccentContainer : colors.text2,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -829,6 +879,26 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                   ),
                 ),
               ),
+              const Divider(height: Space.m),
+              _MenuRow(
+                key: const Key('calendarImportIcs'),
+                leading: Icon(AppIcons.upload, size: 15, color: colors.text2),
+                title: tr('导入 ICS 日历文件', 'Import ICS file'),
+                onTap: () {
+                  Navigator.pop(context);
+                  unawaited(_importIcs());
+                },
+              ),
+              _MenuRow(
+                key: const Key('calendarExportIcs'),
+                leading: Icon(AppIcons.download, size: 15, color: colors.text2),
+                title: tr('导出 ICS 日历文件', 'Export ICS file'),
+                onTap: () {
+                  Navigator.pop(context);
+                  unawaited(_exportIcs());
+                },
+              ),
+              const SizedBox(height: Space.xs),
               Text(_permissionNote, style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
           ),

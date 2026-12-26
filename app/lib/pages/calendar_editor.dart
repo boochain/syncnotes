@@ -432,6 +432,49 @@ class CalendarEditorState extends State<CalendarEditor> {
                           const SizedBox(height: Space.m),
                           EditorCard(
                             children: [
+                              () {
+                                final narrow = size.width < 560;
+                                final rolePicker = PillSegmented<CalendarRole>(
+                                  dense: true,
+                                  selected: _entry.role,
+                                  onChanged: (nextRole) {
+                                    setState(() {
+                                      _entry = _entry.copyWith(
+                                        role: nextRole,
+                                        pinned: nextRole == CalendarRole.important ? true : _entry.pinned,
+                                        billing: nextRole == CalendarRole.subscription
+                                            ? (_entry.billing ?? const BillingInfo(cycle: BillingCycle.monthly, currency: 'CNY'))
+                                            : _entry.billing,
+                                        clearBilling: nextRole != CalendarRole.subscription,
+                                        count: (nextRole == CalendarRole.countdown || nextRole == CalendarRole.important)
+                                            ? (_entry.count ?? const CountInfo(enabled: true)).copyWith(enabled: true)
+                                            : _entry.count,
+                                      );
+                                    });
+                                    unawaited(flush());
+                                  },
+                                  segments: [
+                                    Segment(key: const Key('calendarEditRole-event'), value: CalendarRole.event, label: tr('日程', 'Event')),
+                                    Segment(key: const Key('calendarEditRole-countdown'), value: CalendarRole.countdown, label: tr('倒计时', 'Countdown')),
+                                    Segment(key: const Key('calendarEditRole-important'), value: CalendarRole.important, label: tr('重要日', 'Important')),
+                                    Segment(key: const Key('calendarEditRole-subscription'), value: CalendarRole.subscription, label: tr('订阅', 'Sub')),
+                                  ],
+                                );
+                                if (narrow) {
+                                  return Padding(
+                                    padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(tr('类型', 'Type'), style: AppText.body.style.copyWith(color: colors.text)),
+                                        const SizedBox(height: Space.s),
+                                        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: rolePicker),
+                                      ],
+                                    ),
+                                  );
+                                }
+                                return EditorRow(label: tr('类型', 'Type'), trailing: rolePicker);
+                              }(),
                               _toggle(
                                 colors,
                                 label: tr('全天', 'All day'),
