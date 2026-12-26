@@ -191,63 +191,49 @@ class _TransfersPageState extends State<TransfersPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              hPad,
-              wide ? Space.l + 2 : Space.xs + 2,
-              hPad,
-              Space.m,
+          CenteredHeader(
+            title: context.t('传输', 'Transfers'),
+            showTitle: wide,
+            status: Text(
+              statusLine,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
-                child: CenteredHeader(
-                  title: context.t('传输', 'Transfers'),
-                  showTitle: wide,
-                  status: Text(
-                    statusLine,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            controls: [
+              if (sync != null) ...[
+                if (failedCount > 0)
+                  OutlinedButton.icon(
+                    key: const Key('transfersRetryAll'),
+                    onPressed: sync.retryAllTransfers,
+                    icon: Icon(AppIcons.restore, size: 15),
+                    label: Text(context.t('全部重试', 'Retry all')),
                   ),
-                  controls: [
-                    if (sync != null) ...[
-                      if (failedCount > 0)
-                        OutlinedButton.icon(
-                          key: const Key('transfersRetryAll'),
-                          onPressed: sync.retryAllTransfers,
-                          icon: Icon(AppIcons.restore, size: 15),
-                          label: Text(context.t('全部重试', 'Retry all')),
-                        ),
-                      if (doneCount > 0)
-                        TextButton(
-                          key: const Key('transfersClearDone'),
-                          onPressed: sync.clearCompletedTransfers,
-                          child: Text(context.t('清理记录', 'Clear history')),
-                        ),
-                      OutlinedButton.icon(
-                        key: const Key('transfersDiagnose'),
-                        onPressed: _checking ? null : () => _runDiagnostics(sync),
-                        icon: Icon(AppIcons.shieldCheck, size: 16),
-                        label: Text(
-                          _checking
-                              ? context.t('检查中…', 'Checking…')
-                              : context.t('检查问题', 'Check issues'),
-                        ),
-                      ),
-                    ],
-                  ],
-                  action: sync == null
-                      ? null
-                      : FilledButton.icon(
-                          key: const Key('transfersUpload'),
-                          onPressed: () => _uploadFiles(sync),
-                          icon: Icon(AppIcons.upload, size: 16),
-                          label: Text(context.t('上传文件', 'Upload')),
-                        ),
+                if (doneCount > 0)
+                  TextButton(
+                    key: const Key('transfersClearDone'),
+                    onPressed: sync.clearCompletedTransfers,
+                    child: Text(context.t('清理记录', 'Clear history')),
+                  ),
+                OutlinedButton.icon(
+                  key: const Key('transfersDiagnose'),
+                  onPressed: _checking ? null : () => _runDiagnostics(sync),
+                  icon: Icon(AppIcons.shieldCheck, size: 16),
+                  label: Text(
+                    _checking
+                        ? context.t('检查中…', 'Checking…')
+                        : context.t('检查问题', 'Check issues'),
+                  ),
                 ),
-              ),
-            ),
+              ],
+            ],
+            action: sync == null
+                ? null
+                : FilledButton.icon(
+                    key: const Key('transfersUpload'),
+                    onPressed: () => _uploadFiles(sync),
+                    icon: Icon(AppIcons.upload, size: 16),
+                    label: Text(context.t('上传文件', 'Upload')),
+                  ),
           ),
           Expanded(
             child: active.isEmpty && files.isEmpty && issues.isEmpty
@@ -270,7 +256,7 @@ class _TransfersPageState extends State<TransfersPage> {
                 : ListView(
                     padding: EdgeInsets.fromLTRB(
                       hPad,
-                      wide ? 0 : Space.s,
+                      wide ? Space.l : Space.m,
                       hPad,
                       Space.xxl,
                     ),

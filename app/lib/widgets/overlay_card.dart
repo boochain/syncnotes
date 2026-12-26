@@ -149,10 +149,12 @@ class OverlayCardRoute<T> extends PopupRoute<T> {
   String? get barrierLabel => '关闭';
 
   @override
-  Duration get transitionDuration => kind == OverlayKind.menu ? Motion.menuEnter : Motion.dialogEnter;
+  Duration get transitionDuration =>
+      kind == OverlayKind.menu ? const Duration(milliseconds: 130) : const Duration(milliseconds: 170);
 
   @override
-  Duration get reverseTransitionDuration => kind == OverlayKind.menu ? Motion.menuExit : Motion.dialogExit;
+  Duration get reverseTransitionDuration =>
+      kind == OverlayKind.menu ? const Duration(milliseconds: 100) : const Duration(milliseconds: 130);
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
@@ -187,10 +189,12 @@ class _OverlayScaffold extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final effectiveAnchor = _effectiveAnchor(size);
     final opensAbove = effectiveAnchor != null && effectiveAnchor.center.dy > size.height * 0.55;
-    final pivot = _pivot(size, effectiveAnchor, opensAbove: opensAbove);
+    final pivot = effectiveAnchor == null
+        ? Alignment.center
+        : Alignment(0.0, opensAbove ? 1.0 : -1.0);
     final slideDelta = effectiveAnchor == null
-        ? 0.0
-        : (opensAbove ? 12.0 : -8.0);
+        ? 6.0
+        : (opensAbove ? 6.0 : -4.0);
     final isolatedCard = RepaintBoundary(
       child: GestureDetector(
         onTap: () {},
@@ -218,11 +222,12 @@ class _OverlayScaffold extends StatelessWidget {
               child: isolatedCard,
               builder: (context, card) {
                 final t = animation.value;
+                final startScale = effectiveAnchor == null ? 0.97 : 0.985;
                 return Transform.translate(
                   offset: Offset(0, slideDelta * (1 - t)),
                   child: Transform.scale(
                     alignment: pivot,
-                    scale: 0.95 + 0.05 * t,
+                    scale: startScale + (1.0 - startScale) * t,
                     child: card,
                   ),
                 );
@@ -251,17 +256,6 @@ class _OverlayScaffold extends StatelessWidget {
       mq.padding.right + margin,
       mq.padding.bottom + margin,
     );
-  }
-
-  Alignment _pivot(Size size, Rect? a, {required bool opensAbove}) {
-    if (a == null || size.width == 0 || size.height == 0) return Alignment.center;
-    final xAlign = a.center.dx < size.width * 0.35
-        ? -0.75
-        : (a.center.dx > size.width * 0.65 ? 0.75 : 0.0);
-    // Card-local pivot: when anchored near the bottom and placed ABOVE the
-    // trigger, grow UPWARD from the card's bottom edge; otherwise grow down
-    // from its top edge.
-    return Alignment(xAlign, opensAbove ? 1.0 : -1.0);
   }
 }
 

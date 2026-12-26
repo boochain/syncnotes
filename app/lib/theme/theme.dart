@@ -194,14 +194,24 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: colors.fill,
+      backgroundColor: colors.isDark ? const Color(0xFF23242B) : colors.fill,
       selectedColor: colors.accentContainer,
-      side: BorderSide.none,
+      showCheckmark: false,
+      side: WidgetStateBorderSide.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return BorderSide(color: colors.accent.withValues(alpha: colors.isDark ? 0.34 : 0.28), width: 1);
+        }
+        return BorderSide(color: colors.separator, width: 0.75);
+      }),
       shape: rounded(Radii.small),
       labelStyle: AppText.caption.buttonStyle.copyWith(color: colors.text2, fontSize: 12.5),
-      secondaryLabelStyle: AppText.caption.buttonStyle.copyWith(color: colors.onAccentContainer, fontSize: 12.5),
-      padding: FontTokens.buttonOpticalPadding(6),
-      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      secondaryLabelStyle: AppText.caption.buttonStyle.copyWith(
+        color: colors.onAccentContainer,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+      ),
+      padding: FontTokens.buttonOpticalPadding(8),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
@@ -261,8 +271,8 @@ ThemeData buildAppTheme(Brightness brightness) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: colors.text,
-        side: BorderSide.none,
-        backgroundColor: wash,
+        side: BorderSide(color: colors.stroke, width: 1),
+        backgroundColor: colors.isDark ? const Color(0xFF25262E) : colors.elevated,
         minimumSize: Size(0, buttonHeight),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,

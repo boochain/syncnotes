@@ -13,7 +13,7 @@ abstract final class LayoutMax {
   static const inboxList = 880.0;
   static const tasksList = 880.0;
   static const systemPage = 760.0;
-  static const composer = 680.0;
+  static const composer = 880.0;
 }
 
 /// Height scale. Items in the same row share one of these and sit centered.

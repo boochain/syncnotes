@@ -1367,10 +1367,10 @@ class PageEditorState extends State<PageEditor> {
     final pill = Material(
       color: colors.elevated,
       elevation: 0,
-      borderRadius: BorderRadius.circular(Radii.pill),
+      borderRadius: BorderRadius.circular(Radii.medium),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(Radii.pill),
+          borderRadius: BorderRadius.circular(Radii.medium),
           border: Border.all(color: cardStroke(colors.isDark)),
           boxShadow: floatingShadow(colors.isDark),
         ),
@@ -1523,10 +1523,11 @@ class PageEditorState extends State<PageEditor> {
         );
     return DecoratedBox(
       decoration: BoxDecoration(
+        color: colors.background,
         border: Border(bottom: BorderSide(color: colors.separator)),
       ),
       child: SizedBox(
-        height: m == Metrics.desktop ? 46 : m.appBar,
+        height: m == Metrics.desktop ? 52 : m.appBar,
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: m == Metrics.desktop ? Space.m : Space.s,

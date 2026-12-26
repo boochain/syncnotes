@@ -382,19 +382,6 @@ class InboxPageState extends State<InboxPage> {
         final create = sync == null ? null : _createMenu(colors, sync, compact: !wide);
         final searchOpen = _searchOpen || _query.isNotEmpty;
 
-        // Keep the workspace header rock-solid in place across List <-> Canvas
-        // switches so the view toggle never jumps out from under the cursor.
-        Widget wrapHeader(Widget child) {
-          if (!wide) return child;
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: LayoutMax.inboxList),
-              child: child,
-            ),
-          );
-        }
-
         Widget wrapListColumn(Widget child) {
           if (!wide || _view != InboxView.list) return child;
           return Align(
@@ -406,57 +393,51 @@ class InboxPageState extends State<InboxPage> {
           );
         }
 
-        final header = Padding(
-          padding: EdgeInsets.fromLTRB(gutter, wide ? Space.l + 2 : Space.xs + 2, gutter, Space.m - 2),
-          child: wrapHeader(
-            CenteredHeader(
-              title: context.t('收件箱', 'Inbox'),
-              showTitle: wide,
-              status: _StatusLine(sync: sync, total: rows.length, compact: !wide),
-              action: wide ? create : null,
-              controls: [
-                filters,
-                if (wide || searchOpen)
-                  RoundIconButton(
-                    buttonKey: const Key('inboxSearchToggle'),
-                    icon: AppIcons.search,
-                    tooltip: context.t('搜索（Ctrl F）', 'Search (Ctrl+F)'),
-                    active: searchOpen,
-                    onTap: searchOpen ? _closeSearch : _openSearch,
-                  ),
-                viewToggle,
-              ],
-              below: [
-                if (searchOpen) ...[
-                  const SizedBox(height: Space.s + 2),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: _searchField(colors, wide),
-                  ),
-                ],
-                if (sync != null) _tagBar(colors, sync),
-                if (sync != null && _folderId != null) ...[
-                  const SizedBox(height: Space.s),
-                  Align(
-                    alignment: wide ? Alignment.centerLeft : Alignment.center,
-                    child: _Breadcrumb(
-                      sync: sync,
-                      folderId: _folderId,
-                      onRoot: () => setState(() => _folderId = null),
-                      onOpen: (id) => setState(() => _folderId = id),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        final header = CenteredHeader(
+          title: context.t('收件箱', 'Inbox'),
+          showTitle: wide,
+          belowMaxWidth: LayoutMax.inboxList,
+          status: _StatusLine(sync: sync, total: rows.length, compact: !wide),
+          action: wide ? create : null,
+          controls: [
+            filters,
+            if (wide || searchOpen)
+              RoundIconButton(
+                buttonKey: const Key('inboxSearchToggle'),
+                icon: AppIcons.search,
+                tooltip: context.t('搜索（Ctrl F）', 'Search (Ctrl+F)'),
+                active: searchOpen,
+                onTap: searchOpen ? _closeSearch : _openSearch,
+              ),
+            viewToggle,
+          ],
+          below: [
+            if (searchOpen)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: _searchField(colors, wide),
+              ),
+            if (sync != null) _tagBar(colors, sync),
+            if (sync != null && _folderId != null) ...[
+              const SizedBox(height: Space.s),
+              Align(
+                alignment: wide ? Alignment.centerLeft : Alignment.center,
+                child: _Breadcrumb(
+                  sync: sync,
+                  folderId: _folderId,
+                  onRoot: () => setState(() => _folderId = null),
+                  onOpen: (id) => setState(() => _folderId = id),
+                ),
+              ),
+            ],
+          ],
         );
 
         final showComposer = sync != null && (_filter == InboxFilter.all || _filter == InboxFilter.messages);
-        // Items scroll smoothly underneath the floating frosted quick-send capsule.
+        // Items scroll smoothly underneath the floating frosted quick-send bar.
         final listInset = EdgeInsets.fromLTRB(
           gutter,
-          0,
+          wide ? Space.l : Space.m,
           gutter,
           showComposer ? 92 : Space.xl,
         );
@@ -601,14 +582,14 @@ class InboxPageState extends State<InboxPage> {
             type: MaterialType.transparency,
             child: InkWell(
               key: key,
-              borderRadius: BorderRadius.circular(Radii.pill),
+              borderRadius: BorderRadius.circular(Radii.small),
               onTap: onTap,
               child: MetaChip(
                 label: label,
                 icon: selected ? AppIcons.close : AppIcons.hash,
                 tint: selected ? accent : null,
                 strong: selected,
-                pill: true,
+                pill: false,
               ),
             ),
           ),
@@ -836,8 +817,8 @@ class _ComposerState extends State<_Composer> {
     final ready = widget.controller.text.trim().isNotEmpty && !widget.sending;
     return FrostedBar(
       focused: focused,
-      borderRadius: BorderRadius.circular(22),
-      padding: const EdgeInsets.all(4),
+      borderRadius: BorderRadius.circular(14),
+      padding: const EdgeInsets.all(5),
       child: Row(
         children: [
           PopupMenuButton<String>(
@@ -851,8 +832,11 @@ class _ComposerState extends State<_Composer> {
               width: btnSize,
               height: btnSize,
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: baseWash(colors), shape: BoxShape.circle),
-              child: Icon(AppIcons.add, size: wide ? 18 : 20, color: colors.text2),
+              decoration: BoxDecoration(
+                color: baseWash(colors),
+                borderRadius: BorderRadius.circular(Radii.small),
+              ),
+              child: Icon(AppIcons.add, size: wide ? 17 : 19, color: colors.text2),
             ),
           ),
           const SizedBox(width: Space.s),
@@ -891,7 +875,7 @@ class _ComposerState extends State<_Composer> {
             message: context.t('发送 (Enter)', 'Send (Enter)'),
             child: Material(
               color: ready ? colors.accentFill : baseWash(colors),
-              shape: const CircleBorder(),
+              borderRadius: BorderRadius.circular(Radii.small),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const Key('inboxSend'),

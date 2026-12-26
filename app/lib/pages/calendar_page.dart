@@ -630,10 +630,10 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         _toolbar(colors, sync),
         Expanded(
           child: Padding(
-            // One gutter for toolbar, grid and day panel (PageInsets).
+            // One gutter for grid and day panel below the unified 52px top bar.
             padding: EdgeInsets.fromLTRB(
               _desktop ? PageInsets.desktop : PageInsets.mobile,
-              0,
+              _desktop ? Space.m : Space.s + 2,
               _desktop ? PageInsets.desktop : PageInsets.mobile,
               _desktop ? PageInsets.desktop : PageInsets.mobile,
             ),
@@ -672,8 +672,11 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     final m = Metrics.of(context);
     final nav = Container(
       height: m.control,
-      // Capsule date navigator matching PillSegmented (v0.8.5 / Apple Calendar).
-      decoration: BoxDecoration(color: baseWash(colors), borderRadius: BorderRadius.circular(Radii.pill)),
+      // Sunken 8px rounded-rect date navigator matching PillSegmented.
+      decoration: BoxDecoration(
+        color: baseWash(colors),
+        borderRadius: BorderRadius.circular(Radii.small),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -725,36 +728,28 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         onTap: () => unawaited(_pickView(includeViews: !wide, anchor: btnCtx)),
       ),
     );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
-        wide ? Space.l + 2 : 0,
-        m == Metrics.desktop ? PageInsets.desktop : PageInsets.mobile,
-        wide ? Space.m - 2 : Space.s,
-      ),
-      child: CenteredHeader(
-        title: _title,
-        titleKey: const Key('calendarTitle'),
-        showTitle: wide,
-        status: Text(_todayLine, maxLines: 1, overflow: TextOverflow.ellipsis),
-        action: create,
-        controls: [
-          if (!wide)
-            Padding(
-              padding: const EdgeInsets.only(right: Space.xs),
-              child: Text(
-                _title,
-                key: const Key('calendarTitle'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.title.style.copyWith(color: colors.text),
-              ),
+    return CenteredHeader(
+      title: _title,
+      titleKey: const Key('calendarTitle'),
+      showTitle: wide,
+      status: Text(_todayLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+      action: create,
+      controls: [
+        if (!wide)
+          Padding(
+            padding: const EdgeInsets.only(right: Space.xs),
+            child: Text(
+              _title,
+              key: const Key('calendarTitle'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.title.style.copyWith(color: colors.text),
             ),
-          if (wide) _viewPills(colors),
-          if (_view != CalendarViewKind.subscriptions && _view != CalendarViewKind.countdowns) nav,
-          options,
-        ],
-      ),
+          ),
+        if (wide) _viewPills(colors),
+        if (_view != CalendarViewKind.subscriptions && _view != CalendarViewKind.countdowns) nav,
+        options,
+      ],
     );
   }
 
@@ -808,15 +803,31 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 const SizedBox(height: Space.s),
                 const Divider(),
               ],
-              SwitchListTile.adaptive(
+              InkWell(
                 key: const Key('calendarLunarToggle'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(tr('显示农历', 'Show lunar calendar'), style: AppText.body.style.copyWith(color: colors.text)),
-                value: _showLunar,
-                onChanged: (v) {
-                  unawaited(_setLunar(v));
+                borderRadius: BorderRadius.circular(Radii.small),
+                onTap: () {
+                  unawaited(_setLunar(!_showLunar));
                   Navigator.pop(context, _view);
                 },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Space.s + 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(tr('显示农历', 'Show lunar calendar'), style: AppText.body.style.copyWith(color: colors.text)),
+                      ),
+                      const SizedBox(width: Space.m),
+                      AlignedSwitch(
+                        value: _showLunar,
+                        onChanged: (v) {
+                          unawaited(_setLunar(v));
+                          Navigator.pop(context, _view);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
               ),
               Text(_permissionNote, style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
@@ -1932,7 +1943,6 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             ? <String>[
                 if (!o.allDay && o.startTime != null && o.startTime!.isNotEmpty) o.startTime!,
                 tr('任务', 'Task'),
-                if (!compact) tr('只读，点开任务编辑页', 'Read-only, tap to open task'),
               ]
             : <String>[
                 if (o.allDay) tr('全天', 'All day') else if (o.startTime != null && o.startTime!.isNotEmpty) o.startTime!,
@@ -1942,8 +1952,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
           builder: (rowCtx) => _EventRow(
             height: compact ? Sizes.compact + 8 : _hit,
             leading: o.isTask
-                ? Icon(AppIcons.tasks(), color: color, size: compact ? 14 : 18)
-                : _ColorStripe(color: color, height: compact ? 18 : 28),
+                ? Icon(AppIcons.tasks(), color: color, size: compact ? 14 : 16)
+                : _ColorStripe(color: color, height: compact ? 18 : 22),
             title: o.title,
             subtitle: subtitleParts.join(' · '),
             compact: compact,

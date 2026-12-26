@@ -214,26 +214,16 @@ class TrashPageState extends State<TrashPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(gutter, wide ? Space.l + 2 : Space.xs + 2, gutter, Space.m),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
-                    child: CenteredHeader(
-                      title: context.t('回收站', 'Trash'),
-                      showTitle: wide,
-                      status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      controls: _headerControls(context, sync, items, searchOpen),
-                      below: [
-                        if (searchOpen) ...[
-                          const SizedBox(height: Space.s + 2),
-                          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: _searchField()),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
+              CenteredHeader(
+                title: context.t('回收站', 'Trash'),
+                showTitle: wide,
+                belowMaxWidth: LayoutMax.systemPage,
+                status: Text(statusLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+                controls: _headerControls(context, sync, items, searchOpen),
+                below: [
+                  if (searchOpen)
+                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: _searchField()),
+                ],
               ),
               Expanded(
                 child: items.isEmpty
@@ -262,7 +252,7 @@ class TrashPageState extends State<TrashPage> {
                       )
                     : ListView(
                         key: const Key('trashList'),
-                        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, Space.xl),
+                        padding: EdgeInsets.fromLTRB(gutter, wide ? Space.l : Space.m, gutter, Space.xl),
                         children: [
                           Align(
                             alignment: Alignment.topCenter,

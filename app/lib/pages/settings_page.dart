@@ -131,10 +131,10 @@ class SettingsPageState extends State<SettingsPage> {
       SectionCard(
         title: context.t('外观与语言', 'Appearance & Language'),
         footer: context.t(
-          '内置思源黑体与霞鹜文楷屏幕版（SIL OFL 1.1 开源免版权字体），切换实时生效。材质只用普通毛玻璃，没有液态玻璃、流体背景或折射。'
-          '${sync?.appSettings.wallpaperPath != null ? 'Windows 上不使用背景模糊。' : ''}',
-          'Bundled Noto Sans SC & WenKai Screen (SIL OFL 1.1 open-source fonts) with live switching. Frosted glass only, no liquid glass.'
-          '${sync?.appSettings.wallpaperPath != null ? ' Backdrop blur is disabled on Windows.' : ''}',
+          '内置思源黑体与霞鹜文楷屏幕版（SIL OFL 1.1 开源字体），切换实时生效。'
+          '${sync?.appSettings.wallpaperPath != null ? ' Windows 端自动关闭背景模糊以保证画面稳定。' : ''}',
+          'Bundled Noto Sans SC & WenKai Screen (SIL OFL 1.1 open-source fonts) with live switching.'
+          '${sync?.appSettings.wallpaperPath != null ? ' Backdrop blur is automatically disabled on Windows.' : ''}',
         ),
         children: [
           _SettingRow(
@@ -532,49 +532,35 @@ class SettingsPageState extends State<SettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              hPad,
-              wide ? Space.l + 2 : Space.xs + 2,
-              hPad,
-              Space.m,
-            ),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: LayoutMax.systemPage),
-                child: CenteredHeader(
-                  title: context.t('设置', 'Settings'),
-                  showTitle: wide,
-                  status: sync == null
-                      ? Text(context.t('未登录', 'Signed out'))
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            StatusDot(
-                              color: syncStatusColor(sync.status, colors),
-                              size: 7,
-                            ),
-                            const SizedBox(width: Space.s - 2),
-                            Flexible(
-                              child: Text(
-                                syncStatusLabel(sync.status),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
+          CenteredHeader(
+            title: context.t('设置', 'Settings'),
+            showTitle: wide,
+            status: sync == null
+                ? Text(context.t('未登录', 'Signed out'))
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      StatusDot(
+                        color: syncStatusColor(sync.status, colors),
+                        size: 7,
+                      ),
+                      const SizedBox(width: Space.s - 2),
+                      Flexible(
+                        child: Text(
+                          syncStatusLabel(sync.status),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                  controls: const [],
-                ),
-              ),
-            ),
+                      ),
+                    ],
+                  ),
+            controls: const [],
           ),
           Expanded(
             child: ListView(
               padding: EdgeInsets.fromLTRB(
                 hPad,
-                wide ? 0 : Space.s,
+                wide ? Space.l : Space.m,
                 hPad,
                 Space.xxl,
               ),
@@ -775,36 +761,15 @@ class SettingsPageState extends State<SettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppText.headline.style.copyWith(
-                                  color: colors.text,
-                                ),
-                              ),
-                            ),
-                            if (!compactAccount) ...[
-                              const SizedBox(width: Space.s + 2),
-                              OutlinedButton(
-                                key: const Key('settingsEditAvatar'),
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 26),
-                                  padding: FontTokens.buttonOpticalPadding(10),
-                                  textStyle: AppText.caption.buttonStyle.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                onPressed: () => showAvatarPickerDialog(context, sync),
-                                child: Text(context.t('设置头像', 'Avatar')),
-                              ),
-                            ],
-                          ],
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.headline.style.copyWith(
+                            color: colors.text,
+                          ),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           sync.session?.serverUrl ?? '—',
                           maxLines: 1,
@@ -837,15 +802,21 @@ class SettingsPageState extends State<SettingsPage> {
                       FilledButton.icon(
                         key: const Key('settingsReconnectButton'),
                         onPressed: () => unawaited(sync.reconnect(manual: true)),
-                        icon: Icon(AppIcons.sync, size: 16),
+                        icon: Icon(AppIcons.sync, size: 15),
                         label: Text(context.t('立即重连', 'Reconnect')),
                       ),
                       const SizedBox(width: Space.s),
                     ],
+                    OutlinedButton(
+                      key: const Key('settingsEditAvatar'),
+                      onPressed: () => showAvatarPickerDialog(context, sync),
+                      child: Text(context.t('设置头像', 'Avatar')),
+                    ),
+                    const SizedBox(width: Space.s),
                     OutlinedButton.icon(
                       key: const Key('settingsLogout'),
                       onPressed: sync.logout,
-                      icon: Icon(AppIcons.logout, size: 16),
+                      icon: Icon(AppIcons.logout, size: 15),
                       label: Text(context.t('退出登录', 'Sign out')),
                     ),
                   ],

@@ -186,78 +186,86 @@ class TasksPageState extends State<TasksPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                height: 38,
-                child: Stack(
-                  children: [
-                    ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.fromLTRB(Space.m, Space.xs, Space.xl, Space.xs),
-                      children: [
-                        for (final list in _visibleLists)
-                          Padding(
-                            padding: const EdgeInsets.only(right: Space.xs + 2),
-                            child: _RailItem(
-                              key: Key('taskList-${list.name}'),
-                              icon: _listIcon(list),
-                              label: smartListLabel(list),
-                              count: listCounts[list],
-                              selected: _list == list,
-                              danger: list == SmartList.overdue,
-                              compact: true,
-                              onTap: () => setState(() => _list = list),
-                            ),
-                          ),
-                        if (tags.isNotEmpty || _tag != null) ...[
-                          const SizedBox(width: Space.xs),
-                          if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: overWall
+                      ? Colors.transparent
+                      : colors.background.withValues(alpha: colors.isDark ? 0.50 : 0.65),
+                  border: Border(bottom: BorderSide(color: colors.separator)),
+                ),
+                child: SizedBox(
+                  height: 40,
+                  child: Stack(
+                    children: [
+                      ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(Space.m, 5, Space.xl, 5),
+                        children: [
+                          for (final list in _visibleLists)
                             Padding(
                               padding: const EdgeInsets.only(right: Space.xs + 2),
                               child: _RailItem(
-                                key: Key('taskTag-${_tag!}'),
-                                icon: AppIcons.hash,
-                                label: _tag!,
-                                selected: true,
+                                key: Key('taskList-${list.name}'),
+                                icon: _listIcon(list),
+                                label: smartListLabel(list),
+                                count: listCounts[list],
+                                selected: _list == list,
+                                danger: list == SmartList.overdue,
                                 compact: true,
-                                onTap: () => toggleTag(_tag!),
+                                onTap: () => setState(() => _list = list),
                               ),
                             ),
-                          for (final (t, count) in tags)
-                            Padding(
-                              padding: const EdgeInsets.only(right: Space.xs + 2),
-                              child: _RailItem(
-                                key: Key('taskTag-$t'),
-                                icon: AppIcons.hash,
-                                label: t,
-                                count: count,
-                                selected: _tag?.toLowerCase() == t.toLowerCase(),
-                                compact: true,
-                                onTap: () => toggleTag(t),
+                          if (tags.isNotEmpty || _tag != null) ...[
+                            const SizedBox(width: Space.xs),
+                            if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+                              Padding(
+                                padding: const EdgeInsets.only(right: Space.xs + 2),
+                                child: _RailItem(
+                                  key: Key('taskTag-${_tag!}'),
+                                  icon: AppIcons.hash,
+                                  label: _tag!,
+                                  selected: true,
+                                  compact: true,
+                                  onTap: () => toggleTag(_tag!),
+                                ),
                               ),
-                            ),
+                            for (final (t, count) in tags)
+                              Padding(
+                                padding: const EdgeInsets.only(right: Space.xs + 2),
+                                child: _RailItem(
+                                  key: Key('taskTag-$t'),
+                                  icon: AppIcons.hash,
+                                  label: t,
+                                  count: count,
+                                  selected: _tag?.toLowerCase() == t.toLowerCase(),
+                                  compact: true,
+                                  onTap: () => toggleTag(t),
+                                ),
+                              ),
+                          ],
                         ],
-                      ],
-                    ),
-                    if (!overWall)
-                      Positioned(
-                        top: 0,
-                        bottom: 0,
-                        right: 0,
-                        width: 24,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  colors.canvas.withValues(alpha: 0),
-                                  colors.canvas,
-                                ],
+                      ),
+                      if (!overWall)
+                        Positioned(
+                          top: 0,
+                          bottom: 0,
+                          right: 0,
+                          width: 24,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    colors.background.withValues(alpha: 0),
+                                    colors.background,
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               Expanded(child: main),
@@ -274,55 +282,77 @@ class TasksPageState extends State<TasksPage> {
                   color: overWall ? Colors.transparent : colors.sidebar.withValues(alpha: colors.isDark ? 0.40 : 0.45),
                   border: overWall ? null : Border(right: BorderSide(color: colors.separator, width: 1)),
                 ),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(Space.s + 2, Space.l + 2, Space.s + 2, Space.l),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(Space.s + 2, 0, Space.s + 2, Space.s),
-                      child: Text(
-                        context.t('智能列表', 'Smart Lists'),
-                        style: AppText.label.style.copyWith(color: colors.text3),
+                    // Continuous 52px top chrome matching the main workspace top bar.
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: overWall
+                            ? Colors.transparent
+                            : colors.background.withValues(alpha: colors.isDark ? 0.65 : 0.78),
+                        border: Border(bottom: BorderSide(color: colors.separator)),
+                      ),
+                      child: SizedBox(
+                        height: 52,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: Space.m + 4),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              context.t('智能列表', 'Smart Lists'),
+                              style: AppText.label.style.copyWith(color: colors.text2, fontSize: 12),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    for (final list in _visibleLists) ...[
-                      if (list == SmartList.incomplete) const SizedBox(height: Space.m),
-                      _RailItem(
-                        key: Key('taskList-${list.name}'),
-                        icon: _listIcon(list),
-                        label: smartListLabel(list),
-                        count: listCounts[list],
-                        selected: _list == list,
-                        danger: list == SmartList.overdue,
-                        onTap: () => setState(() => _list = list),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(Space.s + 2, Space.m, Space.s + 2, Space.l),
+                        children: [
+                          for (final list in _visibleLists) ...[
+                            if (list == SmartList.incomplete) const SizedBox(height: Space.m),
+                            _RailItem(
+                              key: Key('taskList-${list.name}'),
+                              icon: _listIcon(list),
+                              label: smartListLabel(list),
+                              count: listCounts[list],
+                              selected: _list == list,
+                              danger: list == SmartList.overdue,
+                              onTap: () => setState(() => _list = list),
+                            ),
+                          ],
+                          if (tags.isNotEmpty || _tag != null) ...[
+                            const SizedBox(height: Space.l),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(Space.s + 2, 0, Space.s + 2, Space.s),
+                              child: Text(
+                                context.t('标签', 'Tags'),
+                                style: AppText.label.style.copyWith(color: colors.text3),
+                              ),
+                            ),
+                            if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
+                              _RailItem(
+                                key: Key('taskTag-${_tag!}'),
+                                icon: AppIcons.hash,
+                                label: _tag!,
+                                selected: true,
+                                onTap: () => toggleTag(_tag!),
+                              ),
+                            for (final (t, count) in tags)
+                              _RailItem(
+                                key: Key('taskTag-$t'),
+                                icon: AppIcons.hash,
+                                label: t,
+                                count: count,
+                                selected: _tag?.toLowerCase() == t.toLowerCase(),
+                                onTap: () => toggleTag(t),
+                              ),
+                          ],
+                        ],
                       ),
-                    ],
-                    if (tags.isNotEmpty || _tag != null) ...[
-                      const SizedBox(height: Space.l),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(Space.s + 2, 0, Space.s + 2, Space.s),
-                        child: Text(
-                          context.t('标签', 'Tags'),
-                          style: AppText.label.style.copyWith(color: colors.text3),
-                        ),
-                      ),
-                      if (_tag != null && !tags.any((e) => e.$1.toLowerCase() == _tag!.toLowerCase()))
-                        _RailItem(
-                          key: Key('taskTag-${_tag!}'),
-                          icon: AppIcons.hash,
-                          label: _tag!,
-                          selected: true,
-                          onTap: () => toggleTag(_tag!),
-                        ),
-                      for (final (t, count) in tags)
-                        _RailItem(
-                          key: Key('taskTag-$t'),
-                          icon: AppIcons.hash,
-                          label: t,
-                          count: count,
-                          selected: _tag?.toLowerCase() == t.toLowerCase(),
-                          onTap: () => toggleTag(t),
-                        ),
-                    ],
+                    ),
                   ],
                 ),
               ),
@@ -437,11 +467,13 @@ class TasksPageState extends State<TasksPage> {
         ? null
         : InkWell(
             key: const Key('taskCreate'),
-            borderRadius: BorderRadius.circular(Radii.pill),
+            borderRadius: BorderRadius.circular(Radii.small),
             onTap: () => unawaited(_create(sync)),
             child: PrimaryActionChip(label: context.t('新建任务', 'New task'), compact: !wide),
           );
     final searchOpen = _searchOpen || _query.isNotEmpty;
+    final hasTopPanel =
+        _board == 'gantt' || _board == 'burndown' || (_list == SmartList.overview && sync != null && _board == 'list');
 
     final listBody = rows.isEmpty
         ? EmptyState(
@@ -468,7 +500,7 @@ class TasksPageState extends State<TasksPage> {
                 scope: (_list, _sort, _query, _board, _tag),
               );
               return ListView.builder(
-                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, Space.xl),
+                padding: EdgeInsets.fromLTRB(hPad, hasTopPanel ? 0 : (wide ? Space.l : Space.m), hPad, Space.xl),
                 itemCount: drawn.length,
                 itemBuilder: (context, i) {
                   final d = drawn[i];
@@ -491,49 +523,44 @@ class TasksPageState extends State<TasksPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l + 2 : Space.xs + 2, hPad, Space.m - 2),
-          child: wrapColumn(
-            CenteredHeader(
-              title: smartListLabel(_list),
-              showTitle: wide,
-              spreadNarrow: true,
-              status: Text(
-                sync == null
-                    ? context.t('智能列表、加权进度、子任务与健康状态同步管理。', 'Smart lists, weighted progress, subtasks, and health tracking.')
-                    : (context.isEn
-                          ? '$open open${counts.overdue > 0 ? ' · ${counts.overdue} overdue' : ''}${_tag != null ? ' · #$_tag' : ''}'
-                          : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}${_tag != null ? ' · #$_tag' : ''}'),
-                key: const Key('taskStatus'),
-              ),
-              action: create,
-              controls: sync == null
-                  ? const []
-                  : [
-                      board,
-                      RoundIconButton(
-                        buttonKey: const Key('taskSearchToggle'),
-                        icon: AppIcons.search,
-                        tooltip: context.t('搜索（Ctrl F）', 'Search (Ctrl+F)'),
-                        active: searchOpen,
-                        onTap: searchOpen ? _closeSearch : _openSearch,
-                      ),
-                      sort,
-                    ],
-              below: [
-                if (sync != null && searchOpen) ...[
-                  const SizedBox(height: Space.s + 2),
-                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: search),
-                ],
-              ],
-            ),
+        CenteredHeader(
+          title: smartListLabel(_list),
+          showTitle: wide,
+          spreadNarrow: true,
+          belowMaxWidth: LayoutMax.tasksList,
+          status: Text(
+            sync == null
+                ? context.t('智能列表、加权进度、子任务与健康状态同步管理。', 'Smart lists, weighted progress, subtasks, and health tracking.')
+                : (context.isEn
+                      ? '$open open${counts.overdue > 0 ? ' · ${counts.overdue} overdue' : ''}${_tag != null ? ' · #$_tag' : ''}'
+                      : '$open 项未完成${counts.overdue > 0 ? ' · ${counts.overdue} 项逾期' : ''}${_tag != null ? ' · #$_tag' : ''}'),
+            key: const Key('taskStatus'),
           ),
+          action: create,
+          controls: sync == null
+              ? const []
+              : [
+                  board,
+                  if (wide || searchOpen)
+                    RoundIconButton(
+                      buttonKey: const Key('taskSearchToggle'),
+                      icon: AppIcons.search,
+                      tooltip: context.t('搜索（Ctrl F）', 'Search (Ctrl+F)'),
+                      active: searchOpen,
+                      onTap: searchOpen ? _closeSearch : _openSearch,
+                    ),
+                  sort,
+                ],
+          below: [
+            if (sync != null && searchOpen)
+              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: search),
+          ],
         ),
         if (_board == 'gantt') _panel(colors, hPad, wide, _gantt(colors, rows)),
         if (_board == 'burndown') _panel(colors, hPad, wide, _burndown(colors, sync, byId)),
         if (_list == SmartList.overview && sync != null && _board == 'list')
           Padding(
-            padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.m),
+            padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l : Space.m, hPad, Space.m),
             child: wrapColumn(_overview(colors, counts, wide)),
           ),
         Expanded(child: listBody),
@@ -544,7 +571,7 @@ class TasksPageState extends State<TasksPage> {
   Widget _panel(AppColors colors, double hPad, bool wide, Widget child) {
     final card = SurfaceCard(padding: const EdgeInsets.all(Space.l), child: child);
     return Padding(
-      padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, Space.m),
+      padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l : Space.m, hPad, Space.m),
       child: wide
           ? Align(
               alignment: Alignment.topCenter,
@@ -619,7 +646,7 @@ class TasksPageState extends State<TasksPage> {
 
     if (!wide) {
       return SurfaceCard(
-        padding: const EdgeInsets.all(Space.m),
+        padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s + 2),
         child: Column(
           key: const Key('taskOverview'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -627,14 +654,14 @@ class TasksPageState extends State<TasksPage> {
           children: [
             Row(
               children: [
-                ProgressRing(value: c.overallProgress, size: 34, showPercent: true, color: colors.accentFill),
-                const SizedBox(width: Space.m),
+                ProgressRing(value: c.overallProgress, size: 30, showPercent: true, color: colors.accentFill),
+                const SizedBox(width: Space.s + 2),
                 Expanded(child: summaryText),
               ],
             ),
-            const SizedBox(height: Space.s + 2),
+            const SizedBox(height: Space.s),
             Divider(height: 1, color: colors.separator),
-            const SizedBox(height: Space.xs),
+            const SizedBox(height: Space.xxs),
             Row(children: stats),
           ],
         ),
@@ -1151,6 +1178,7 @@ class _RailItem extends StatelessWidget {
     final activeBg = compact
         ? colors.accentContainer
         : (colors.isDark ? colors.elevated : colors.background);
+    final br = BorderRadius.circular(Radii.small);
     return Padding(
       padding: EdgeInsets.symmetric(vertical: compact ? 0 : 1),
       child: Semantics(
@@ -1158,15 +1186,17 @@ class _RailItem extends StatelessWidget {
         selected: selected,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.medium - 1),
+            borderRadius: br,
+            border: selected && !compact ? Border.all(color: cardStroke(colors.isDark), width: 0.9) : null,
             boxShadow: selected && !compact && !colors.isDark ? restShadow(false) : null,
           ),
           child: Material(
-            color: selected ? activeBg : (compact ? baseWash(colors) : Colors.transparent),
-            borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.medium - 1),
+            color: selected ? activeBg : Colors.transparent,
+            borderRadius: br,
             child: InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(compact ? Radii.pill : Radii.medium - 1),
+              borderRadius: br,
+              hoverColor: baseWash(colors),
               child: Container(
                 height: compact ? 30 : Sizes.navItem,
                 padding: EdgeInsets.symmetric(horizontal: compact ? 10 : Space.s + 2),

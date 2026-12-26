@@ -94,11 +94,10 @@ class CountdownEditorPreview extends StatelessWidget {
         if (live == null) return const SizedBox.shrink();
         return Container(
           key: const Key('calendarCountdownPreview'),
-          margin: const EdgeInsets.only(top: Space.s),
           padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s + 2),
           decoration: BoxDecoration(
             color: colors.fill,
-            borderRadius: BorderRadius.circular(Radii.medium),
+            borderRadius: BorderRadius.circular(Radii.small),
             border: Border.all(color: colors.separator),
           ),
           child: Row(
@@ -247,7 +246,7 @@ class _HomeCountdownRow extends StatelessWidget {
                 child: Center(
                   child: Container(
                     width: 4,
-                    height: 28,
+                    height: 22,
                     decoration: BoxDecoration(
                       color: live.isPast ? colors.text3 : accent,
                       borderRadius: BorderRadius.circular(2),

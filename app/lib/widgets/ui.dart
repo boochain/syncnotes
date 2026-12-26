@@ -59,8 +59,8 @@ class OpticalText extends StatelessWidget {
   }
 }
 
-/// Material 3 [Switch] whose visible track right edge sits flush with sibling
-/// trailing controls (cancels M3's 4px horizontal track margin).
+/// Crisp, sleek Apple/Fluent/Linear toggle switch with zero invisible right
+/// inset so its right edge lands flush with sibling buttons and chevrons.
 class AlignedSwitch extends StatelessWidget {
   const AlignedSwitch({
     super.key,
@@ -75,28 +75,187 @@ class AlignedSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sw = adaptive
-        ? Switch.adaptive(value: value, onChanged: onChanged)
-        : Switch(value: value, onChanged: onChanged);
-    return Transform.translate(offset: const Offset(4, 0), child: sw);
+    final colors = AppColors.ofContext(context);
+    final m = Metrics.of(context);
+    final compact = m == Metrics.desktop;
+    final width = compact ? 38.0 : 44.0;
+    final height = compact ? 22.0 : 26.0;
+    final knob = height - 4.0;
+    final enabled = onChanged != null;
+    final trackColor = value
+        ? colors.accentFill
+        : (colors.isDark ? const Color(0xFF343640) : const Color(0xFFDCDCE2));
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? () => onChanged!(!value) : null,
+          child: Opacity(
+            opacity: enabled ? 1.0 : 0.48,
+            child: AnimatedContainer(
+              duration: Motion.of(context, const Duration(milliseconds: 150)),
+              curve: MotionCurves.emphasizedDecelerate,
+              width: width,
+              height: height,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: trackColor,
+                borderRadius: BorderRadius.circular(Radii.pill),
+                border: value
+                    ? null
+                    : Border.all(
+                        color: colors.isDark ? const Color(0x1EFFFFFF) : const Color(0x14000000),
+                        width: 0.75,
+                      ),
+              ),
+              child: AnimatedAlign(
+                duration: Motion.of(context, const Duration(milliseconds: 150)),
+                curve: MotionCurves.emphasizedDecelerate,
+                alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: knob,
+                  height: knob,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x28000000),
+                        blurRadius: 3,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
 /// Trailing disclosure chevron shifted right to cancel empty glyph sidebearing
 /// so its visible tip aligns flush with buttons and switches above it.
 class AlignedChevron extends StatelessWidget {
-  const AlignedChevron({super.key, this.size = 20, this.color});
+  const AlignedChevron({super.key, this.size = 18, this.color});
   final double size;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
     return Transform.translate(
-      offset: const Offset(5, 0),
+      offset: const Offset(4, 0),
       child: Icon(
         AppIcons.chevronRight,
         size: size,
         color: color ?? AppColors.ofContext(context).text3,
+      ),
+    );
+  }
+}
+
+/// Apple / Things 3 inset-grouped card container for editors and forms.
+/// Draws clean 1px hairline dividers between direct child rows.
+class EditorCard extends StatelessWidget {
+  const EditorCard({
+    super.key,
+    required this.children,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final List<Widget> children;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final items = children.where((w) => w is! SizedBox || (w.height ?? 0) > 0 || (w.width ?? 0) > 0).toList();
+    return SurfaceCard(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0 && padding == EdgeInsets.zero)
+              Divider(height: 1, thickness: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
+            items[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Uniform-height grouped form row inside an [EditorCard].
+/// Guarantees every label aligns at `cardLeft + 16px` and every trailing value,
+/// switch, or chevron lands dead-flush at `cardRight - 16px`.
+class EditorRow extends StatelessWidget {
+  const EditorRow({
+    super.key,
+    required this.label,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  final String label;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    final desktop = Metrics.of(context) == Metrics.desktop;
+    final body = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: desktop ? 44 : 48),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: Space.l,
+          vertical: subtitle == null ? Space.s + 1 : Space.s + 2,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: AppText.body.style.copyWith(color: colors.text),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: AppText.caption.style.copyWith(color: colors.text3),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: Space.m),
+              trailing!,
+            ],
+          ],
+        ),
+      ),
+    );
+    if (onTap == null) return body;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        child: body,
       ),
     );
   }
@@ -185,8 +344,8 @@ class Segment<T> {
   final String? tooltip;
 }
 
-/// v0.8.5-style capsule segmented control: sunken pill track with a crisp
-/// elevated floating thumb on the active segment.
+/// Unified Linear / Apple HIG rounded-rect segmented control: crisp hairline
+/// sunken track (`8px` radius) with an elevated floating thumb (`6px` radius).
 class PillSegmented<T> extends StatelessWidget {
   const PillSegmented({
     super.key,
@@ -210,12 +369,13 @@ class PillSegmented<T> extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
     final height = dense ? Sizes.compact + 2 : m.control;
+    final outerR = Radii.small;
     return Container(
       height: height,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: baseWash(colors),
-        borderRadius: BorderRadius.circular(Radii.pill),
+        borderRadius: BorderRadius.circular(outerR),
       ),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
@@ -230,15 +390,16 @@ class PillSegmented<T> extends StatelessWidget {
   Widget _segment(BuildContext context, AppColors colors, Segment<T> s, double height) {
     final on = s.value == selected;
     final fg = on ? colors.text : colors.text2;
-    final thumbFill = colors.isDark ? const Color(0xFF2F313A) : colors.elevated;
-    final fontSize = dense ? 12.5 : (height <= 30 ? 12.5 : 13.0);
+    final thumbFill = colors.isDark ? const Color(0xFF2D2F39) : colors.elevated;
+    final innerR = Radii.small - 2;
+    final fontSize = dense ? 12.0 : (height <= 30 ? 12.5 : 13.0);
     final padH = iconOnly ? 0.0 : (dense ? 9.0 : 10.0);
     Widget content = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (s.icon != null) Icon(s.icon, size: 14, color: on ? colors.accentFill : fg),
+        if (s.icon != null) Icon(s.icon, size: 14, color: on ? colors.accent : fg),
         if (s.icon != null && !iconOnly) const SizedBox(width: Space.xs),
         if (!iconOnly)
           OpticalText(
@@ -248,8 +409,8 @@ class PillSegmented<T> extends StatelessWidget {
         if (!iconOnly && s.count != null && s.count! > 0) ...[
           const SizedBox(width: Space.xs),
           Container(
-            height: 18,
-            constraints: const BoxConstraints(minWidth: 18),
+            height: 17,
+            constraints: const BoxConstraints(minWidth: 17),
             padding: const EdgeInsets.symmetric(horizontal: 5),
             alignment: Alignment.center,
             decoration: BoxDecoration(
@@ -274,14 +435,14 @@ class PillSegmented<T> extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: on ? thumbFill : Colors.transparent,
-        borderRadius: BorderRadius.circular(Radii.pill),
-        border: on && colors.isDark ? Border.all(color: const Color(0x1AFFFFFF), width: 0.75) : null,
+        borderRadius: BorderRadius.circular(innerR),
+        border: on && colors.isDark ? Border.all(color: const Color(0x1CFFFFFF), width: 0.75) : null,
         boxShadow: on ? restShadow(colors.isDark) : null,
       ),
       child: expand ? FittedBox(fit: BoxFit.scaleDown, child: content) : content,
     );
     if (iconOnly) {
-      final side = height - 4;
+      final side = height - 6;
       content = SizedBox.square(dimension: side, child: content);
     }
     final semanticLabel = (!iconOnly && s.count != null && s.count! > 0)
@@ -295,7 +456,7 @@ class PillSegmented<T> extends StatelessWidget {
       child: InkWell(
         key: s.key,
         onTap: () => onChanged(s.value),
-        borderRadius: BorderRadius.circular(Radii.pill),
+        borderRadius: BorderRadius.circular(innerR),
         child: content,
       ),
     );
@@ -815,7 +976,9 @@ String dateBucketLabel(DateBucket b) => switch (b) {
   DateBucket.earlier => tr('更早', 'Earlier'),
 };
 
-/// Circular icon button on the base layer: subtle neutral wash, crisp active pill.
+/// Quiet Apple/Linear ghost toolbar icon button (`8px` radius): borderless at
+/// rest so utility actions never visually compete with the primary CTA or
+/// segmented controls; shows a soft tonal wash on hover or when active.
 class RoundIconButton extends StatelessWidget {
   const RoundIconButton({
     super.key,
@@ -837,6 +1000,7 @@ class RoundIconButton extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
     final enabled = onTap != null;
+    final br = BorderRadius.circular(Radii.small);
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -844,18 +1008,19 @@ class RoundIconButton extends StatelessWidget {
         enabled: enabled,
         label: tooltip,
         child: Material(
-          color: active ? colors.accentContainer : baseWash(colors),
-          shape: const CircleBorder(),
+          color: active ? colors.accentContainer : Colors.transparent,
+          borderRadius: br,
           child: InkWell(
             key: buttonKey,
-            customBorder: const CircleBorder(),
+            borderRadius: br,
+            hoverColor: baseWash(colors),
             onTap: onTap,
             child: SizedBox.square(
               dimension: m.control,
               child: Center(
                 child: Icon(
                   icon,
-                  size: m == Metrics.desktop ? 15 : 18,
+                  size: m == Metrics.desktop ? 16 : 19,
                   color: !enabled
                       ? colors.text3.withValues(alpha: 0.45)
                       : active
@@ -871,7 +1036,8 @@ class RoundIconButton extends StatelessWidget {
   }
 }
 
-/// Primary action button ("新建"): v0.8.5 crisp accent capsule/rounded button.
+/// Primary workspace action button ("新建") sharing the exact `8px` radius and
+/// height of [FilledButton], [OutlinedButton], and [PillSegmented].
 class PrimaryActionChip extends StatelessWidget {
   const PrimaryActionChip({super.key, required this.label, this.compact = false, this.menu = false});
 
@@ -890,15 +1056,15 @@ class PrimaryActionChip extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: colors.accentFill,
-        borderRadius: BorderRadius.circular(compact ? m.control / 2 : Radii.pill),
+        borderRadius: BorderRadius.circular(Radii.small),
         boxShadow: colors.isDark
             ? null
-            : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.22), blurRadius: 6, offset: const Offset(0, 2))],
+            : [BoxShadow(color: colors.accentFill.withValues(alpha: 0.20), blurRadius: 5, offset: const Offset(0, 1.5))],
       ),
       child: compact
           ? Tooltip(
               message: label,
-              child: Icon(AppIcons.add, size: 18, color: colors.onAccent),
+              child: Icon(AppIcons.add, size: 17, color: colors.onAccent),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -920,12 +1086,12 @@ class PrimaryActionChip extends StatelessWidget {
   }
 }
 
-/// Unified v0.8.5 / Linear / Apple HIG workspace header:
-/// - Desktop (>= 720px): sleek left-aligned title + compact status subtitle,
-///   inline capsule controls and primary action on the right (wrapping cleanly
-///   into a second compact toolbar row on narrower split panes).
-/// - Phone (< 720px): publishes status as the center-aligned M3 app bar
-///   subtitle and keeps one compact control bar below.
+/// Unified workspace top bar (Linear / Apple macOS / Things 3):
+/// - Desktop (`>= 720px`): full-width `52px` chrome strip with a `1px` bottom
+///   hairline so every tab anchors its title at the exact same `x = 24px` axis
+///   with zero horizontal jumping when switching views.
+/// - Phone (`< 720px`): publishes status into the shell navigation bar and
+///   renders a structured edge-to-edge sub-toolbar only when controls exist.
 class CenteredHeader extends StatelessWidget {
   const CenteredHeader({
     super.key,
@@ -935,6 +1101,7 @@ class CenteredHeader extends StatelessWidget {
     this.action,
     this.leading,
     this.below = const [],
+    this.belowMaxWidth,
     this.showTitle = true,
     this.spreadNarrow = false,
     this.titleKey = const Key('pageTitle'),
@@ -947,19 +1114,52 @@ class CenteredHeader extends StatelessWidget {
   final Widget? action;
   final Widget? leading;
   final List<Widget> below;
+  final double? belowMaxWidth;
   final bool showTitle;
   final bool spreadNarrow;
+
+  static bool _isNonEmptyWidget(Widget w) {
+    if (w is SizedBox && (w.width == 0 || w.height == 0) && w.child == null) return false;
+    return true;
+  }
+
+  Widget _wrapBelow(BuildContext context, List<Widget> items, bool wide) {
+    final visible = items.where(_isNonEmptyWidget).toList();
+    if (visible.isEmpty) return const SizedBox.shrink();
+    final hPad = wide ? PageInsets.desktop : PageInsets.mobile;
+    Widget content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: visible,
+    );
+    if (wide && belowMaxWidth != null) {
+      content = Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: belowMaxWidth!),
+          child: SizedBox(width: double.infinity, child: content),
+        ),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hPad, Space.s + 2, hPad, 0),
+      child: content,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
     final wide = m == Metrics.desktop;
+    final overWall = WallpaperScope.of(context);
     final scope = wide || showTitle ? null : ShellStatusScope.maybeOf(context);
     if (scope != null) {
       final row = [...controls, ?action];
-      final Widget bar;
-      if (spreadNarrow && controls.isNotEmpty) {
+      final Widget? bar;
+      if (row.isEmpty) {
+        bar = null;
+      } else if (spreadNarrow && controls.isNotEmpty) {
         final trailing = [...controls.skip(1), ?action];
         bar = Row(
           key: const Key('headerControls'),
@@ -1001,36 +1201,29 @@ class CenteredHeader extends StatelessWidget {
           ),
         );
       }
+      final belowBox = _wrapBelow(context, below, false);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           _StatusPublisher(notifier: scope, status: status),
-          if (row.isNotEmpty) bar,
-          ...below,
+          if (bar != null)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: overWall
+                    ? Colors.transparent
+                    : colors.background.withValues(alpha: colors.isDark ? 0.60 : 0.72),
+                border: Border(bottom: BorderSide(color: colors.separator)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: PageInsets.mobile, vertical: Space.s),
+                child: bar,
+              ),
+            ),
+          belowBox,
         ],
       );
     }
-
-    final titleBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (showTitle)
-          Text(
-            title,
-            key: titleKey,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.title.style.copyWith(color: colors.text, letterSpacing: -0.1),
-          ),
-        if (showTitle) const SizedBox(height: 2),
-        DefaultTextStyle.merge(
-          style: AppText.caption.style.copyWith(color: colors.text2),
-          child: status,
-        ),
-      ],
-    );
 
     final controlRow = controls.isEmpty
         ? null
@@ -1044,36 +1237,91 @@ class CenteredHeader extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Wide single-row workspace toolbar when there is comfortable room;
-        // clean 2-row responsive toolbar on narrower split panes (e.g. Tasks at 800px).
         final inlineToolbar = controlRow != null && constraints.maxWidth >= 680;
+        final inlineStatus = constraints.maxWidth >= 560;
+        final titleWidget = showTitle
+            ? Text(
+                title,
+                key: titleKey,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.title.style.copyWith(color: colors.text, letterSpacing: -0.15),
+              )
+            : null;
+        final statusWidget = DefaultTextStyle.merge(
+          style: AppText.caption.style.copyWith(color: colors.text2),
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          child: status,
+        );
+        final Widget titleBlock = inlineStatus && titleWidget != null
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Flexible(flex: 0, child: titleWidget),
+                  const SizedBox(width: Space.m),
+                  Expanded(child: statusWidget),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ?titleWidget,
+                  if (titleWidget != null) const SizedBox(height: 1),
+                  statusWidget,
+                ],
+              );
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (leading != null) ...[leading!, const SizedBox(width: Space.s)],
-                Expanded(child: titleBlock),
-                if (inlineToolbar) ...[
-                  const SizedBox(width: Space.m),
-                  Flexible(
-                    flex: 0,
-                    child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: controlRow),
-                  ),
-                ],
-                if (action != null) ...[const SizedBox(width: Space.s + 2), action!],
-              ],
-            ),
-            if (controlRow != null && !inlineToolbar) ...[
-              const SizedBox(height: Space.m - 2),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: controlRow),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: overWall
+                    ? Colors.transparent
+                    : colors.background.withValues(alpha: colors.isDark ? 0.65 : 0.78),
+                border: Border(bottom: BorderSide(color: colors.separator)),
               ),
-            ],
-            ...below,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: PageInsets.desktop, vertical: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if (leading != null) ...[leading!, const SizedBox(width: Space.s)],
+                          Expanded(child: titleBlock),
+                          if (inlineToolbar) ...[
+                            const SizedBox(width: Space.m),
+                            Flexible(
+                              flex: 0,
+                              child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: controlRow),
+                            ),
+                          ],
+                          if (action != null) ...[const SizedBox(width: Space.s), action!],
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (controlRow != null && !inlineToolbar)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(PageInsets.desktop, 0, PageInsets.desktop, 10),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: controlRow),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            _wrapBelow(context, below, wide),
           ],
         );
       },

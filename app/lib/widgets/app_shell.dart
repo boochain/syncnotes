@@ -591,6 +591,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
           ),
         Expanded(
           child: SharedAxisSwitcher(
+            slide: false,
             child: KeyedSubtree(key: ValueKey(_dest), child: _page(_dest)),
           ),
         ),
@@ -768,83 +769,90 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin,
   }
 
   Widget _narrowBar(AppColors colors, SyncController? sync) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: Metrics.mobile.appBar),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Padding(
-            key: const Key('narrowTitle'),
-            padding: const EdgeInsets.symmetric(horizontal: 64),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: ValueListenableBuilder<Widget?>(
-                    valueListenable: _phoneStatus,
-                    builder: (context, status, _) => Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _dest.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TypeStyle(16.5, 22, FontWeight.w600).style.copyWith(color: colors.text),
-                        ),
-                        if (status != null) ...[
-                          const SizedBox(height: 2),
-                          DefaultTextStyle.merge(
-                            style: AppText.caption.style.copyWith(color: colors.text2),
+    final overWall = WallpaperScope.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: overWall ? Colors.transparent : colors.background,
+        border: Border(bottom: BorderSide(color: colors.separator)),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: Metrics.mobile.appBar),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Padding(
+              key: const Key('narrowTitle'),
+              padding: const EdgeInsets.symmetric(horizontal: 64),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: ValueListenableBuilder<Widget?>(
+                      valueListenable: _phoneStatus,
+                      builder: (context, status, _) => Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _dest.label,
                             maxLines: 1,
-                            softWrap: false,
                             overflow: TextOverflow.ellipsis,
-                            child: status,
+                            style: const TypeStyle(16, 22, FontWeight.w600).style.copyWith(color: colors.text),
                           ),
+                          if (status != null) ...[
+                            const SizedBox(height: 1),
+                            DefaultTextStyle.merge(
+                              style: AppText.caption.style.copyWith(color: colors.text2),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              child: status,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: Space.s),
-              child: IconButton(
-                key: const Key('openDrawer'),
-                iconSize: 24,
-                tooltip: context.t('打开菜单', 'Open menu'),
-                icon: Icon(AppIcons.menu, color: colors.text),
-                style: IconButton.styleFrom(
-                  minimumSize: const Size.square(40),
-                  fixedSize: const Size.square(40),
-                  padding: EdgeInsets.zero,
-                ),
-                onPressed: toggleSidebar,
+                ],
               ),
             ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: Space.s),
-              child: IconButton(
-                key: const Key('narrowSearch'),
-                iconSize: 24,
-                tooltip: context.t('搜索', 'Search'),
-                icon: Icon(AppIcons.search, color: colors.text),
-                style: IconButton.styleFrom(
-                  minimumSize: const Size.square(40),
-                  fixedSize: const Size.square(40),
-                  padding: EdgeInsets.zero,
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: Space.s),
+                child: IconButton(
+                  key: const Key('openDrawer'),
+                  iconSize: 24,
+                  tooltip: context.t('打开菜单', 'Open menu'),
+                  icon: Icon(AppIcons.menu, color: colors.text),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(40),
+                    fixedSize: const Size.square(40),
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: toggleSidebar,
                 ),
-                onPressed: _quickSwitch,
               ),
             ),
-          ),
-        ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: Space.s),
+                child: IconButton(
+                  key: const Key('narrowSearch'),
+                  iconSize: 24,
+                  tooltip: context.t('搜索', 'Search'),
+                  icon: Icon(AppIcons.search, color: colors.text),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size.square(40),
+                    fixedSize: const Size.square(40),
+                    padding: EdgeInsets.zero,
+                  ),
+                  onPressed: _quickSwitch,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
