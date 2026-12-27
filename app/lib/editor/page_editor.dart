@@ -66,7 +66,9 @@ class PageEditor extends StatefulWidget {
 }
 
 class PageEditorState extends State<PageEditor> {
-  late PageSession _session;
+  PageSession? _sessionOrNull;
+  PageSession get _session => _sessionOrNull!;
+  int _bootSeq = 0;
   final _title = TextEditingController();
   final _titleFocus = FocusNode();
   final _nodes = <String, FocusNode>{};
@@ -111,13 +113,15 @@ class PageEditorState extends State<PageEditor> {
 
   @override
   void dispose() {
+    _bootSeq++;
     _title.removeListener(_onTitle);
     _title.dispose();
     _titleFocus.dispose();
     for (final n in _nodes.values) {
       n.dispose();
     }
-    _session.dispose();
+    _sessionOrNull?.removeListener(_onSession);
+    _sessionOrNull?.dispose();
     _find.dispose();
     _replace.dispose();
     _findFocus.dispose();
@@ -125,31 +129,61 @@ class PageEditorState extends State<PageEditor> {
   }
 
   Future<void> _swap() async {
-    await _session.flush();
-    _session.dispose();
+    final prev = _sessionOrNull;
+    _bootSeq++;
+    if (prev != null) {
+      prev.removeListener(_onSession);
+      await prev.flush(awaitSync: false);
+      prev.dispose();
+      if (identical(_sessionOrNull, prev)) _sessionOrNull = null;
+    }
     if (!mounted) return;
+    for (final n in _nodes.values) {
+      n.dispose();
+    }
+    _nodes.clear();
+    _imageCache.clear();
+    _imageLoading.clear();
+    _focusId = null;
+    _focusOffset = 0;
+    _slashId = null;
+    _slashIndex = 0;
+    _findOpen = false;
+    _replaceOpen = false;
+    _find.clear();
+    _replace.clear();
     setState(() => _ready = false);
     await _boot();
   }
 
   Future<void> _boot() async {
-    _session = PageSession(sync: widget.sync, pageId: widget.item.id);
-    _session.addListener(_onSession);
+    final seq = ++_bootSeq;
+    final next = PageSession(sync: widget.sync, pageId: widget.item.id);
     try {
-      await _session.load();
+      await next.load();
     } catch (_) {
-      if (mounted) {
+      next.dispose();
+      if (mounted && seq == _bootSeq) {
         setState(() => _ready = true);
       }
       return;
     }
+    if (!mounted || seq != _bootSeq) {
+      next.dispose();
+      return;
+    }
+    _sessionOrNull?.removeListener(_onSession);
+    _sessionOrNull?.dispose();
+    _sessionOrNull = next;
+    next.addListener(_onSession);
     _known
       ..clear()
-      ..addAll([for (final b in _session.doc.blocks) b.id]);
-    _title.text = _session.doc.title;
+      ..addAll([for (final b in next.doc.blocks) b.id]);
+    _title.text = next.doc.title;
     _ready = true;
-    final vis = _session.doc.visibleBlocks();
+    final vis = next.doc.visibleBlocks();
     _focusId ??= vis.isEmpty ? null : vis.first.id;
+    _loadImageBlocks();
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
   }
@@ -188,10 +222,10 @@ class PageEditorState extends State<PageEditor> {
     }
   }
 
-  Future<void> flush() => _session.flush();
+  Future<void> flush() => _sessionOrNull?.flush() ?? Future<void>.value();
 
   Future<void> close() async {
-    await _session.close();
+    await _sessionOrNull?.close();
     if (mounted) widget.onClose();
   }
 
@@ -514,26 +548,37 @@ class PageEditorState extends State<PageEditor> {
     _structure();
   }
 
-  void _toggleMark(String id, String mark, {String? href}) {
-    final node = _nodes[id];
-    final ctx = node?.context;
-    var start = 0;
-    var end = 0;
-    if (ctx != null) {
-      final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
-      final sel = editable?.controller.selection;
-      if (sel != null && sel.isValid) {
-        start = sel.start;
-        end = sel.end;
-      }
+  (int, int)? _selectionOf(String id) {
+    final ctx = _nodes[id]?.context;
+    if (ctx == null) return null;
+    final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
+    final sel = editable?.controller.selection;
+    if (sel == null || !sel.isValid || sel.end <= sel.start) return null;
+    return (sel.start, sel.end);
+  }
+
+  void _toggleMark(String id, String mark, {String? href, int? start, int? end}) {
+    var s = start ?? 0;
+    var e = end ?? 0;
+    if (e <= s) {
+      final sel = _selectionOf(id);
+      if (sel == null) return;
+      s = sel.$1;
+      e = sel.$2;
     }
-    if (end <= start) return;
-    _session.doc.toggleMark(id, mark, start, end, href: href);
+    _session.doc.toggleMark(id, mark, s, e, href: href);
     _session.markBlockDirty(id);
     setState(() {});
   }
 
   Future<void> _askLink(String id) async {
+    // Capture selection BEFORE opening the modal dialog, since focus transfer
+    // to the dialog TextField would otherwise collapse the block selection.
+    final sel = _selectionOf(id);
+    if (sel == null) {
+      _say(tr('请先选中要添加链接的文字', 'Select text first to add a link'));
+      return;
+    }
     final href = await promptText(
       context: context,
       title: context.t('链接', 'Link'),
@@ -541,8 +586,8 @@ class PageEditorState extends State<PageEditor> {
       fieldKey: const Key('linkHrefField'),
       submitKey: const Key('linkHrefSubmit'),
     );
-    if (href == null || href.isEmpty) return;
-    _toggleMark(id, 'link', href: href);
+    if (href == null || href.isEmpty || !mounted) return;
+    _toggleMark(id, 'link', href: href, start: sel.$1, end: sel.$2);
   }
 
   KeyEventResult _extraKeys(
@@ -612,7 +657,11 @@ class PageEditorState extends State<PageEditor> {
       if ((down && last) || (!down && first)) {
         final vis = _session.doc.visibleBlocks();
         final i = vis.indexWhere((b) => b.id == block.id);
-        final j = i + (down ? 1 : -1);
+        final step = down ? 1 : -1;
+        var j = i + step;
+        while (i >= 0 && j >= 0 && j < vis.length && !blockHasText(vis[j].type)) {
+          j += step;
+        }
         if (i >= 0 && j >= 0 && j < vis.length && blockHasText(vis[j].type)) {
           _focusId = vis[j].id;
           _focusOffset = down ? 0 : vis[j].text.length;
@@ -1116,7 +1165,9 @@ class PageEditorState extends State<PageEditor> {
   void _replaceCurrent() {
     final hits = _hits;
     if (hits.isEmpty) return;
+    _session.doc.recordImportUndo();
     _replaceHit(hits[_findIndex % hits.length]);
+    _session.markPageDirty();
     final after = _hits;
     if (after.isNotEmpty) {
       _findIndex = _findIndex % after.length;
@@ -1128,9 +1179,11 @@ class PageEditorState extends State<PageEditor> {
   void _replaceAll() {
     final hits = _hits;
     if (hits.isEmpty) return;
+    _session.doc.recordImportUndo();
     for (final hit in hits.reversed) {
       _replaceHit(hit);
     }
+    _session.markPageDirty();
     setState(() => _findIndex = 0);
   }
 
@@ -1364,79 +1417,83 @@ class PageEditorState extends State<PageEditor> {
       );
     }
 
-    final pill = Material(
-      color: colors.elevated,
-      elevation: 0,
-      borderRadius: BorderRadius.circular(Radii.medium),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(Radii.medium),
-          border: Border.all(color: cardStroke(colors.isDark)),
-          boxShadow: floatingShadow(colors.isDark),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              fmtBtn(
-                context.t('粗体 (Ctrl+B)', 'Bold (Ctrl+B)'),
-                AppIcons.formatBold,
-                () {
-                  if (focused != null) _toggleMark(focused, 'bold');
-                },
-                key: const Key('fmtBold'),
-              ),
-              fmtBtn(
-                context.t('斜体 (Ctrl+I)', 'Italic (Ctrl+I)'),
-                AppIcons.formatItalic,
-                () {
-                  if (focused != null) _toggleMark(focused, 'italic');
-                },
-                key: const Key('fmtItalic'),
-              ),
-              fmtBtn(
-                context.t('删除线 (Ctrl+Shift+S)', 'Strikethrough (Ctrl+Shift+S)'),
-                AppIcons.formatStrike,
-                () {
-                  if (focused != null) _toggleMark(focused, 'strikethrough');
-                },
-                key: const Key('fmtStrike'),
-              ),
-              fmtBtn(
-                context.t('行内代码 (Ctrl+E)', 'Inline code (Ctrl+E)'),
-                AppIcons.code,
-                () {
-                  if (focused != null) _toggleMark(focused, 'code');
-                },
-                key: const Key('fmtCode'),
-              ),
-              Container(
-                width: 1,
-                height: 14,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                color: colors.separator,
-              ),
-              fmtBtn(
-                context.t('链接 (Ctrl+Shift+K)', 'Link (Ctrl+Shift+K)'),
-                AppIcons.link,
-                () {
-                  if (focused != null) unawaited(_askLink(focused));
-                },
-                key: const Key('fmtLink'),
-              ),
-              fmtBtn(
-                context.t('插入块 (/)', 'Insert block (/)'),
-                AppIcons.add,
-                () {
-                  if (focused != null) {
-                    _insertBlockBelow(focused);
-                  } else {
-                    _focusOrAppendTrailingParagraph();
-                  }
-                },
-              ),
-            ],
+    // ExcludeFocus ensures clicking formatting buttons never steals focus or
+    // collapses the user's active text selection in the editor block.
+    final pill = ExcludeFocus(
+      child: Material(
+        color: colors.elevated,
+        elevation: 0,
+        borderRadius: BorderRadius.circular(Radii.medium),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.medium),
+            border: Border.all(color: cardStroke(colors.isDark)),
+            boxShadow: floatingShadow(colors.isDark),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                fmtBtn(
+                  context.t('粗体 (Ctrl+B)', 'Bold (Ctrl+B)'),
+                  AppIcons.formatBold,
+                  () {
+                    if (focused != null) _toggleMark(focused, 'bold');
+                  },
+                  key: const Key('fmtBold'),
+                ),
+                fmtBtn(
+                  context.t('斜体 (Ctrl+I)', 'Italic (Ctrl+I)'),
+                  AppIcons.formatItalic,
+                  () {
+                    if (focused != null) _toggleMark(focused, 'italic');
+                  },
+                  key: const Key('fmtItalic'),
+                ),
+                fmtBtn(
+                  context.t('删除线 (Ctrl+Shift+S)', 'Strikethrough (Ctrl+Shift+S)'),
+                  AppIcons.formatStrike,
+                  () {
+                    if (focused != null) _toggleMark(focused, 'strikethrough');
+                  },
+                  key: const Key('fmtStrike'),
+                ),
+                fmtBtn(
+                  context.t('行内代码 (Ctrl+E)', 'Inline code (Ctrl+E)'),
+                  AppIcons.code,
+                  () {
+                    if (focused != null) _toggleMark(focused, 'code');
+                  },
+                  key: const Key('fmtCode'),
+                ),
+                Container(
+                  width: 1,
+                  height: 14,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  color: colors.separator,
+                ),
+                fmtBtn(
+                  context.t('链接 (Ctrl+Shift+K)', 'Link (Ctrl+Shift+K)'),
+                  AppIcons.link,
+                  () {
+                    if (focused != null) unawaited(_askLink(focused));
+                  },
+                  key: const Key('fmtLink'),
+                ),
+                fmtBtn(
+                  context.t('插入块 (/)', 'Insert block (/)'),
+                  AppIcons.add,
+                  () {
+                    if (focused != null) {
+                      _insertBlockBelow(focused);
+                    } else {
+                      _focusOrAppendTrailingParagraph();
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1557,76 +1614,72 @@ class PageEditorState extends State<PageEditor> {
                       )
                     : Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          for (var i = 0; i < crumbs.length - 1; i++) ...[
-                            if (i > 0)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: Space.xs,
+                        children: () {
+                          // Collapse middle ancestors to `…` when nested > 3 deep so
+                          // narrow desktop / mobile top bars never overflow horizontally.
+                          final ancestors = crumbs.sublist(0, crumbs.length - 1);
+                          final collapsed = ancestors.length > 2;
+                          final shown = collapsed ? [ancestors.first, ancestors.last] : ancestors;
+                          return <Widget>[
+                            for (var i = 0; i < shown.length; i++) ...[
+                              if (i > 0) ...[
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                                  child: OpticalText('/', style: AppText.body.buttonStyle.copyWith(color: colors.text3)),
                                 ),
-                                child: OpticalText(
-                                  '/',
-                                  style: AppText.body.buttonStyle.copyWith(
-                                    color: colors.text3,
+                                if (collapsed) ...[
+                                  OpticalText('…', style: AppText.body.buttonStyle.copyWith(color: colors.text3)),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                                    child: OpticalText('/', style: AppText.body.buttonStyle.copyWith(color: colors.text3)),
                                   ),
-                                ),
-                              ),
-                            Flexible(
-                              flex: 0,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: m == Metrics.desktop ? 140 : 84,
-                                ),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(m.controlRadius),
-                                  onTap: () {
-                                    final item = crumbs[i];
-                                    if (item.type == 'page' ||
-                                        item.type == 'note') {
-                                      widget.onOpenPage?.call(item);
-                                    }
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: Space.xs,
-                                      vertical: Space.xs,
-                                    ),
-                                    child: OpticalText(
-                                      crumbs[i].displayTitle,
-                                      style: AppText.body.buttonStyle.copyWith(
-                                        color: colors.text2,
+                                ],
+                              ],
+                              Flexible(
+                                flex: 0,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: m == Metrics.desktop ? 140 : 76,
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(m.controlRadius),
+                                    onTap: () {
+                                      final item = shown[i];
+                                      if (item.type == 'page' || item.type == 'note') {
+                                        widget.onOpenPage?.call(item);
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: Space.xs,
+                                        vertical: Space.xs,
+                                      ),
+                                      child: OpticalText(
+                                        shown[i].displayTitle,
+                                        style: AppText.body.buttonStyle.copyWith(
+                                          color: colors.text2,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
+                            ],
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                              child: OpticalText('/', style: AppText.body.buttonStyle.copyWith(color: colors.text3)),
                             ),
-                          ],
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: Space.xs,
-                            ),
-                            child: OpticalText(
-                              '/',
-                              style: AppText.body.buttonStyle.copyWith(
-                                color: colors.text3,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: Space.xs,
-                              ),
-                              child: OpticalText(
-                                crumbs.last.displayTitle,
-                                style: AppText.body.buttonStyle.copyWith(
-                                  color: colors.text,
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                                child: OpticalText(
+                                  crumbs.last.displayTitle,
+                                  style: AppText.body.buttonStyle.copyWith(color: colors.text),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ];
+                        }(),
                       ),
               ),
               const SizedBox(width: Space.s),

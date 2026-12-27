@@ -32,10 +32,25 @@ List<PageTreeEntry> buildPageTree(Map<String, Item> items, {required Set<String>
       return t != 0 ? t : a.id.compareTo(b.id);
     });
   }
+  final reachable = <String>{};
+  void markReachable(String? parent) {
+    for (final p in byParent[parent] ?? const <Item>[]) {
+      if (!reachable.add(p.id)) continue;
+      markReachable(p.id);
+    }
+  }
+
+  markReachable(null);
+
   final out = <PageTreeEntry>[];
+  final visited = <String>{};
   void walk(String? parent, int depth) {
     for (final p in byParent[parent] ?? const <Item>[]) {
-      final kids = byParent[p.id] ?? const <Item>[];
+      if (!visited.add(p.id)) continue;
+      final kids = [
+        for (final k in byParent[p.id] ?? const <Item>[])
+          if (!visited.contains(k.id)) k,
+      ];
       out.add(PageTreeEntry(item: p, depth: depth, hasChildren: kids.isNotEmpty));
       if (kids.isNotEmpty && expanded.contains(p.id)) {
         walk(p.id, depth + 1);
@@ -44,6 +59,26 @@ List<PageTreeEntry> buildPageTree(Map<String, Item> items, {required Set<String>
   }
 
   walk(null, 0);
+  // Surface only pages genuinely trapped in a disconnected parent cycle
+  // (never collapsed children of a normal root page).
+  final cyclicRoots = [
+    for (final p in pages)
+      if (!reachable.contains(p.id)) p,
+  ]..sort((a, b) {
+      final t = a.displayTitle.compareTo(b.displayTitle);
+      return t != 0 ? t : a.id.compareTo(b.id);
+    });
+  for (final p in cyclicRoots) {
+    if (!visited.add(p.id)) continue;
+    final kids = [
+      for (final k in byParent[p.id] ?? const <Item>[])
+        if (!visited.contains(k.id)) k,
+    ];
+    out.add(PageTreeEntry(item: p, depth: 0, hasChildren: kids.isNotEmpty));
+    if (kids.isNotEmpty && expanded.contains(p.id)) {
+      walk(p.id, 1);
+    }
+  }
   return out;
 }
 

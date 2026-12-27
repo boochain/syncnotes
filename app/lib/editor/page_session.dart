@@ -78,6 +78,7 @@ class PageSession extends ChangeNotifier {
   }
 
   void markBlockDirty(String id) {
+    _removed.remove(id);
     _dirty.add(id);
     scheduleFlush();
   }
@@ -123,18 +124,19 @@ class PageSession extends ChangeNotifier {
         _pageDirty = false;
       }
       final removed = _removed.toList();
-      _removed.clear();
-      for (var i = 0; i < removed.length; i++) {
-        final id = removed[i];
+      for (final id in removed) {
         if (sync.items[id] != null) {
           await sync.enqueueUpdate(id, lifecycle: Lifecycle.trashed, flush: false);
         }
+        _removed.remove(id);
       }
       final dirty = _dirty.toList();
-      _dirty.clear();
       for (final id in dirty) {
         final block = doc.byId(id);
-        if (block == null) continue;
+        if (block == null) {
+          _dirty.remove(id);
+          continue;
+        }
         final parentId = block.parentBlockId ?? pageId;
         final existing = sync.items[id];
         final payload = block.toPayload();
@@ -157,6 +159,7 @@ class PageSession extends ChangeNotifier {
         } else {
           await sync.enqueueUpdate(
             id,
+            lifecycle: existing.lifecycle != Lifecycle.active ? Lifecycle.active : null,
             payload: payload,
             mergePayload: false,
             parentId: parentId,
@@ -164,6 +167,7 @@ class PageSession extends ChangeNotifier {
           );
           block.revision = sync.items[id]?.revision ?? block.revision;
         }
+        _dirty.remove(id);
       }
       if (awaitSync) {
         await sync.syncNow();

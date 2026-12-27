@@ -8,7 +8,7 @@ import '../theme/typography.dart';
 import '../widgets/ui.dart';
 import 'slash.dart';
 
-class SlashMenu extends StatelessWidget {
+class SlashMenu extends StatefulWidget {
   const SlashMenu({
     super.key,
     required this.commands,
@@ -23,8 +23,49 @@ class SlashMenu extends StatelessWidget {
   final ValueChanged<int> onHover;
 
   @override
+  State<SlashMenu> createState() => _SlashMenuState();
+}
+
+class _SlashMenuState extends State<SlashMenu> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(SlashMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _ensureSelectedVisible());
+    }
+  }
+
+  void _ensureSelectedVisible() {
+    if (!mounted || !_scroll.hasClients || widget.commands.isEmpty) return;
+    // Approximate offset accounting for rows (~48px) and group headers (~24px).
+    var top = 6.0;
+    for (var i = 0; i < widget.selected && i < widget.commands.length; i++) {
+      if (i == 0 || widget.commands[i - 1].group != widget.commands[i].group) {
+        top += 26.0;
+      }
+      top += 46.0;
+    }
+    final bottom = top + 52.0;
+    final pos = _scroll.position;
+    if (top < pos.pixels) {
+      _scroll.jumpTo(top.clamp(0.0, pos.maxScrollExtent));
+    } else if (bottom > pos.pixels + pos.viewportDimension) {
+      _scroll.jumpTo((bottom - pos.viewportDimension).clamp(0.0, pos.maxScrollExtent));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
+    final commands = widget.commands;
     if (commands.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: Space.xs),
@@ -50,12 +91,13 @@ class SlashMenu extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 336, maxWidth: 332),
             child: ListView.builder(
+              controller: _scroll,
               padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
               shrinkWrap: true,
               itemCount: commands.length,
               itemBuilder: (context, i) {
                 final cmd = commands[i];
-                final on = i == selected;
+                final on = i == widget.selected;
                 final showGroup = i == 0 || commands[i - 1].group != cmd.group;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -74,9 +116,9 @@ class SlashMenu extends StatelessWidget {
                       child: InkWell(
                         key: Key('slashItem-${cmd.type.name}'),
                         borderRadius: BorderRadius.circular(Radii.small),
-                        onTap: () => onSelect(cmd),
+                        onTap: () => widget.onSelect(cmd),
                         onHover: (h) {
-                          if (h) onHover(i);
+                          if (h) widget.onHover(i);
                         },
                         child: DecoratedBox(
                           decoration: BoxDecoration(

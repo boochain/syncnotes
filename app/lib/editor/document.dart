@@ -45,11 +45,14 @@ class EditorDocument {
     return list;
   }
 
-  /// Depth-first visible blocks, honoring collapsed toggles.
+  /// Depth-first visible blocks, honoring collapsed toggles and guarding
+  /// against cyclic parent links from malformed payloads.
   List<EditorBlock> visibleBlocks() {
     final out = <EditorBlock>[];
+    final visited = <String>{};
     void walk(String? parent) {
       for (final b in childrenOf(parent)) {
+        if (!visited.add(b.id)) continue;
         out.add(b);
         if (b.type == BlockType.toggle && b.collapsed) continue;
         walk(b.id);
@@ -58,6 +61,16 @@ class EditorDocument {
 
     walk(null);
     return out;
+  }
+
+  bool _isDescendant(String candidateId, String ancestorId) {
+    var cur = byId(candidateId)?.parentBlockId;
+    final seen = <String>{};
+    while (cur != null && seen.add(cur)) {
+      if (cur == ancestorId) return true;
+      cur = byId(cur)?.parentBlockId;
+    }
+    return false;
   }
 
   EditorBlock? byId(String id) {
@@ -413,6 +426,8 @@ class EditorDocument {
     final moving = visible[fromIndex];
     final target = visible[toIndex];
     if (moving.id == target.id) return;
+    // Refuse to move a toggle block inside one of its own descendants (would create a cycle).
+    if (_isDescendant(target.id, moving.id)) return;
     _pushUndo();
     moving.parentBlockId = target.parentBlockId;
     final siblings = childrenOf(moving.parentBlockId);

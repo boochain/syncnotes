@@ -19,7 +19,8 @@ class AttributedController extends TextEditingController {
     this.colors = colors;
     isCode = block.type == BlockType.code;
     spans = block.spans;
-    if (text != block.text) {
+    final composingActive = value.composing.isValid && !value.composing.isCollapsed;
+    if (text != block.text && !composingActive) {
       final caret = selection.extentOffset.clamp(0, block.text.length);
       value = TextEditingValue(
         text: block.text,
@@ -35,12 +36,22 @@ class AttributedController extends TextEditingController {
     required bool withComposing,
   }) {
     final base = style ?? baseStyle;
-    if (isCode) return highlightCode(text, base, colors);
-    if (spans.isEmpty) return TextSpan(text: text, style: base);
+    final hasComposing =
+        withComposing && value.composing.isValid && !value.composing.isCollapsed;
+    if (isCode && !hasComposing) return highlightCode(text, base, colors);
+    if (spans.isEmpty && !hasComposing) return TextSpan(text: text, style: base);
     final pts = <int>{0, text.length};
-    for (final s in spans) {
-      pts.add(s.start.clamp(0, text.length));
-      pts.add(s.end.clamp(0, text.length));
+    if (!isCode) {
+      for (final s in spans) {
+        pts.add(s.start.clamp(0, text.length));
+        pts.add(s.end.clamp(0, text.length));
+      }
+    }
+    final compStart = hasComposing ? value.composing.start.clamp(0, text.length) : -1;
+    final compEnd = hasComposing ? value.composing.end.clamp(0, text.length) : -1;
+    if (hasComposing && compEnd > compStart) {
+      pts.add(compStart);
+      pts.add(compEnd);
     }
     final sorted = pts.toList()..sort();
     final children = <InlineSpan>[];
@@ -48,9 +59,18 @@ class AttributedController extends TextEditingController {
       final a = sorted[i];
       final b = sorted[i + 1];
       if (b <= a) continue;
+      var runStyle = isCode ? base : markStyle(base, marksAt(spans, a), colors);
+      if (hasComposing && a >= compStart && b <= compEnd) {
+        runStyle = runStyle.copyWith(
+          decoration: TextDecoration.combine([
+            if (runStyle.decoration != null) runStyle.decoration!,
+            TextDecoration.underline,
+          ]),
+        );
+      }
       children.add(TextSpan(
         text: text.substring(a, b),
-        style: markStyle(base, marksAt(spans, a), colors),
+        style: runStyle,
       ));
     }
     return TextSpan(style: base, children: children);
