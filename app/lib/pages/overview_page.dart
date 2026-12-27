@@ -153,7 +153,17 @@ class OverviewPage extends StatelessWidget {
       start: today,
       end: today,
       today: now,
-    ).where((o) => !o.isTask).toList();
+    ).where((o) => !o.isTask && o.role != CalendarRole.subscription).toList();
+    final upcomingOcc = todayOcc.isNotEmpty
+        ? const <CalendarOccurrence>[]
+        : occurrencesInRange(
+            items: allItems,
+            start: addDays(today, 1),
+            end: addDays(today, 7),
+            today: now,
+          ).where((o) => !o.isTask && o.role != CalendarRole.subscription).toList();
+    final scheduleOcc = todayOcc.isNotEmpty ? todayOcc : upcomingOcc;
+    final showingUpcoming = todayOcc.isEmpty && upcomingOcc.isNotEmpty;
 
     final countdowns = activeCountdownEntries(allItems, now: now);
     final upcomingCountdowns = countdowns.where((e) => !(liveCountdown(e, now)?.isPast ?? false)).toList();
@@ -317,14 +327,16 @@ class OverviewPage extends StatelessWidget {
 
                 final scheduleCard = _DashboardSectionCard(
                   key: const Key('overviewSection-schedule'),
-                  title: context.t('今日日程', "Today's Schedule"),
-                  count: todayOcc.length,
+                  title: showingUpcoming
+                      ? context.t('未来 7 天日程', 'Next 7 Days')
+                      : context.t('今日日程', "Today's Schedule"),
+                  count: scheduleOcc.length,
                   linkLabel: context.t('查看日历', 'Calendar'),
                   onOpenSection: () => onOpenCalendarView(CalendarViewKind.month, focusToday: true),
                   onAdd: sync == null ? null : () => unawaited(_createCalendar(context, sync, CalendarRole.event)),
-                  emptyText: context.t('今天还没有日程安排', 'No events scheduled for today'),
+                  emptyText: context.t('未来 7 天暂无日程安排', 'No events scheduled in the next 7 days'),
                   children: [
-                    for (final o in todayOcc.take(5))
+                    for (final o in scheduleOcc.take(5))
                       _DashboardRow(
                         leading: Container(
                           width: 4,
@@ -335,7 +347,12 @@ class OverviewPage extends StatelessWidget {
                           ),
                         ),
                         title: o.title,
-                        subtitle: o.allDay ? tr('全天', 'All day') : (o.startTime ?? ''),
+                        subtitle: showingUpcoming
+                            ? [
+                                AppI18n.isEn ? '${shortMonthLabel(o.date.month)} ${o.date.day}' : '${o.date.month}月${o.date.day}日',
+                                o.allDay ? tr('全天', 'All day') : (o.startTime ?? ''),
+                              ].where((s) => s.isNotEmpty).join(' · ')
+                            : (o.allDay ? tr('全天', 'All day') : (o.startTime ?? '')),
                         trailing: Text(
                           calendarRoleLabel(o.role ?? CalendarRole.event),
                           style: AppText.caption.style.copyWith(color: colors.text3),

@@ -43,7 +43,7 @@ class InboxCanvas extends StatelessWidget {
     if (!wide) {
       return GridView.builder(
         key: const Key('inboxCanvasGrid'),
-        padding: EdgeInsets.fromLTRB(PageInsets.mobile, Space.xs, PageInsets.mobile, bottomInset),
+        padding: EdgeInsets.fromLTRB(PageInsets.mobile, Space.m, PageInsets.mobile, bottomInset),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
           mainAxisSpacing: Space.m,
@@ -98,7 +98,7 @@ class _FreeCanvasState extends State<_FreeCanvas> {
     final col = index % columns;
     final row = index ~/ columns;
     final x = item.canvasX ?? (PageInsets.desktop + col * (_cardW + Space.l));
-    final y = item.canvasY ?? (Space.s + row * (_cardH + Space.l));
+    final y = item.canvasY ?? (Space.l + row * (_cardH + Space.l));
     return Offset(x, y);
   }
 
@@ -157,7 +157,7 @@ class _FreeCanvasState extends State<_FreeCanvas> {
                           onMoveStart: () => setState(() => _draggingId = item.id),
                           onMoved: (delta) {
                             final next = (_positions[item.id] ?? pos) + delta;
-                            final clamped = Offset(next.dx < 8 ? 8 : next.dx, next.dy < 4 ? 4 : next.dy);
+                            final clamped = Offset(next.dx < Space.m ? Space.m : next.dx, next.dy < Space.s ? Space.s : next.dy);
                             setState(() => _positions[item.id] = clamped);
                           },
                           onMoveEnd: () {

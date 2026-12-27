@@ -965,90 +965,181 @@ class TasksPageState extends State<TasksPage> {
   static const _ganttRows = 12;
 
   Widget _gantt(AppColors colors, List<TaskRecord> rows) {
+    final sync = AppScope.maybeOf(context);
     final bars = ganttBars(rows);
     if (bars.isEmpty) {
-      return Text('这些任务还没有开始或截止日期，甘特图是空的。', style: AppText.caption.style.copyWith(color: colors.text3));
+      return Text(
+        tr('这些任务还没有开始或截止日期，甘特图是空的。', 'No tasks with start or due dates for the timeline yet.'),
+        style: AppText.caption.style.copyWith(color: colors.text3),
+      );
     }
     final start = ganttWindowStart(bars);
     final end = ganttWindowEnd(bars);
     final shown = bars.take(_ganttRows).toList();
-    final label = AppText.caption.style.copyWith(color: colors.text3);
+    final label = AppText.caption.style.copyWith(color: colors.text3, fontFeatures: const [FontFeature.tabularFigures()]);
+    final nowDay = DateUtils.dateOnly(DateTime.now());
+    final spanDays = DateTime.utc(end.year, end.month, end.day)
+            .difference(DateTime.utc(start.year, start.month, start.day))
+            .inDays +
+        1;
+    final todayOffset = DateTime.utc(nowDay.year, nowDay.month, nowDay.day)
+        .difference(DateTime.utc(start.year, start.month, start.day))
+        .inDays;
+    final todayFrac = (todayOffset >= 0 && todayOffset < spanDays) ? (todayOffset + 0.5) / spanDays : null;
+
     return Column(
       key: const Key('taskGantt'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            const SizedBox(width: 96 + Space.m),
+            const SizedBox(width: 116 + Space.m),
             Expanded(
-              child: Row(
-                children: [
-                  Text(_shortDate(start.millisecondsSinceEpoch), key: const Key('taskGanttFrom'), style: label),
-                  const Spacer(),
-                  Text(_shortDate(end.millisecondsSinceEpoch), key: const Key('taskGanttTo'), style: label),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final startIsToday = DateUtils.isSameDay(start, nowDay);
+                  final endIsToday = DateUtils.isSameDay(end, nowDay);
+                  final showMiddleToday =
+                      todayFrac != null && !startIsToday && !endIsToday && todayFrac > 0.14 && todayFrac < 0.86;
+                  return SizedBox(
+                    height: 18,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            _shortDate(start.millisecondsSinceEpoch),
+                            key: const Key('taskGanttFrom'),
+                            style: startIsToday
+                                ? label.copyWith(color: colors.accent, fontWeight: FontWeight.w600)
+                                : label,
+                          ),
+                        ),
+                        if (showMiddleToday)
+                          Positioned(
+                            left: (todayFrac * constraints.maxWidth - 16).clamp(32.0, constraints.maxWidth - 64.0),
+                            top: 0,
+                            bottom: 0,
+                            child: Center(
+                              child: Text(
+                                tr('今天', 'Today'),
+                                style: AppText.caption.style.copyWith(
+                                  color: colors.accent,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            _shortDate(end.millisecondsSinceEpoch),
+                            key: const Key('taskGanttTo'),
+                            style: endIsToday
+                                ? label.copyWith(color: colors.accent, fontWeight: FontWeight.w600)
+                                : label,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ],
         ),
-        const SizedBox(height: Space.xs),
+        const SizedBox(height: Space.xs + 2),
         for (final bar in shown)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Space.xs + 1),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 96,
-                  child: Text(
-                    bar.title.isEmpty ? '（无标题）' : bar.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.style.copyWith(color: colors.text),
-                  ),
-                ),
-                const SizedBox(width: Space.m),
-                Expanded(
-                  child: Semantics(
-                    label:
-                        '${bar.title} ${_shortDate(bar.start.millisecondsSinceEpoch)} 至 ${_shortDate(bar.end.millisecondsSinceEpoch)}${bar.done ? '，已完成' : ''}',
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final left = bar.spanStart(start, end) * constraints.maxWidth;
-                        final right = bar.spanEndInclusive(start, end) * constraints.maxWidth;
-                        final width = (right - left).clamp(4.0, constraints.maxWidth - left);
-                        return SizedBox(
-                          height: 8,
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(4)),
-                                ),
-                              ),
-                              Positioned(
-                                left: left,
-                                width: width,
-                                top: 0,
-                                bottom: 0,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: bar.done ? colors.text3 : colors.accentFill,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+          InkWell(
+            borderRadius: BorderRadius.circular(Radii.extraSmall),
+            onTap: () {
+              final item = sync?.items[bar.id];
+              if (item != null) openTask(item);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 116,
+                    child: Text(
+                      bar.title.isEmpty ? tr('（无标题）', '(Untitled)') : bar.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.style.copyWith(
+                        color: bar.done ? colors.text3 : colors.text,
+                        decoration: bar.done ? TextDecoration.lineThrough : null,
+                        decorationColor: colors.text3,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: Space.m),
+                  Expanded(
+                    child: Semantics(
+                      label:
+                          '${bar.title} ${_shortDate(bar.start.millisecondsSinceEpoch)} 至 ${_shortDate(bar.end.millisecondsSinceEpoch)}${bar.done ? '，已完成' : ''}',
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final left = bar.spanStart(start, end) * constraints.maxWidth;
+                          final right = bar.spanEndInclusive(start, end) * constraints.maxWidth;
+                          final width = (right - left).clamp(6.0, constraints.maxWidth - left);
+                          return SizedBox(
+                            height: 10,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Positioned.fill(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(5)),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: left,
+                                  width: width,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: bar.done ? colors.success.withValues(alpha: 0.5) : colors.accentFill,
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                  ),
+                                ),
+                                if (todayFrac != null)
+                                  Positioned(
+                                    left: (todayFrac * constraints.maxWidth).clamp(0.0, constraints.maxWidth - 1.5),
+                                    top: -2,
+                                    bottom: -2,
+                                    width: 1.5,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: colors.accent.withValues(alpha: 0.65),
+                                        borderRadius: BorderRadius.circular(1),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         if (bars.length > shown.length)
-          Text('还有 ${bars.length - shown.length} 项未画出，可用左侧清单缩小范围。', key: const Key('taskGanttMore'), style: label),
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(
+              tr('还有 ${bars.length - shown.length} 项未画出，可用左侧清单缩小范围。', '${bars.length - shown.length} more tasks hidden — filter via the sidebar.'),
+              key: const Key('taskGanttMore'),
+              style: label,
+            ),
+          ),
       ],
     );
   }
@@ -1089,13 +1180,16 @@ class TasksPageState extends State<TasksPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '未完成 ${point.openCount} 项 · 未完成任务已记工时 ${point.remainingMinutes ~/ 60} 小时 ${point.remainingMinutes % 60} 分',
-          style: AppText.caption.style.copyWith(color: colors.text2),
+          tr(
+            '未完成 ${point.openCount} 项 · 已记工时 ${point.remainingMinutes ~/ 60} 小时 ${point.remainingMinutes % 60} 分',
+            '${point.openCount} open · ${point.remainingMinutes ~/ 60}h ${point.remainingMinutes % 60}m logged',
+          ),
+          style: AppText.caption.style.copyWith(color: colors.text2, fontFeatures: const [FontFeature.tabularFigures()]),
         ),
         const SizedBox(height: Space.s),
         if (recent.length < 2)
           Text(
-            '燃尽曲线按天记录在这台设备上，明天起就能看到变化。',
+            tr('燃尽曲线按天记录在这台设备上，明天起就能看到变化。', 'Burndown records daily on this device; trend appears starting tomorrow.'),
             key: const Key('taskBurndownEmpty'),
             style: AppText.caption.style.copyWith(color: colors.text3),
           )
@@ -1104,9 +1198,9 @@ class TasksPageState extends State<TasksPage> {
             label: '最近 ${recent.length} 天未完成任务数，从 ${recent.first.openCount} 到 ${recent.last.openCount}',
             child: SizedBox(
               key: const Key('taskBurndownChart'),
-              height: 72,
+              height: 84,
               child: CustomPaint(
-                painter: _BurndownPainter(points: recent, line: colors.accentFill, grid: colors.fill),
+                painter: _BurndownPainter(points: recent, line: colors.accentFill, grid: colors.separator),
               ),
             ),
           ),
@@ -1129,17 +1223,43 @@ class _BurndownPainter extends CustomPainter {
     final first = DateUtils.dateOnly(points.first.day);
     final span = DateUtils.dateOnly(points.last.day).difference(first).inHours / 24;
     final days = span <= 0 ? 1.0 : span;
-    canvas.drawLine(Offset(0, size.height - 0.5), Offset(size.width, size.height - 0.5), Paint()..color = grid);
+    final gridPaint = Paint()
+      ..color = grid
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, size.height - 0.5), Offset(size.width, size.height - 0.5), gridPaint);
+    canvas.drawLine(Offset(0, size.height * 0.5), Offset(size.width, size.height * 0.5), gridPaint);
+
     final path = Path();
+    final fillPath = Path();
+    Offset? lastPt;
     for (var i = 0; i < points.length; i++) {
       final p = points[i];
       final x = (DateUtils.dateOnly(p.day).difference(first).inHours / 24) / days * size.width;
-      final y = size.height - (p.openCount / top) * (size.height - 4) - 2;
+      final y = size.height - (p.openCount / top) * (size.height - 10) - 5;
+      final pt = Offset(x, y);
+      lastPt = pt;
       if (i == 0) {
         path.moveTo(x, y);
+        fillPath.moveTo(x, size.height);
+        fillPath.lineTo(x, y);
       } else {
         path.lineTo(x, y);
+        fillPath.lineTo(x, y);
       }
+    }
+    if (lastPt != null) {
+      fillPath
+        ..lineTo(lastPt.dx, size.height)
+        ..close();
+      canvas.drawPath(
+        fillPath,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [line.withValues(alpha: 0.16), line.withValues(alpha: 0.0)],
+          ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
+      );
     }
     canvas.drawPath(
       path,
@@ -1147,8 +1267,12 @@ class _BurndownPainter extends CustomPainter {
         ..color = line
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
+    if (lastPt != null) {
+      canvas.drawCircle(lastPt, 3.2, Paint()..color = line);
+    }
   }
 
   @override

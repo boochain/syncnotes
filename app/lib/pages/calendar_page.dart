@@ -1675,17 +1675,37 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                           padding: const EdgeInsets.symmetric(horizontal: Space.s, vertical: Space.s),
                           child: Column(
                             children: [
-                              Text(
-                                '${day.day}',
-                                style: AppText.title.style.copyWith(
-                                  color: sameDay(day, DateTime.now()) ? colors.accent : colors.text,
-                                ),
+                              Builder(
+                                builder: (_) {
+                                  final isToday = sameDay(day, DateTime.now());
+                                  return Container(
+                                    width: 26,
+                                    height: 26,
+                                    alignment: Alignment.center,
+                                    decoration: isToday
+                                        ? BoxDecoration(color: colors.accentFill, shape: BoxShape.circle)
+                                        : null,
+                                    child: Text(
+                                      '${day.day}',
+                                      style: AppText.bodyStrong.style.copyWith(
+                                        fontSize: 13.5,
+                                        height: 1.0,
+                                        color: isToday ? colors.onAccent : colors.text,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
-                              if (_showLunar)
+                              if (_showLunar) ...[
+                                const SizedBox(height: 2),
                                 Text(
                                   lunarCellLabel(day) ?? '',
-                                  style: AppText.caption.style.copyWith(color: colors.text3),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppText.caption.style.copyWith(color: colors.text3, fontSize: 10.5),
                                 ),
+                              ],
                               const SizedBox(height: Space.xs),
                               Expanded(
                                 child: DragTarget<CalendarOccurrence>(
@@ -1725,18 +1745,20 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   }
 
   Widget _year(AppColors colors, Iterable<Item> items) {
+    final now = DateTime.now();
     final occ = occurrencesInRange(
       items: items,
       start: DateTime(_focus.year, 1, 1),
       end: DateTime(_focus.year, 12, 31),
-      today: DateTime.now(),
+      today: now,
     );
     final marked = {for (final o in occ) formatIsoDate(o.date)};
     return GridView.builder(
       key: const Key('calendarYearView'),
+      padding: const EdgeInsets.only(bottom: Space.xl),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 280,
-        mainAxisExtent: 220,
+        maxCrossAxisExtent: 296,
+        mainAxisExtent: 232,
         crossAxisSpacing: Space.m,
         mainAxisSpacing: Space.m,
       ),
@@ -1744,36 +1766,47 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       itemBuilder: (context, i) {
         final month = DateTime(_focus.year, i + 1, 1);
         final grid = monthGrid(month);
-        return _HoverSurface(
-          selected: month.year == _selected.year && month.month == _selected.month,
-          colors: colors,
-          duration: Motion.micro,
-          borderRadius: BorderRadius.circular(Radii.card),
-          restColor: paneFill(context, colors),
-          onTap: () => setState(() {
-            _focus = month;
-            _selected = month;
-            _view = CalendarViewKind.month;
-          }),
-          child: Padding(
-            padding: const EdgeInsets.all(Space.s),
-            child: Column(
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(shortMonthLabel(month.month), style: AppText.title.style.copyWith(color: colors.text)),
-                ),
-                _weekHeader(colors),
-                const SizedBox(height: Space.xs),
-                for (var r = 0; r < 6; r++)
-                  Expanded(
-                    child: Row(
-                      children: [
-                        for (var c = 0; c < 7; c++) Expanded(child: _miniDay(colors, grid[r * 7 + c], month, marked)),
-                      ],
+        final isCurrentMonth = month.year == now.year && month.month == now.month;
+        final isSelectedMonth = month.year == _selected.year && month.month == _selected.month;
+        return SurfaceCard(
+          padding: EdgeInsets.zero,
+          child: _HoverSurface(
+            selected: isSelectedMonth,
+            colors: colors,
+            duration: Motion.micro,
+            borderRadius: BorderRadius.circular(Radii.card),
+            onTap: () => setState(() {
+              _focus = month;
+              _selected = month;
+              _view = CalendarViewKind.month;
+            }),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.m, Space.s + 2, Space.m, Space.s + 2),
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      shortMonthLabel(month.month),
+                      style: AppText.bodyStrong.style.copyWith(
+                        fontSize: 14,
+                        color: isCurrentMonth ? colors.accent : colors.text,
+                      ),
                     ),
                   ),
-              ],
+                  const SizedBox(height: 4),
+                  _weekHeader(colors),
+                  const SizedBox(height: 2),
+                  for (var r = 0; r < 6; r++)
+                    Expanded(
+                      child: Row(
+                        children: [
+                          for (var c = 0; c < 7; c++) Expanded(child: _miniDay(colors, grid[r * 7 + c], month, marked, now)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -1781,25 +1814,49 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     );
   }
 
-  Widget _miniDay(AppColors colors, DateTime day, DateTime month, Set<String> marked) {
+  Widget _miniDay(AppColors colors, DateTime day, DateTime month, Set<String> marked, DateTime now) {
     final inMonth = day.month == month.month;
-    final has = marked.contains(formatIsoDate(day));
-    final isToday = sameDay(day, DateTime.now());
+    final has = inMonth && marked.contains(formatIsoDate(day));
+    final isToday = inMonth && sameDay(day, now);
     return Center(
-      child: Text(
-        '${day.day}',
-        style: TextStyle(
-          fontSize: 10,
-          height: 1.2,
-          fontFamily: FontTokens.family,
-          color: inMonth ? (isToday ? colors.accent : (has ? colors.text : colors.text2)) : colors.text3,
-          fontWeight: has || isToday ? FontWeight.w600 : FontWeight.w400,
+      child: Container(
+        width: 20,
+        height: 20,
+        alignment: Alignment.center,
+        decoration: isToday
+            ? BoxDecoration(color: colors.accentFill, shape: BoxShape.circle)
+            : (has
+                ? BoxDecoration(color: colors.accent.withValues(alpha: colors.isDark ? 0.16 : 0.10), shape: BoxShape.circle)
+                : null),
+        child: Text(
+          '${day.day}',
+          style: TextStyle(
+            fontSize: 10.5,
+            height: 1.0,
+            fontFamily: FontTokens.family,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: !inMonth
+                ? colors.text3.withValues(alpha: 0.45)
+                : (isToday ? colors.onAccent : (has ? colors.accent : colors.text2)),
+            fontWeight: has || isToday ? FontWeight.w600 : FontWeight.w400,
+          ),
         ),
       ),
     );
   }
 
+  String _agendaDayHeading(DateTime day) {
+    if (AppI18n.isEn) {
+      const weekEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      return '${shortMonthLabel(day.month)} ${day.day} · ${weekEn[day.weekday - 1]}';
+    }
+    const week = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final lunar = _showLunar ? lunarCellLabel(day) : null;
+    return '${day.month}月${day.day}日 · ${week[day.weekday - 1]}${lunar == null ? '' : ' · $lunar'}';
+  }
+
   Widget _agenda(AppColors colors, Iterable<Item> items, {required DateTime start, required int days}) {
+    final today = dateOnly(DateTime.now());
     final from = dateOnly(start);
     final to = addDays(from, days - 1);
     final occ = occurrencesInRange(items: items, start: from, end: to, today: DateTime.now());
@@ -1809,27 +1866,78 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     }
     final keys = groups.keys.toList()..sort();
     if (keys.isEmpty) {
-      return Center(
-        child: Text(tr('这段时间没有日程、订阅或任务。', 'No events, subscriptions, or tasks in this range.'), style: AppText.body.style.copyWith(color: colors.text2)),
+      return EmptyState(
+        key: const Key('calendarAgenda'),
+        icon: AppIcons.calendar(),
+        title: tr('近期没有日程安排', 'No upcoming events'),
+        message: tr('这段时间没有日程、订阅或带截止日期的任务。', 'No events, subscriptions, or dated tasks in this range.'),
+        tint: 'calendar',
       );
     }
     return ListView.builder(
       key: const Key('calendarAgenda'),
+      padding: const EdgeInsets.only(bottom: Space.xxxl),
       itemCount: keys.length,
       itemBuilder: (context, i) {
         final key = keys[i];
         final day = parseIsoDate(key)!;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: Space.m),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$key${_showLunar && lunarCellLabel(day) != null ? '  ${lunarCellLabel(day)}' : ''}',
-                style: AppText.title.style.copyWith(color: colors.text),
+        final isToday = sameDay(day, today);
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: Space.l),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.xs + 2),
+                    child: Row(
+                      children: [
+                        Text(
+                          _agendaDayHeading(day),
+                          style: AppText.bodyStrong.style.copyWith(
+                            fontSize: 13.5,
+                            color: isToday ? colors.accent : colors.text2,
+                          ),
+                        ),
+                        if (isToday) ...[
+                          const SizedBox(width: Space.s),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: colors.accentFill.withValues(alpha: colors.isDark ? 0.22 : 0.12),
+                              borderRadius: BorderRadius.circular(Radii.extraSmall),
+                            ),
+                            child: Text(
+                              tr('今天', 'Today'),
+                              style: AppText.caption.style.copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: colors.accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                        const Spacer(),
+                        Text(
+                          key,
+                          style: AppText.caption.style.copyWith(
+                            color: colors.text3,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SurfaceCard(
+                    padding: EdgeInsets.zero,
+                    child: _dayList(colors, groups[key]!, shrinkWrap: true),
+                  ),
+                ],
               ),
-              _dayList(colors, groups[key]!, shrinkWrap: true),
-            ],
+            ),
           ),
         );
       },
@@ -1857,68 +1965,178 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
         icon: AppIcons.calendar(),
         title: tr('还没有订阅记录', 'No subscriptions yet'),
         message: tr(
-          '点击「新建 → 订阅」，集中跟踪周期续费、下次扣费日与月度开销。',
+          '点击「新建 → 会员订阅」，集中跟踪周期续费、下次扣费日与月度开销。',
           'Tap New → Subscription to track recurring renewals, next charge dates, and monthly spend.',
         ),
         tint: 'calendar',
       );
     }
-    return Column(
+    return ListView(
       key: const Key('calendarSubscriptions'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.only(bottom: Space.xxxl),
       children: [
-        if (totals.isEmpty)
-          Text(tr('暂无计入合计的订阅。已暂停、已取消或已到期的订阅不计入。', 'No active subscriptions to total. Paused, cancelled, or expired ones are excluded.'), style: AppText.body.style.copyWith(color: colors.text2))
-        else
-          Wrap(
-            spacing: Space.l,
-            runSpacing: Space.s,
-            children: [
-              for (final t in totals)
-                DecoratedBox(
-                  decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(Radii.small)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
+        Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (totals.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Space.m),
                     child: Text(
-                      tr(
-                        '${t.currency}  本月应付 ${formatMoney(t.thisMonthDue, t.currency)}  ·  月均 ${formatMoney(t.monthlyAverage, t.currency)}  ·  年均 ${formatMoney(t.yearlyAverage, t.currency)}',
-                        '${t.currency}  Due this month ${formatMoney(t.thisMonthDue, t.currency)}  ·  Monthly avg ${formatMoney(t.monthlyAverage, t.currency)}  ·  Yearly avg ${formatMoney(t.yearlyAverage, t.currency)}',
-                      ),
-                      style: AppText.body.style.copyWith(color: colors.text),
+                      entries.any((e) {
+                        final st = subscriptionStatus(e, today);
+                        return st == BillingStatus.active || st == BillingStatus.trial || st == BillingStatus.pending;
+                      })
+                          ? tr('填入订阅金额后，这里会自动汇总本月应付、月均与年均开销。', 'Add an amount to any active subscription to summarize monthly and yearly spend.')
+                          : tr('暂无计入合计的订阅。已暂停、已取消或已到期的订阅不计入。', 'No active subscriptions to total. Paused, cancelled, or expired ones are excluded.'),
+                      style: AppText.caption.style.copyWith(color: colors.text2),
                     ),
+                  )
+                else
+                  for (final t in totals) ...[
+                    SurfaceCard(
+                      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(tr('本月应付 (${t.currency})', 'Due this month (${t.currency})'), style: AppText.caption.style.copyWith(color: colors.text2)),
+                                const SizedBox(height: 3),
+                                Text(
+                                  formatMoney(t.thisMonthDue, t.currency),
+                                  style: AppText.title.style.copyWith(
+                                    color: colors.text,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(width: 1, height: 32, color: colors.separator),
+                          const SizedBox(width: Space.l),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(tr('月均开销', 'Monthly avg'), style: AppText.caption.style.copyWith(color: colors.text2)),
+                                const SizedBox(height: 3),
+                                Text(
+                                  formatMoney(t.monthlyAverage, t.currency),
+                                  style: AppText.title.style.copyWith(
+                                    color: colors.text,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(width: 1, height: 32, color: colors.separator),
+                          const SizedBox(width: Space.l),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(tr('年均预估', 'Yearly avg'), style: AppText.caption.style.copyWith(color: colors.text2)),
+                                const SizedBox(height: 3),
+                                Text(
+                                  formatMoney(t.yearlyAverage, t.currency),
+                                  style: AppText.title.style.copyWith(
+                                    color: colors.text2,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: Space.m),
+                  ],
+                SurfaceCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < entries.length; i++) ...[
+                        if (i > 0) Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
+                        Builder(
+                          builder: (rowCtx) {
+                            final e = entries[i];
+                            final next = subscriptionNextCharge(e, today);
+                            final status = subscriptionStatus(e, today);
+                            final amount = e.billing?.amount;
+                            return InkWell(
+                              onTap: () => openItemId(e.id, from: rowCtx),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 4,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: barColor(name: e.color, role: e.role, id: e.id, colors: colors),
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                    const SizedBox(width: Space.m),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            e.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppText.bodyStrong.style.copyWith(color: colors.text),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            [
+                                              billingStatusLabel(status),
+                                              if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
+                                              billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
+                                            ].join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppText.caption.style.copyWith(color: colors.text2),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: Space.m),
+                                    if (amount != null)
+                                      Text(
+                                        formatMoney(amount, e.billing?.currency ?? 'CNY'),
+                                        style: AppText.bodyStrong.style.copyWith(
+                                          color: colors.text,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                        ),
+                                      ),
+                                    if (e.billing?.url != null) ...[
+                                      const SizedBox(width: Space.s),
+                                      Icon(AppIcons.link, size: 15, color: colors.text3),
+                                    ],
+                                    const SizedBox(width: Space.xs),
+                                    AlignedChevron(size: 16, color: colors.text3),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-            ],
-          ),
-        const SizedBox(height: Space.m),
-        Expanded(
-          child: ListView.builder(
-            itemCount: entries.length,
-            itemBuilder: (context, i) {
-              final e = entries[i];
-              final next = subscriptionNextCharge(e, today);
-              final status = subscriptionStatus(e, today);
-              final amount = e.billing?.amount;
-              return Builder(
-                builder: (rowCtx) => _EventRow(
-                  height: _hit,
-                  leading: Icon(
-                    Icons.circle,
-                    size: 12,
-                    color: barColor(name: e.color, role: e.role, id: e.id, colors: colors),
-                  ),
-                  title: e.title,
-                  subtitle: [
-                    billingStatusLabel(status),
-                    if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
-                    if (amount != null) formatMoney(amount, e.billing?.currency ?? '—'),
-                    billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
-                  ].join(' · '),
-                  trailing: e.billing?.url == null ? null : Icon(AppIcons.link, size: 16, color: colors.text3),
-                  onTap: () => openItemId(e.id, from: rowCtx),
-                ),
-              );
-            },
+              ],
+            ),
           ),
         ),
       ],
