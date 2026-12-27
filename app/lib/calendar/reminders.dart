@@ -56,7 +56,11 @@ List<LocalReminder> planReminders({
         continue;
       }
     }
-    final offsets = entry.reminders.isEmpty ? const <int>[0] : entry.reminders;
+    final rawOffsets = entry.reminders.isEmpty ? const <int>[0] : entry.reminders;
+    final offsets = <int>{
+      for (final d in rawOffsets)
+        if (d >= 0) d,
+    };
     final dates = _eventDates(entry, today, end, now);
     for (final date in dates) {
       for (final daysBefore in offsets) {
@@ -94,15 +98,18 @@ List<DateTime> _eventDates(CalendarEntry entry, DateTime today, DateTime end, Da
   if (entry.role == CalendarRole.subscription) {
     final billing = entry.billing;
     final anchor = subscriptionAnchor(entry) ?? entry.startDate;
+    final subEnd = subscriptionEnd(entry);
+    final effectiveEnd = (subEnd != null && subEnd.isBefore(end)) ? subEnd : end;
+    if (effectiveEnd.isBefore(today)) return const [];
     if (billing == null || anchor == null) {
       final start = entry.startDate;
-      return start != null && dateInRange(start, today, end) ? [dateOnly(start)] : const [];
+      return start != null && dateInRange(start, today, effectiveEnd) ? [dateOnly(start)] : const [];
     }
-    return billingDatesInRange(anchor: anchor, billing: billing, start: today, end: end);
+    return billingDatesInRange(anchor: anchor, billing: billing, start: today, end: effectiveEnd);
   }
   final start = entry.startDate;
   if (start == null) return const [];
-  if (entry.count?.repeatYearly == true) {
+  if (entry.count?.repeatYearly == true && !entry.recur.lunar) {
     return yearlyDatesInRange(start, today, end);
   }
   return expandRecurrence(

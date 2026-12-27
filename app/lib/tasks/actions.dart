@@ -111,8 +111,9 @@ Future<Item> trackBlockAsTask(
 }) async {
   final block = sync.items[blockId];
   final existing = block?.payload['task_id'] as String?;
-  if (existing != null && sync.items[existing] != null) {
-    return sync.items[existing]!;
+  final existingItem = existing == null ? null : sync.items[existing];
+  if (existingItem != null && existingItem.lifecycle == Lifecycle.active) {
+    return existingItem;
   }
   final task = await sync.createTask(title: title.isEmpty ? '未命名任务' : title, sourceBlockId: blockId);
   await sync.enqueueUpdate(blockId, payload: {'task_id': task.id, if (checked) 'checked': true}, flush: false);

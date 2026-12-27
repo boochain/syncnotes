@@ -149,7 +149,8 @@ LiveCountdown? liveCountdown(CalendarEntry entry, DateTime now) {
         candidate = atDate(_previousAnniversary(originDay, todayDay));
       }
     } else {
-      if (candidate.isBefore(now)) {
+      final passed = entry.allDay ? candidateDay.isBefore(todayDay) : candidate.isBefore(now);
+      if (passed) {
         final nextYear = candidateDay.year + 1;
         final clamped = originDay.day.clamp(1, daysInMonth(nextYear, originDay.month));
         candidate = atDate(DateTime(nextYear, originDay.month, clamped));
@@ -266,15 +267,16 @@ List<CalendarEntry> activeCountdownEntries(Iterable<Item> items, {DateTime? now}
         if (CalendarEntry.fromItem(item) case final e?)
           if (e.countdownEnabled && e.startDate != null) e,
   ];
-  int rank(CalendarEntry e) {
-    final c = liveCountdown(e, clock);
-    if (c == null) return 1 << 30;
-    if (!c.isPast) return c.totalSeconds;
-    return (1 << 29) + (-c.totalSeconds);
-  }
-
   entries.sort((a, b) {
-    final c = rank(a).compareTo(rank(b));
+    final ca = liveCountdown(a, clock);
+    final cb = liveCountdown(b, clock);
+    if (ca == null && cb == null) return a.title.compareTo(b.title);
+    if (ca == null) return 1;
+    if (cb == null) return -1;
+    if (ca.isPast != cb.isPast) return ca.isPast ? 1 : -1;
+    final sa = ca.isPast ? -ca.totalSeconds : ca.totalSeconds;
+    final sb = cb.isPast ? -cb.totalSeconds : cb.totalSeconds;
+    final c = sa.compareTo(sb);
     return c != 0 ? c : a.title.compareTo(b.title);
   });
   return entries;

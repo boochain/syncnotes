@@ -47,7 +47,7 @@ final _recurWords = <RegExp, RecurFreq>{
 };
 
 final _dateWords = RegExp(
-  r'(大后天|后天|明天|今天|(下个?|下|本|这)?(周|星期)[一二三四五六日天]|(每月)?\d{1,2}月\d{1,2}[日号]?|每月\d{1,2}[日号])',
+  r'(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}/\d{1,2}|大后天|后天|明天|今天|(下个?|下|本|这)?(周|星期)[一二三四五六日天]|(每月)?\d{1,2}月\d{1,2}[日号]?|每月\d{1,2}[日号])',
 );
 
 QuickTask parseQuickTask(String input, {DateTime? now}) {

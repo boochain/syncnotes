@@ -240,6 +240,12 @@ bool rollRecurringTask(TaskRecord task, DateTime now) {
   task.dueAt = move(task.dueAt);
   task.status = TaskStatus.todo;
   task.completedAt = null;
+  for (final item in task.items) {
+    item.done = false;
+  }
+  if (task.progressMode == ProgressMode.manual) {
+    task.manualProgress = 0;
+  }
   task.extra['last_completed_at'] = now.millisecondsSinceEpoch;
   final count = task.extra['completions'];
   task.extra['completions'] = (count is num ? count.toInt() : 0) + 1;
