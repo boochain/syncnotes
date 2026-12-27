@@ -67,19 +67,26 @@ int taskDepth(String id, Map<String, TaskRecord> byId) {
   return depth;
 }
 
-/// Progress in 0–1. Recurses through linked subtasks, capped at 5 levels.
-double taskProgress(String id, Map<String, TaskRecord> byId, {int depth = 0}) {
+/// Progress in 0–1. Recurses through linked subtasks, capped at 5 levels and
+/// guarded against cyclic links so malformed sync payloads can never overflow.
+double taskProgress(String id, Map<String, TaskRecord> byId, {int depth = 0, Set<String>? visiting}) {
   if (depth > 5) return 0;
-  final task = byId[id];
-  if (task == null) return 0;
-  if (task.status == TaskStatus.done) return 1;
-  if (task.status == TaskStatus.cancelled) return 0;
-  if (task.progressMode == ProgressMode.manual) return task.manualRatio;
-  return _composedProgress(task, byId, depth);
+  final path = visiting ?? <String>{};
+  if (!path.add(id)) return 0;
+  try {
+    final task = byId[id];
+    if (task == null) return 0;
+    if (task.status == TaskStatus.done) return 1;
+    if (task.status == TaskStatus.cancelled) return 0;
+    if (task.progressMode == ProgressMode.manual) return task.manualRatio;
+    return _composedProgress(task, byId, depth, path);
+  } finally {
+    path.remove(id);
+  }
 }
 
-double _composedProgress(TaskRecord task, Map<String, TaskRecord> byId, int depth) {
-  final entries = _contributors(task, byId);
+double _composedProgress(TaskRecord task, Map<String, TaskRecord> byId, int depth, Set<String> visiting) {
+  final entries = _contributors(task, byId, depth: depth, visiting: visiting);
   var nume = 0.0;
   var deno = 0.0;
   for (final (weight, ratio, skip) in entries) {
@@ -94,7 +101,12 @@ double _composedProgress(TaskRecord task, Map<String, TaskRecord> byId, int dept
 }
 
 /// Each contributor is (weight, ratio, skipFromDenominator).
-List<(double, double, bool)> _contributors(TaskRecord task, Map<String, TaskRecord> byId) {
+List<(double, double, bool)> _contributors(
+  TaskRecord task,
+  Map<String, TaskRecord> byId, {
+  int depth = 0,
+  Set<String>? visiting,
+}) {
   final equal = task.progressMode == ProgressMode.equal;
   final out = <(double, double, bool)>[];
   final linked = <String>{};
@@ -111,7 +123,7 @@ List<(double, double, bool)> _contributors(TaskRecord task, Map<String, TaskReco
         out.add((weight, 0, true));
         continue;
       }
-      out.add((weight, taskProgress(child.id, byId, depth: 1), false));
+      out.add((weight, taskProgress(child.id, byId, depth: depth + 1, visiting: visiting), false));
       continue;
     }
     if (item.kind == ProgressItemKind.percent) {
@@ -125,14 +137,14 @@ List<(double, double, bool)> _contributors(TaskRecord task, Map<String, TaskReco
     if (child.parentId != task.id) continue;
     if (linked.contains(child.id)) continue;
     if (child.status == TaskStatus.cancelled) continue;
-    out.add((1, taskProgress(child.id, byId, depth: 1), false));
+    out.add((1, taskProgress(child.id, byId, depth: depth + 1, visiting: visiting), false));
   }
   return out;
 }
 
 /// True when every counted contributor is complete (ratio >= 1).
 bool allContributorsComplete(TaskRecord task, Map<String, TaskRecord> byId) {
-  final entries = _contributors(task, byId);
+  final entries = _contributors(task, byId, visiting: {task.id});
   final counted = entries.where((e) => !e.$3).toList();
   if (counted.isEmpty) return false;
   return counted.every((e) => e.$2 >= 1);

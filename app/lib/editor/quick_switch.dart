@@ -55,21 +55,59 @@ class _QuickSwitchBody extends StatefulWidget {
 
 class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
   final _query = TextEditingController();
+  final _scroll = ScrollController();
   int _index = 0;
 
   @override
   void dispose() {
     _query.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  int _score(Item item, String q) {
+    final title = item.displayTitle.toLowerCase();
+    if (title == q) return 100;
+    if (title.startsWith(q)) return 80;
+    if (title.contains(q)) return 60;
+    if (itemTags(item).any((t) => t.toLowerCase().contains(q))) return 45;
+    if (matchesQuery(item, q)) return 30;
+    if (blockTextMatches(item, widget.all, q)) return 20;
+    return 0;
   }
 
   List<Item> get _hits {
     final q = _query.text.trim().toLowerCase();
     if (q.isEmpty) return widget.pages;
-    return [
-      for (final p in widget.pages)
-        if (p.displayTitle.toLowerCase().contains(q) || matchesQuery(p, q) || blockTextMatches(p, widget.all, q)) p,
-    ];
+    final scored = <(Item, int)>[];
+    for (final p in widget.pages) {
+      final s = _score(p, q);
+      if (s > 0) scored.add((p, s));
+    }
+    scored.sort((a, b) {
+      final c = b.$2.compareTo(a.$2);
+      if (c != 0) return c;
+      return a.$1.displayTitle.toLowerCase().compareTo(b.$1.displayTitle.toLowerCase());
+    });
+    return [for (final e in scored) e.$1];
+  }
+
+  void _step(int delta, int count) {
+    if (count == 0) return;
+    final next = (_index + delta + count) % count;
+    setState(() => _index = next);
+    if (_scroll.hasClients) {
+      const itemExtent = Sizes.control + 10.0;
+      final targetTop = next * itemExtent;
+      final targetBottom = targetTop + itemExtent;
+      final viewTop = _scroll.offset;
+      final viewBottom = viewTop + _scroll.position.viewportDimension;
+      if (targetTop < viewTop) {
+        _scroll.jumpTo(targetTop.clamp(0.0, _scroll.position.maxScrollExtent));
+      } else if (targetBottom > viewBottom) {
+        _scroll.jumpTo((targetBottom - _scroll.position.viewportDimension).clamp(0.0, _scroll.position.maxScrollExtent));
+      }
+    }
   }
 
   void _confirm() {
@@ -98,12 +136,8 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
     if (_index >= hits.length) _index = 0;
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => setState(() {
-          if (hits.isNotEmpty) _index = (_index + 1) % hits.length;
-        }),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => setState(() {
-          if (hits.isNotEmpty) _index = (_index - 1 + hits.length) % hits.length;
-        }),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _step(1, hits.length),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _step(-1, hits.length),
         const SingleActivator(LogicalKeyboardKey.enter): _confirm,
       },
       child: Focus(
@@ -156,6 +190,7 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
                       ),
                     )
                   : ListView.builder(
+                      controller: _scroll,
                       padding: const EdgeInsets.all(Space.xs + 2),
                       shrinkWrap: true,
                       itemCount: hits.length,

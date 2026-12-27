@@ -5,11 +5,15 @@ import 'package:syncnotes/app.dart';
 import 'package:syncnotes/calendar/countdown.dart';
 import 'package:syncnotes/calendar/dates.dart';
 import 'package:syncnotes/calendar/model.dart';
+import 'package:syncnotes/calendar/natural.dart';
+import 'package:syncnotes/calendar/occurrences.dart';
 import 'package:syncnotes/pages/task_quick_add.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
+import 'package:syncnotes/tasks/lists.dart';
 import 'package:syncnotes/tasks/model.dart';
+import 'package:syncnotes/tasks/progress.dart';
 import 'package:syncnotes/tasks/quick_add.dart';
 import 'package:syncnotes/theme/theme.dart';
 
@@ -235,5 +239,112 @@ void main() {
     await tester.pumpAndSettle();
     expect(CalendarEntry.fromItem(sync.items['e1']!)?.role, CalendarRole.countdown);
     expect(CalendarEntry.fromItem(sync.items['e1']!)?.countdownEnabled, isTrue);
+  });
+
+  test('taskProgress handles cyclic subtask links without overflowing and caps depth at 5', () {
+    final a = TaskRecord(id: 'a', title: 'A', parentId: 'b');
+    final b = TaskRecord(id: 'b', title: 'B', parentId: 'a');
+    expect(taskProgress('a', {'a': a, 'b': b}), 0.0);
+
+    // 7-deep chain: depth > 5 terminates cleanly without stack overflow.
+    final chain = <String, TaskRecord>{};
+    for (var i = 0; i < 7; i++) {
+      chain['n$i'] = TaskRecord(
+        id: 'n$i',
+        title: 'N$i',
+        parentId: i == 0 ? null : 'n${i - 1}',
+        status: i == 6 ? TaskStatus.done : TaskStatus.todo,
+      );
+    }
+    expect(() => taskProgress('n0', chain), returnsNormally);
+  });
+
+  test('compareTasks uses multi-key tie breaking for importance, due date, and case-insensitive title', () {
+    final t1 = TaskRecord(id: '1', title: 'beta', importance: TaskImportance.high, dueAt: 2000);
+    final t2 = TaskRecord(id: '2', title: 'Alpha', importance: TaskImportance.high, dueAt: 1000);
+    final t3 = TaskRecord(id: '3', title: 'gamma', importance: TaskImportance.low, dueAt: 1000);
+    final byId = {'1': t1, '2': t2, '3': t3};
+
+    final byImp = [t1, t2, t3]..sort((a, b) => compareTasks(a, b, sort: TaskSort.importance, byId: byId));
+    expect(byImp.map((t) => t.id).toList(), ['2', '1', '3']);
+
+    final byDue = [t3, t2, t1]..sort((a, b) => compareTasks(a, b, sort: TaskSort.due, byId: byId));
+    expect(byDue.map((t) => t.id).toList(), ['2', '3', '1']);
+
+    final byTitle = [t1, t3, t2]..sort((a, b) => compareTasks(a, b, sort: TaskSort.title, byId: byId));
+    expect(byTitle.map((t) => t.id).toList(), ['2', '1', '3']);
+  });
+
+  test('parseNaturalEvent supports ISO dates, MM/DD, digital HH:MM, mid-sentence dates, and bounds checks', () {
+    final now = DateTime(2026, 12, 27, 9, 0);
+    final iso = parseNaturalEvent('2026-12-30 15:30 架构评审', today: now)!;
+    expect(iso.date, DateTime(2026, 12, 30));
+    expect(iso.time, '15:30');
+    expect(iso.title, '架构评审');
+
+    final mid = parseNaturalEvent('和设计团队开会 明天 14:15', today: now)!;
+    expect(mid.date, DateTime(2026, 12, 28));
+    expect(mid.time, '14:15');
+    expect(mid.title, '和设计团队开会');
+
+    final slash = parseNaturalEvent('12/31 下午3:30 年终总结', today: now)!;
+    expect(slash.date, DateTime(2026, 12, 31));
+    expect(slash.time, '15:30');
+
+    final bad = parseNaturalEvent('明天 25点99分 测试', today: now)!;
+    expect(bad.time, isNull);
+  });
+
+  test('occurrencesInRange excludes cancelled tasks and labels completed tasks', () {
+    final today = DateTime(2026, 12, 27);
+    final items = [
+      Item(
+        id: 't-cancel',
+        type: 'task',
+        revision: 1,
+        payload: TaskRecord(
+          id: 't-cancel',
+          title: '已取消的任务',
+          status: TaskStatus.cancelled,
+          dueAt: today.millisecondsSinceEpoch,
+        ).toPayload(),
+      ),
+      Item(
+        id: 't-done',
+        type: 'task',
+        revision: 1,
+        payload: TaskRecord(
+          id: 't-done',
+          title: '已完成的任务',
+          status: TaskStatus.done,
+          dueAt: today.millisecondsSinceEpoch,
+        ).toPayload(),
+      ),
+    ];
+    final occ = occurrencesInRange(items: items, start: today, end: today, today: today);
+    expect(occ.map((o) => o.itemId), ['t-done']);
+    expect(occ.single.subtitle, contains('已完成'));
+  });
+
+  test('occurrencesInRange computes countdown subtitles relative to today, not occurrence date', () {
+    final today = DateTime(2026, 12, 27);
+    final tomorrow = DateTime(2026, 12, 28);
+    final items = [
+      Item(
+        id: 'cd-tomorrow',
+        type: calendarItemType,
+        revision: 1,
+        payload: {
+          'role': 'countdown',
+          'title': '正式版发布',
+          'start_date': formatIsoDate(tomorrow),
+          'end_date': formatIsoDate(tomorrow),
+          'all_day': true,
+          'count': const CountInfo(enabled: true, mode: CountMode.countdown).toJson(),
+        },
+      ),
+    ];
+    final occ = occurrencesInRange(items: items, start: today, end: tomorrow, today: today);
+    expect(occ.single.subtitle, '还有 1 天');
   });
 }

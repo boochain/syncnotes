@@ -107,7 +107,7 @@ List<CalendarOccurrence> _fromEntry(CalendarEntry entry, DateTime from, DateTime
     final last = end;
     while (!cursor.isAfter(last) && !cursor.isAfter(to)) {
       if (!cursor.isBefore(from)) {
-        out.add(_occurrence(entry, cursor, end));
+        out.add(_occurrence(entry, cursor, end, today: today));
       }
       cursor = addDays(cursor, 1);
     }
@@ -149,12 +149,18 @@ List<DateTime> entryDatesFor(CalendarEntry entry, DateTime from, DateTime to, Da
 }
 
 /// One occurrence of [entry] on [date], for callers outside this library.
-CalendarOccurrence occurrenceForEntry(CalendarEntry entry, DateTime date, DateTime end, {String? subtitle}) {
-  final o = _occurrence(entry, date, end);
+CalendarOccurrence occurrenceForEntry(
+  CalendarEntry entry,
+  DateTime date,
+  DateTime end, {
+  DateTime? today,
+  String? subtitle,
+}) {
+  final o = _occurrence(entry, date, end, today: today);
   return subtitle == null ? o : o.copyWithSubtitle(subtitle);
 }
 
-CalendarOccurrence _occurrence(CalendarEntry entry, DateTime date, DateTime end) {
+CalendarOccurrence _occurrence(CalendarEntry entry, DateTime date, DateTime end, {DateTime? today}) {
   String? subtitle;
   if (entry.role == CalendarRole.subscription) {
     final amount = entry.billing?.amount;
@@ -163,7 +169,7 @@ CalendarOccurrence _occurrence(CalendarEntry entry, DateTime date, DateTime end)
       subtitle = formatMoney(amount, currency ?? '—');
     }
   } else if (entry.role == CalendarRole.countdown || entry.role == CalendarRole.important) {
-    subtitle = countDisplay(entry, date)?.label;
+    subtitle = countDisplay(entry, today ?? date)?.label;
   }
   return CalendarOccurrence(
     id: '${entry.id}@${formatIsoDate(date)}',
@@ -184,6 +190,7 @@ CalendarOccurrence _occurrence(CalendarEntry entry, DateTime date, DateTime end)
 }
 
 List<CalendarOccurrence> _fromTask(TaskRecord task, Item item, DateTime from, DateTime to) {
+  if (task.isCancelled) return const [];
   final dates = <DateTime>{};
   void add(DateTime? d) {
     if (d != null && dateInRange(d, from, to)) dates.add(dateOnly(d));
@@ -197,6 +204,7 @@ List<CalendarOccurrence> _fromTask(TaskRecord task, Item item, DateTime from, Da
   // Also accept draft keys left at the payload root via extra.
   if (dates.isEmpty) return const [];
   final time = task.allDay ? null : _hmFromMillis(task.dueAt ?? task.startAt);
+  final statusNote = task.isDone ? '已完成' : '任务';
   return [
     for (final d in dates)
       CalendarOccurrence(
@@ -209,7 +217,7 @@ List<CalendarOccurrence> _fromTask(TaskRecord task, Item item, DateTime from, Da
         source: OccurrenceSource.task,
         color: 'task',
         task: task,
-        subtitle: task.allDay ? '任务' : (time == null ? '任务' : '任务 $time'),
+        subtitle: task.allDay ? statusNote : (time == null ? statusNote : '$statusNote $time'),
       ),
   ];
 }

@@ -169,18 +169,22 @@ List<TaskRecord> selectTasks({
 }
 
 int compareTasks(TaskRecord a, TaskRecord b, {required TaskSort sort, required Map<String, TaskRecord> byId, DateTime? now}) {
-  // Incomplete first, cancelled last (except when viewing the done log).
+  // Incomplete first, done next, cancelled last.
   final doneCmp = _rank(a).compareTo(_rank(b));
   if (doneCmp != 0) return doneCmp;
   switch (sort) {
     case TaskSort.importance:
       final p = b.importance.index.compareTo(a.importance.index);
       if (p != 0) return p;
+      final d = _dueRank(a).compareTo(_dueRank(b));
+      if (d != 0) return d;
     case TaskSort.due:
       final d = _dueRank(a).compareTo(_dueRank(b));
       if (d != 0) return d;
+      final p = b.importance.index.compareTo(a.importance.index);
+      if (p != 0) return p;
     case TaskSort.title:
-      final t = a.title.compareTo(b.title);
+      final t = a.title.toLowerCase().compareTo(b.title.toLowerCase());
       if (t != 0) return t;
     case TaskSort.created:
       final c = a.createdAt.compareTo(b.createdAt);
