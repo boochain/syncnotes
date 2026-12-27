@@ -1518,10 +1518,11 @@ class SyncController extends ChangeNotifier {
       job.note(offset, DateTime.now());
       _paintTransfers();
     }
-    if (job.cancelled) return;
+    if (job.cancelled || _closed) return;
     if (!finished) {
       await _blobAuthed((access) => api.complete(access: access, id: job.blobId));
     }
+    if (job.cancelled || _closed) return;
     final itemId = job.itemId;
     if (itemId != null && items.containsKey(itemId)) {
       await enqueueUpdate(itemId, payload: {
@@ -2373,12 +2374,16 @@ class SyncController extends ChangeNotifier {
 
   Future<T> _authed<T>(Future<T> Function(String access) fn) async {
     await _ensureAccess();
+    final cur = session;
+    if (cur == null) throw StateError('未登录');
     try {
-      return await fn(session!.accessToken);
+      return await fn(cur.accessToken);
     } on ApiError catch (e) {
       if (e.status == 401) {
         await refreshTokens();
-        return fn(session!.accessToken);
+        final next = session;
+        if (next == null) throw StateError('未登录');
+        return fn(next.accessToken);
       }
       rethrow;
     }
@@ -2419,24 +2424,29 @@ class SyncController extends ChangeNotifier {
     return -1;
   }
 
-  /// One pending change per item. Keeps the oldest base revision and the
-  /// newest payload, so a create plus an edit before the first ack is one push.
+  /// One pending change per item (outside [_inFlight]). Keeps the oldest base
+  /// revision and newest payload, without ever mutating an in-flight mutation
+  /// whose ack may already be on the wire.
   void _coalesceOutbox() {
-    final latest = <String, Change>{};
-    final order = <String>[];
+    final result = <Change>[];
+    final queuedIdxByItem = <String, int>{};
     for (final c in outbox) {
-      final prev = latest[c.id];
-      if (prev == null) {
-        order.add(c.id);
-        latest[c.id] = c;
+      if (_inFlight.contains(c.clientMutationId)) {
+        result.add(c);
+        continue;
+      }
+      final prevIdx = queuedIdxByItem[c.id];
+      if (prevIdx == null) {
+        queuedIdxByItem[c.id] = result.length;
+        result.add(c);
       } else {
-        latest[c.id] = c.copyWith(baseRevision: prev.baseRevision);
+        result[prevIdx] = c.copyWith(baseRevision: result[prevIdx].baseRevision);
       }
     }
-    if (latest.length == outbox.length) return;
+    if (result.length == outbox.length) return;
     outbox
       ..clear()
-      ..addAll(order.map((id) => latest[id]!));
+      ..addAll(result);
   }
 
   /// [advanceCursor] is false for live WebSocket fan-out: those frames can be

@@ -1,20 +1,31 @@
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/calendar/billing.dart';
+import 'package:syncnotes/calendar/countdown.dart';
 import 'package:syncnotes/calendar/ics.dart';
 import 'package:syncnotes/calendar/model.dart';
+import 'package:syncnotes/calendar/reminders.dart';
 import 'package:syncnotes/editor/attributed.dart';
 import 'package:syncnotes/editor/block.dart';
 import 'package:syncnotes/editor/document.dart';
 import 'package:syncnotes/editor/page_session.dart';
 import 'package:syncnotes/editor/page_tree.dart';
+import 'package:syncnotes/sync/backup.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/inbox.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
 import 'package:syncnotes/sync/transfers.dart';
+import 'package:syncnotes/tasks/actions.dart';
+import 'package:syncnotes/tasks/model.dart';
+import 'package:syncnotes/tasks/plan.dart';
+import 'package:syncnotes/tasks/quick_add.dart';
 import 'package:syncnotes/theme/colors.dart';
+import 'package:syncnotes/update/updater.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -188,5 +199,175 @@ END:VCALENDAR''';
     expect(drafts, hasLength(1));
     expect(drafts.single.title, 'Real Meeting');
     expect(drafts.single.notes, isEmpty);
+  });
+
+  test('yearly all-day anniversary on today shows 就是今天 and 25y future ranks before past', () {
+    final now = DateTime(2026, 12, 27, 20, 15, 0);
+    final birthday = CalendarEntry(
+      id: 'bday',
+      title: '生日',
+      role: CalendarRole.important,
+      allDay: true,
+      startDate: DateTime(1996, 12, 27),
+      recur: const RecurRule(freq: RecurFreq.yearly),
+      count: const CountInfo(enabled: true, mode: CountMode.countdown, repeatYearly: true, showAge: true),
+    );
+    final live = liveCountdown(birthday, now)!;
+    expect(live.isReached, isTrue);
+    expect(live.isPast, isFalse);
+    expect(live.statusLabel, '就是今天');
+    expect(live.age, 30);
+
+    // 25-year future (> 1<<29 sec) MUST rank ahead of yesterday's elapsed countdown.
+    final items = [
+      Item(
+        id: 'past',
+        type: calendarItemType,
+        revision: 1,
+        payload: {
+          'role': 'countdown',
+          'title': '已过期',
+          'start_date': '2026-12-26',
+          'all_day': true,
+          'count': const CountInfo(enabled: true, mode: CountMode.countdown).toJson(),
+        },
+      ),
+      Item(
+        id: 'far-future',
+        type: calendarItemType,
+        revision: 1,
+        payload: {
+          'role': 'countdown',
+          'title': '25年后目标',
+          'start_date': '2051-12-27',
+          'all_day': true,
+          'count': const CountInfo(enabled: true, mode: CountMode.countdown).toJson(),
+        },
+      ),
+    ];
+    final sorted = activeCountdownEntries(items, now: now);
+    expect(sorted.map((e) => e.id).toList(), ['far-future', 'past']);
+  });
+
+  test('planReminders caps subscription reminders at endDate and deduplicates/filters offsets', () {
+    final now = DateTime(2026, 12, 1, 8, 0);
+    final items = [
+      Item(
+        id: 'sub-end',
+        type: calendarItemType,
+        revision: 1,
+        payload: {
+          'role': 'subscription',
+          'title': '短期会员',
+          'start_date': '2026-12-01',
+          'end_date': '2026-12-10',
+          'all_day': true,
+          'reminders': [0, 0, -2],
+          'billing': const BillingInfo(amount: 10, currency: 'CNY', cycle: BillingCycle.weekly).toJson(),
+        },
+      ),
+    ];
+    final planned = planReminders(items: items, now: now, horizon: 60);
+    // Only Dec 1 and Dec 8 fall on or before end_date Dec 10; duplicate 0 & negative -2 ignored.
+    expect(planned.map((r) => r.date).toList(), [DateTime(2026, 12, 1), DateTime(2026, 12, 8)]);
+  });
+
+  test('rollRecurringTask resets checklist items and trackBlockAsTask ignores trashed task', () async {
+    final now = DateTime(2026, 12, 27, 10, 0);
+    final task = TaskRecord(
+      id: 't-rec',
+      title: '每周巡检',
+      dueAt: DateTime(2026, 12, 27, 15, 30).millisecondsSinceEpoch,
+      allDay: false,
+      progressMode: ProgressMode.manual,
+      manualProgress: 1.0,
+      items: [ProgressItem(id: 'i1', title: '检查日志', done: true)],
+      extra: {'recur': const RecurRule(freq: RecurFreq.weekly).toJson()},
+    );
+    expect(rollRecurringTask(task, now), isTrue);
+    expect(task.items.single.done, isFalse);
+    expect(task.manualProgress, 0);
+    expect(DateTime.fromMillisecondsSinceEpoch(task.dueAt!), DateTime(2027, 1, 3, 15, 30));
+
+    final prefs = await SharedPreferences.getInstance();
+    final sync = SyncController(prefs: prefs, pollInterval: Duration.zero)
+      ..ready = true
+      ..session = Session(
+        serverUrl: 'http://127.0.0.1:7700',
+        userId: 'u1',
+        username: 'ben',
+        accessToken: 'tok',
+        accessExpiresAt: 0,
+        refreshToken: 'ref',
+        deviceId: 'd1',
+        deviceName: 'Test',
+      )
+      ..status = SyncStatus.offline;
+    addTearDown(sync.dispose);
+    sync.items['old-task'] = Item(id: 'old-task', type: 'task', revision: 1, lifecycle: Lifecycle.trashed, payload: {'title': 'Old'});
+    sync.items['blk1'] = Item(id: 'blk1', type: 'block', revision: 1, payload: {'type': 'todo', 'text': '跟进事项', 'task_id': 'old-task'});
+
+    final tracked = await trackBlockAsTask(sync, blockId: 'blk1', title: '跟进事项');
+    expect(tracked.id, isNot('old-task'));
+    expect(tracked.lifecycle, Lifecycle.active);
+    expect(sync.items['blk1']!.payload['task_id'], tracked.id);
+  });
+
+  test('parseQuickTask parses ISO YYYY-MM-DD and MM/DD dates cleanly', () {
+    final now = DateTime(2026, 12, 27, 9, 0);
+    final iso = parseQuickTask('2026-12-30 15:30 交周报 p1', now: now);
+    expect(iso.title, '交周报');
+    expect(iso.importance, TaskImportance.urgent);
+    expect(iso.allDay, isFalse);
+    expect(DateTime.fromMillisecondsSinceEpoch(iso.dueAt!), DateTime(2026, 12, 30, 15, 30));
+
+    final slash = parseQuickTask('年终总结 12/31 18:00', now: now);
+    expect(slash.title, '年终总结');
+    expect(DateTime.fromMillisecondsSinceEpoch(slash.dueAt!), DateTime(2026, 12, 31, 18, 0));
+  });
+
+  test('decodeBackupZip supports Windows backslashes, rejects corrupt JSON cleanly, and selectTrashItems searches body/filename', () {
+    final archive = Archive();
+    final manifestBytes = utf8.encode(jsonEncode({
+      'format': backupFormat,
+      'format_version': backupFormatVersion,
+      'protocol': 'syncnotes-9',
+      'exported_at': 1,
+    }));
+    final itemsBytes = utf8.encode(jsonEncode([
+      Item(id: 'i1', type: 'note', revision: 1, payload: {'title': 'Win'}).toJson(),
+    ]));
+    archive.addFile(ArchiveFile(r'syncnotes-backup-9\manifest.json', manifestBytes.length, manifestBytes));
+    archive.addFile(ArchiveFile(r'syncnotes-backup-9\items.json', itemsBytes.length, itemsBytes));
+    final zipBytes = ZipEncoder().encode(archive);
+
+    expect(zipManifestFormat(zipBytes), backupFormat);
+    final pack = decodeBackupZip(zipBytes);
+    expect(pack.items.single.id, 'i1');
+
+    // Corrupt items.json throws BackupException instead of raw FormatException.
+    final badArchive = Archive();
+    badArchive.addFile(ArchiveFile('syncnotes-backup-9/manifest.json', manifestBytes.length, manifestBytes));
+    final corrupt = utf8.encode('{bad json');
+    badArchive.addFile(ArchiveFile('syncnotes-backup-9/items.json', corrupt.length, corrupt));
+    expect(() => decodeBackupZip(ZipEncoder().encode(badArchive)), throwsA(isA<BackupException>()));
+
+    final trashedFile = Item(
+      id: 'f1',
+      type: 'file',
+      revision: 1,
+      lifecycle: Lifecycle.trashed,
+      payload: {'title': '文档', 'filename': '年度合同.pdf', 'body': '法务审批件'},
+    );
+    expect(selectTrashItems(items: [trashedFile], query: '年度合同'), hasLength(1));
+    expect(selectTrashItems(items: [trashedFile], query: '法务审批'), hasLength(1));
+  });
+
+  test('compareSemver orders stable above pre-release and handles double-digit minor/patch', () {
+    expect(compareSemver('0.9.10', '0.9.9'), greaterThan(0));
+    expect(compareSemver('1.0.0', '1.0.0-beta.1'), greaterThan(0));
+    expect(compareSemver('1.0.0-rc.1', '1.0.0-beta.2'), greaterThan(0));
+    expect(compareSemver('1.0.0-beta.10', '1.0.0-beta.2'), greaterThan(0));
+    expect(compareSemver('v1.0.0', '1.0.0'), 0);
   });
 }

@@ -11,29 +11,50 @@ import 'updater_platform_stub.dart'
     if (dart.library.io) 'updater_platform_io.dart'
     if (dart.library.js_interop) 'updater_platform_web.dart';
 
-/// Compares two semantic version strings (e.g. `0.9.2` vs `0.9.1`).
-/// Returns `> 0` when [a] is newer than [b].
+/// Compares two semantic version strings (e.g. `0.9.10` vs `0.9.9`, or
+/// `1.0.0` vs `1.0.0-beta.1`). Returns `> 0` when [a] is newer than [b].
 int compareSemver(String a, String b) {
-  List<int> parse(String raw) {
+  ({List<int> core, String? pre}) parse(String raw) {
     var clean = raw.trim();
     if (clean.startsWith('v') || clean.startsWith('V')) {
       clean = clean.substring(1);
     }
-    clean = clean.split('+').first.split('-').first;
-    final parts = clean.split('.');
-    return [
-      for (var i = 0; i < 3; i++)
-        i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
-    ];
+    clean = clean.split('+').first;
+    final dash = clean.indexOf('-');
+    final coreStr = dash >= 0 ? clean.substring(0, dash) : clean;
+    final preStr = dash >= 0 ? clean.substring(dash + 1) : null;
+    final parts = coreStr.split('.');
+    return (
+      core: [
+        for (var i = 0; i < 3; i++)
+          i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+      ],
+      pre: (preStr != null && preStr.isNotEmpty) ? preStr : null,
+    );
   }
 
   final pa = parse(a);
   final pb = parse(b);
   for (var i = 0; i < 3; i++) {
-    final c = pa[i].compareTo(pb[i]);
+    final c = pa.core[i].compareTo(pb.core[i]);
     if (c != 0) return c;
   }
-  return 0;
+  // SemVer 2.0: a release without pre-release suffix is newer than one with it.
+  if (pa.pre == null && pb.pre == null) return 0;
+  if (pa.pre == null) return 1;
+  if (pb.pre == null) return -1;
+  final sa = pa.pre!.split('.');
+  final sb = pb.pre!.split('.');
+  final len = sa.length < sb.length ? sa.length : sb.length;
+  for (var i = 0; i < len; i++) {
+    final na = int.tryParse(sa[i]);
+    final nb = int.tryParse(sb[i]);
+    final c = (na != null && nb != null)
+        ? na.compareTo(nb)
+        : sa[i].compareTo(sb[i]);
+    if (c != 0) return c;
+  }
+  return sa.length.compareTo(sb.length);
 }
 
 class AvailableUpdate {
@@ -85,6 +106,11 @@ class UpdateService extends ChangeNotifier {
   String? message;
   bool bannerDismissed = false;
   bool _autoChecked = false;
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
 
   String get platform => currentUpdatePlatform();
 
@@ -92,20 +118,21 @@ class UpdateService extends ChangeNotifier {
     if (_autoChecked || !enabled || inFlutterTest) return;
     _autoChecked = true;
     Future<void>.delayed(const Duration(seconds: 4), () {
+      if (_disposed) return;
       unawaited(checkForUpdates(serverUrl: serverUrl, silent: true));
     });
   }
 
   void dismissBanner() {
     bannerDismissed = true;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> checkForUpdates({String? serverUrl, bool silent = false}) async {
-    if (phase == UpdatePhase.checking || phase == UpdatePhase.downloading) return;
+    if (_disposed || phase == UpdatePhase.checking || phase == UpdatePhase.downloading) return;
     phase = UpdatePhase.checking;
     if (!silent) message = null;
-    notifyListeners();
+    _notify();
 
     try {
       AvailableUpdate? candidate;
@@ -148,11 +175,11 @@ class UpdateService extends ChangeNotifier {
         message = tr('检查更新失败：$e', 'Update check failed: $e');
       }
     }
-    notifyListeners();
+    _notify();
   }
 
   Future<AvailableUpdate?> _checkServer(String base, String plat) async {
-    final root = Uri.parse(base.endsWith('/') ? base.substring(0, base.length - 1) : base);
+    final root = Uri.parse(base.replaceFirst(RegExp(r'/+$'), ''));
     try {
       final healthRes = await _client
           .get(root.replace(path: '${root.path}/health'))
@@ -321,7 +348,7 @@ class UpdateService extends ChangeNotifier {
     downloadedBytes = 0;
     totalBytes = target.sizeBytes ?? 0;
     message = tr('正在下载更新包…', 'Downloading update…');
-    notifyListeners();
+    _notify();
 
     try {
       final result = await downloadAndApplyNativeUpdate(
@@ -333,18 +360,18 @@ class UpdateService extends ChangeNotifier {
           downloadedBytes = received;
           if (total > 0) totalBytes = total;
           progress = totalBytes > 0 ? (received / totalBytes).clamp(0.0, 1.0) : 0;
-          notifyListeners();
+          _notify();
         },
       );
       phase = result.ok ? UpdatePhase.ready : UpdatePhase.error;
       message = result.message;
-      notifyListeners();
+      _notify();
       return result;
     } catch (e) {
       phase = UpdatePhase.error;
       final err = tr('更新失败：$e', 'Update failed: $e');
       message = err;
-      notifyListeners();
+      _notify();
       return PlatformApplyResult(ok: false, message: err);
     }
   }
@@ -353,6 +380,7 @@ class UpdateService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     if (_ownClient) _client.close();
     super.dispose();
   }

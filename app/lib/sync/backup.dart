@@ -140,8 +140,10 @@ BackupPack decodeBackupZip(List<int> bytes) {
   } catch (_) {
     throw BackupException('不是有效的备份压缩包（需要 $backupFormat）');
   }
-  final names = [for (final f in archive.files) f.name];
-  final manifestName = names.cast<String?>().firstWhere(
+  final normalized = <String, ArchiveFile>{
+    for (final f in archive.files) f.name.replaceAll('\\', '/'): f,
+  };
+  final manifestName = normalized.keys.cast<String?>().firstWhere(
         (n) => n == 'manifest.json' || (n?.endsWith('/manifest.json') ?? false),
         orElse: () => null,
       );
@@ -149,30 +151,30 @@ BackupPack decodeBackupZip(List<int> bytes) {
     throw BackupException('备份缺少 manifest.json');
   }
   final prefix = manifestName.substring(0, manifestName.length - 'manifest.json'.length);
-  final manifest = BackupManifest.fromJson(_jsonMap(_fileBytes(archive, manifestName)));
+  final manifest = BackupManifest.fromJson(_jsonMap(_fileBytesFromMap(normalized, manifestName)));
   if (manifest.format != backupFormat) {
     throw BackupException('不支持的备份格式 ${manifest.format}（需要 $backupFormat）');
   }
-  final itemsRaw = _jsonList(_fileBytes(archive, '${prefix}items.json'));
+  final itemsRaw = _jsonList(_fileBytesFromMap(normalized, '${prefix}items.json'));
   final items = [
     for (final e in itemsRaw)
       if (e is Map) Item.fromJson(Map<String, dynamic>.from(e)),
   ];
-  final reads = _optionalList(archive, '${prefix}reads.json');
-  final outboxRaw = _optionalList(archive, '${prefix}outbox.json');
+  final reads = _optionalListFromMap(normalized, '${prefix}reads.json');
+  final outboxRaw = _optionalListFromMap(normalized, '${prefix}outbox.json');
   final outbox = [
     for (final e in outboxRaw)
       if (e is Map) Change.fromJson(Map<String, dynamic>.from(e)),
   ];
-  final filesNote = _optionalString(archive, '${prefix}files/README.txt');
+  final filesNote = _optionalStringFromMap(normalized, '${prefix}files/README.txt');
   final files = <String, List<int>>{};
-  for (final file in archive.files) {
-    final name = file.name.replaceAll('\\', '/');
+  for (final entry in normalized.entries) {
+    final name = entry.key;
     final marker = '${prefix}files/';
     if (!name.startsWith(marker)) continue;
     final rest = name.substring(marker.length);
     if (rest == 'README.txt' || rest.contains('/') || !_safeBlobId(rest)) continue;
-    files[rest] = List<int>.from(file.content);
+    files[rest] = List<int>.from(entry.value.content);
   }
   return BackupPack(
     manifest: manifest,
@@ -195,7 +197,7 @@ BackupPack overlayLocal({
   final byId = {for (final item in server.items) item.id: item};
   for (final item in localItems) {
     final existing = byId[item.id];
-    if (existing == null || item.pending || item.revision >= existing.revision) {
+    if (existing == null || item.pending || item.revision > existing.revision) {
       byId[item.id] = item;
     }
   }
@@ -224,54 +226,65 @@ BackupPack overlayLocal({
 String? zipManifestFormat(List<int> bytes) {
   try {
     final archive = ZipDecoder().decodeBytes(bytes);
-    final name = archive.files
-        .map((f) => f.name)
-        .cast<String?>()
-        .firstWhere(
-          (n) => n == 'manifest.json' || (n?.endsWith('/manifest.json') ?? false),
+    final hit = archive.files.cast<ArchiveFile?>().firstWhere(
+          (f) {
+            final n = f?.name.replaceAll('\\', '/');
+            return n == 'manifest.json' || (n?.endsWith('/manifest.json') ?? false);
+          },
           orElse: () => null,
         );
-    if (name == null) return null;
-    final raw = archive.findFile(name)?.content;
+    final raw = hit?.content;
     if (raw == null) return null;
-    final decoded = jsonDecode(utf8.decode(raw));
+    final decoded = jsonDecode(utf8.decode(raw as List<int>));
     if (decoded is Map) return decoded['format'] as String?;
   } catch (_) {}
   return null;
 }
 
 Map<String, dynamic> _jsonMap(List<int> bytes) {
-  final decoded = jsonDecode(utf8.decode(bytes));
-  if (decoded is Map<String, dynamic>) return decoded;
-  if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  try {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is Map<String, dynamic>) return decoded;
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  } catch (_) {
+    throw BackupException('备份清单内容已损坏');
+  }
   throw BackupException('备份清单格式不正确');
 }
 
 List<dynamic> _jsonList(List<int> bytes) {
-  final decoded = jsonDecode(utf8.decode(bytes));
-  if (decoded is List) return decoded;
+  try {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is List) return decoded;
+  } catch (_) {
+    throw BackupException('备份 items.json 内容已损坏');
+  }
   throw BackupException('备份 items.json 格式不正确');
 }
 
-List<int> _fileBytes(Archive archive, String name) {
-  final file = archive.findFile(name);
+List<int> _fileBytesFromMap(Map<String, ArchiveFile> files, String name) {
+  final file = files[name];
   if (file == null) {
     throw BackupException('备份缺少 $name');
   }
   return file.content as List<int>;
 }
 
-List<dynamic> _optionalList(Archive archive, String name) {
-  final file = archive.findFile(name);
+List<dynamic> _optionalListFromMap(Map<String, ArchiveFile> files, String name) {
+  final file = files[name];
   if (file == null) return const [];
-  final decoded = jsonDecode(utf8.decode(file.content as List<int>));
-  return decoded is List ? decoded : const [];
+  try {
+    final decoded = jsonDecode(utf8.decode(file.content as List<int>));
+    return decoded is List ? decoded : const [];
+  } catch (_) {
+    return const [];
+  }
 }
 
-String? _optionalString(Archive archive, String name) {
-  final file = archive.findFile(name);
+String? _optionalStringFromMap(Map<String, ArchiveFile> files, String name) {
+  final file = files[name];
   if (file == null) return null;
-  return utf8.decode(file.content as List<int>);
+  return utf8.decode(file.content as List<int>, allowMalformed: true);
 }
 
 List<Item> selectTrashItems({required Iterable<Item> items, String query = ''}) {
@@ -281,8 +294,14 @@ List<Item> selectTrashItems({required Iterable<Item> items, String query = ''}) 
       ? list
       : list.where((i) {
           final title = i.title.toLowerCase();
+          final body = (i.payload['body'] ?? i.payload['text'] ?? '').toString().toLowerCase();
+          final file = (i.payload['filename'] ?? i.payload['name'] ?? '').toString().toLowerCase();
           final type = i.type.toLowerCase();
-          return title.contains(q) || type.contains(q) || i.id.toLowerCase().contains(q);
+          return title.contains(q) ||
+              body.contains(q) ||
+              file.contains(q) ||
+              type.contains(q) ||
+              i.id.toLowerCase().contains(q);
         }).toList();
   filtered.sort((a, b) {
     final at = a.updatedAt != 0 ? a.updatedAt : a.createdAt;
