@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
@@ -17,7 +18,7 @@ class MarkdownImportHook {
 Future<String?> showMarkdownImportDialog(BuildContext context) {
   return showOverlayCard<String>(
     context: context,
-    builder: (context) => const OverlayCard(child: _MarkdownImportForm()),
+    builder: (context) => const OverlayCard(width: 520, child: _MarkdownImportForm()),
   );
 }
 
@@ -92,6 +93,12 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
           controller: _text,
           minLines: 6,
           maxLines: 14,
+          style: AppText.body.style.copyWith(
+            color: colors.text,
+            fontFamily: FontTokens.mono,
+            fontFamilyFallback: FontTokens.monoFallback,
+            fontSize: 13,
+          ),
           decoration: InputDecoration(
             hintText: context.t('# 标题\n- 列表\n- [ ] 待办', '# Heading\n- List item\n- [ ] To-do'),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
@@ -104,10 +111,10 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
         const SizedBox(height: Space.m),
         Row(
           children: [
-            TextButton.icon(
+            OutlinedButton.icon(
               key: const Key('markdownImportFile'),
               onPressed: _pickFile,
-              icon: const Icon(Icons.upload_file, size: 18),
+              icon: Icon(AppIcons.upload, size: 15),
               label: Text(context.t('选择文件', 'Choose file')),
             ),
             const Spacer(),

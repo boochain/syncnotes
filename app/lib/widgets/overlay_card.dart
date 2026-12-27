@@ -63,9 +63,18 @@ class OverlayCard extends StatelessWidget {
         borderRadius: br,
         child: Material(
           type: MaterialType.transparency,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth, minWidth: width ?? 0),
-            child: scrollable ? SingleChildScrollView(child: padded) : padded,
+          child: LayoutBuilder(
+            builder: (context, outer) {
+              final targetMax = width != null && width! > maxWidth ? width! : maxWidth;
+              final boundedMax = outer.maxWidth.isFinite
+                  ? targetMax.clamp(0.0, outer.maxWidth)
+                  : targetMax;
+              final boundedMin = width == null ? 0.0 : width!.clamp(0.0, boundedMax);
+              return ConstrainedBox(
+                constraints: BoxConstraints(minWidth: boundedMin, maxWidth: boundedMax),
+                child: scrollable ? SingleChildScrollView(child: padded) : padded,
+              );
+            },
           ),
         ),
       ),

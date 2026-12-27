@@ -244,52 +244,55 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _brand(AppColors colors, {required bool split}) {
-    const onBrand = Colors.white;
+    final panelBg = colors.isDark ? const Color(0xFF14161D) : const Color(0xFFF3F6FB);
+    final borderSide = BorderSide(color: colors.separator);
     Widget feature(IconData icon, String text) => Padding(
       padding: const EdgeInsets.only(top: Space.m),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: onBrand.withValues(alpha: 0.92)),
+          Icon(icon, size: 17, color: colors.accent),
           const SizedBox(width: Space.m),
           Expanded(
-            child: Text(text, style: AppText.body.style.copyWith(color: onBrand)),
+            child: Text(text, style: AppText.body.style.copyWith(color: colors.text2)),
           ),
         ],
       ),
     );
     return DecoratedBox(
-      decoration: BoxDecoration(color: colors.accentFill),
+      decoration: BoxDecoration(
+        color: panelBg,
+        border: split ? Border(right: borderSide) : Border(bottom: borderSide),
+      ),
       child: Padding(
-        padding: EdgeInsets.all(split ? Space.xl : Space.xl),
+        padding: EdgeInsets.all(split ? Space.xxl : Space.xl),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 44,
-              height: 44,
+              width: 42,
+              height: 42,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(Radii.medium + 2),
-                boxShadow: const [BoxShadow(color: Color(0x26000000), blurRadius: 10, offset: Offset(0, 3))],
+                color: colors.accentFill,
+                borderRadius: BorderRadius.circular(Radii.medium),
               ),
-              child: Icon(AppIcons.note, color: colors.accentFill, size: 24),
+              child: Icon(AppIcons.note, color: Colors.white, size: 22),
             ),
             const SizedBox(height: Space.l),
-            Text('SyncNotes', style: AppText.display.style.copyWith(color: onBrand)),
-            const SizedBox(height: Space.s),
+            Text('SyncNotes', style: AppText.display.style.copyWith(color: colors.text, fontSize: 24)),
+            const SizedBox(height: Space.xs + 2),
             Text(
-              context.t('在这台设备上登录。消息、笔记和任务与你的服务器同步。', 'Sign in on this device. Messages, notes, and tasks sync with your server.'),
-              style: AppText.body.style.copyWith(color: onBrand.withValues(alpha: 0.9)),
+              context.t('在这台设备上登录。消息、笔记、任务与日历实时同步。', 'Sign in on this device. Messages, notes, tasks, and calendar stay in sync.'),
+              style: AppText.body.style.copyWith(color: colors.text2),
             ),
             if (split) ...[
               const SizedBox(height: Space.l),
+              feature(AppIcons.overview, context.t('总览仪表盘，一站直达日程、任务与倒计时', 'Unified overview for schedule, tasks & countdowns')),
               feature(AppIcons.inbox(), context.t('消息、笔记和文件，一个收件箱', 'Messages, notes & files in one inbox')),
-              feature(AppIcons.sync, context.t('自建服务器同步，离线可用', 'Self-hosted sync, offline-first')),
-              feature(AppIcons.page, context.t('Windows · Linux · Android · 网页', 'Windows · Linux · Android · Web')),
+              feature(AppIcons.sync, context.t('自建服务器端到端同步，离线可用', 'Self-hosted sync, offline-first')),
               const Spacer(),
               const SizedBox(height: Space.xl),
-              Text('v$appVersion', style: AppText.caption.style.copyWith(color: onBrand.withValues(alpha: 0.75))),
+              Text('v$appVersion', style: AppText.caption.style.copyWith(color: colors.text3)),
             ],
           ],
         ),
@@ -514,49 +517,69 @@ class _LoginPageState extends State<LoginPage> {
 
 Future<void> showRecoveryCodeDialog(BuildContext context, String code) {
   if (code.isEmpty) return Future<void>.value();
+  var copied = false;
   return showOverlayCard<void>(
     context: context,
     barrierDismissible: false,
     builder: (context) {
       final colors = AppColors.ofContext(context);
-      return OverlayCard(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.t('请立刻保存恢复码', 'Save your recovery code now'),
-              style: AppText.title.style.copyWith(color: colors.text),
-            ),
-            const SizedBox(height: Space.s),
-            Text(
-              context.t('这是找回账号的唯一方式。只显示一次，请抄写或复制到安全的地方。', 'This is the only way to recover your account. Shown only once.'),
-              style: AppText.body.style.copyWith(color: colors.text2),
-            ),
-            const SizedBox(height: Space.m),
-            SelectableText(
-              key: const Key('recoveryCodeValue'),
-              code,
-              style: AppText.title.style.copyWith(color: colors.text, letterSpacing: 1.2),
-            ),
-            const SizedBox(height: Space.m),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: code));
-                  },
-                  child: Text(context.t('复制', 'Copy')),
+      return StatefulBuilder(
+        builder: (context, setState) => OverlayCard(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                context.t('请立刻保存恢复码', 'Save your recovery code now'),
+                style: AppText.title.style.copyWith(color: colors.text),
+              ),
+              const SizedBox(height: Space.xs + 2),
+              Text(
+                context.t('这是找回账号的唯一方式。只显示一次，请抄写或复制到安全的地方。', 'This is the only way to recover your account. Shown only once.'),
+                style: AppText.body.style.copyWith(color: colors.text2),
+              ),
+              const SizedBox(height: Space.m),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.m),
+                decoration: BoxDecoration(
+                  color: colors.fill,
+                  borderRadius: BorderRadius.circular(Radii.small),
+                  border: Border.all(color: colors.separator),
                 ),
-                FilledButton(
-                  key: const Key('ackRecoveryCode'),
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(context.t('已保存', 'I saved it')),
+                child: SelectableText(
+                  key: const Key('recoveryCodeValue'),
+                  code,
+                  textAlign: TextAlign.center,
+                  style: AppText.title.style.copyWith(
+                    color: colors.text,
+                    fontFamily: FontTokens.mono,
+                    letterSpacing: 1.4,
+                  ),
                 ),
-              ],
-            ),
-          ],
+              ),
+              const SizedBox(height: Space.l),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: code));
+                      if (context.mounted) setState(() => copied = true);
+                    },
+                    icon: Icon(copied ? AppIcons.check : AppIcons.copy, size: 15),
+                    label: Text(copied ? context.t('已复制', 'Copied') : context.t('复制', 'Copy')),
+                  ),
+                  const SizedBox(width: Space.s),
+                  FilledButton(
+                    key: const Key('ackRecoveryCode'),
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(context.t('已保存', 'I saved it')),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       );
     },

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../l10n/strings.dart';
@@ -1172,9 +1173,10 @@ class _ChangePasswordCardState extends State<_ChangePasswordCard> {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return OverlayCard(
+      width: 420,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             context.t('修改密码', 'Change password'),
@@ -1257,39 +1259,72 @@ Future<void> _promptNewRecovery(
     return;
   }
   if (!context.mounted) return;
+  var copied = false;
   await showOverlayCard<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        final colors = AppColors.ofContext(context);
-        return OverlayCard(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) {
+      final colors = AppColors.ofContext(context);
+      return StatefulBuilder(
+        builder: (context, setState) => OverlayCard(
+          width: 440,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 context.t('请立刻保存新的恢复码', 'Save your new recovery code now'),
                 style: AppText.title.style.copyWith(color: colors.text),
               ),
-              const SizedBox(height: Space.m),
-              SelectableText(
-                code,
-                key: const Key('newRecoveryValue'),
-                style: AppText.title.style,
+              const SizedBox(height: Space.xs + 2),
+              Text(
+                context.t('旧恢复码已失效。请妥善保存这份新恢复码，关闭后不再显示。', 'Your old code is invalidated. Save this new recovery code safely.'),
+                style: AppText.caption.style.copyWith(color: colors.text2),
               ),
               const SizedBox(height: Space.m),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(context.t('已保存', 'I saved it')),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.m),
+                decoration: BoxDecoration(
+                  color: colors.fill,
+                  borderRadius: BorderRadius.circular(Radii.small),
+                  border: Border.all(color: colors.separator),
                 ),
+                child: SelectableText(
+                  code,
+                  key: const Key('newRecoveryValue'),
+                  textAlign: TextAlign.center,
+                  style: AppText.title.style.copyWith(
+                    color: colors.text,
+                    fontFamily: FontTokens.mono,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+              ),
+              const SizedBox(height: Space.l),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: code));
+                      if (context.mounted) setState(() => copied = true);
+                    },
+                    icon: Icon(copied ? AppIcons.check : AppIcons.copy, size: 15),
+                    label: Text(copied ? context.t('已复制', 'Copied') : context.t('复制', 'Copy')),
+                  ),
+                  const SizedBox(width: Space.s),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(context.t('已保存', 'I saved it')),
+                  ),
+                ],
               ),
             ],
           ),
-        );
-      },
-    );
+        ),
+      );
+    },
+  );
 }
 
 class _NewRecoveryCard extends StatefulWidget {
@@ -1321,9 +1356,10 @@ class _NewRecoveryCardState extends State<_NewRecoveryCard> {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return OverlayCard(
+      width: 420,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             context.t('重新生成恢复码', 'Regenerate recovery code'),

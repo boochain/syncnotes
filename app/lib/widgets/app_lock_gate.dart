@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
 import '../sync/app_lock.dart';
+import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
+import 'ui.dart';
 
 /// Covers the app with an opaque lock screen until the PIN is entered, at
 /// start and whenever the app comes back from the background.
@@ -70,41 +72,72 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
           Positioned.fill(
             child: Material(
               key: const Key('appLockScreen'),
-              color: colors.background,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  child: Padding(
-                    padding: const EdgeInsets.all(Space.l),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.lock_outline, size: 40, color: colors.text2),
-                        const SizedBox(height: Space.m),
-                        Text(tr('SyncNotes 已锁定', 'SyncNotes Locked'), style: AppText.title.style.copyWith(color: colors.text)),
-                        const SizedBox(height: Space.m),
-                        TextField(
-                          key: const Key('appLockPinField'),
-                          controller: _pin,
-                          autofocus: true,
-                          obscureText: true,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          textAlign: TextAlign.center,
-                          decoration: InputDecoration(
-                            hintText: tr('输入 PIN', 'Enter PIN'),
-                            errorText: _error,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
-                          ),
-                          onSubmitted: (_) => _unlock(),
+              color: colors.canvas,
+              child: SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(Space.xl),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      child: SurfaceCard(
+                        padding: const EdgeInsets.all(Space.xxl),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Center(
+                              child: Container(
+                                width: 48,
+                                height: 48,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: colors.accentContainer,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Icon(AppIcons.lock, size: 22, color: colors.onAccentContainer),
+                              ),
+                            ),
+                            const SizedBox(height: Space.m),
+                            Text(
+                              tr('SyncNotes 已锁定', 'SyncNotes Locked'),
+                              textAlign: TextAlign.center,
+                              style: AppText.title.style.copyWith(color: colors.text),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              tr('输入设备 PIN 以继续', 'Enter your device PIN to continue'),
+                              textAlign: TextAlign.center,
+                              style: AppText.caption.style.copyWith(color: colors.text2),
+                            ),
+                            const SizedBox(height: Space.l),
+                            TextField(
+                              key: const Key('appLockPinField'),
+                              controller: _pin,
+                              autofocus: true,
+                              obscureText: true,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              textAlign: TextAlign.center,
+                              style: AppText.title.style.copyWith(color: colors.text, letterSpacing: 4),
+                              decoration: InputDecoration(
+                                hintText: tr('输入 PIN', 'Enter PIN'),
+                                errorText: _error,
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
+                              ),
+                              onSubmitted: (_) => _unlock(),
+                            ),
+                            const SizedBox(height: Space.m),
+                            SizedBox(
+                              height: 38,
+                              child: FilledButton(
+                                key: const Key('appLockUnlock'),
+                                onPressed: _checking ? null : _unlock,
+                                child: Text(tr('解锁', 'Unlock')),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: Space.m),
-                        FilledButton(
-                          key: const Key('appLockUnlock'),
-                          onPressed: _checking ? null : _unlock,
-                          child: Text(tr('解锁', 'Unlock')),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

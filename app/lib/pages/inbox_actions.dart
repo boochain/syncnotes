@@ -345,38 +345,81 @@ Future<void> showMovePicker({required BuildContext context, required SyncControl
     context: context,
     builder: (context) {
       final colors = AppColors.ofContext(context);
+      final m = Metrics.of(context);
+      Widget row({
+        required Key key,
+        required IconData icon,
+        required String label,
+        required bool selected,
+        required VoidCallback onTap,
+      }) => Material(
+        color: selected ? colors.selected : Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.small),
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(Radii.small),
+          onTap: onTap,
+          child: SizedBox(
+            height: m.rowOneLine,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: m.rowPadH),
+              child: Row(
+                children: [
+                  Icon(icon, size: 17, color: selected ? colors.accent : colors.text2),
+                  const SizedBox(width: Space.s + 2),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: (selected ? AppText.bodyStrong : AppText.body).style.copyWith(color: colors.text),
+                    ),
+                  ),
+                  if (selected) Icon(AppIcons.check, size: 15, color: colors.accent),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
       return OverlayCard(
+        width: 400,
         scrollable: false,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 420, maxWidth: 400),
+          constraints: const BoxConstraints(maxHeight: 420),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(context.t('移动到', 'Move to'), style: AppText.title.style.copyWith(color: colors.text)),
-              const SizedBox(height: Space.s),
-              ListTile(
+              const SizedBox(height: Space.m),
+              row(
                 key: const Key('moveToRoot'),
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(AppIcons.inbox()),
-                title: Text(context.t('收件箱根目录', 'Inbox root')),
+                icon: AppIcons.inbox(),
+                label: context.t('收件箱根目录', 'Inbox root'),
+                selected: item.parentId == null || item.parentId!.isEmpty,
                 onTap: () => Navigator.pop(context, ''),
               ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final folder in folders)
-                      ListTile(
-                        key: Key('moveTo-${folder.id}'),
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(AppIcons.folder),
-                        title: Text(folder.displayTitle),
-                        onTap: () => Navigator.pop(context, folder.id),
-                      ),
-                  ],
+              if (folders.isNotEmpty) ...[
+                Divider(height: Space.m, color: colors.separator),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final folder in folders)
+                        row(
+                          key: Key('moveTo-${folder.id}'),
+                          icon: AppIcons.folder,
+                          label: folder.displayTitle,
+                          selected: item.parentId == folder.id,
+                          onTap: () => Navigator.pop(context, folder.id),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
+              const SizedBox(height: Space.s),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
@@ -451,6 +494,7 @@ class _PromptTextCardState extends State<_PromptTextCard> {
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
     return OverlayCard(
+      width: 400,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -498,6 +542,7 @@ Future<List<String>?> showTagEditor({
   return showOverlayCard<List<String>>(
     context: context,
     builder: (context) => OverlayCard(
+      width: 420,
       child: _TagEditor(sync: sync, current: current),
     ),
   );
@@ -568,19 +613,40 @@ class _TagEditorState extends State<_TagEditor> {
           controller: _field,
           autofocus: true,
           decoration: InputDecoration(
-            hintText: context.t('输入标签，回车添加；逗号或空格可分隔', 'Type tags separated by spaces or commas, press Enter'),
+            hintText: context.t('输入标签，回车或点 + 添加', 'Type tags separated by spaces or commas'),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.small)),
+            suffixIcon: IconButton(
+              tooltip: context.t('添加标签', 'Add tag'),
+              onPressed: () => _add(_field.text),
+              icon: Icon(AppIcons.add, size: 16, color: colors.accent),
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(30),
+                fixedSize: const Size.square(30),
+                padding: EdgeInsets.zero,
+              ),
+            ),
           ),
           onSubmitted: (v) => _add(v),
         ),
         if (suggestions.isNotEmpty) ...[
-          const SizedBox(height: Space.s),
+          const SizedBox(height: Space.m),
+          Text(
+            context.t('常用标签', 'Suggested tags'),
+            style: AppText.caption.style.copyWith(color: colors.text3),
+          ),
+          const SizedBox(height: Space.xs + 2),
           Wrap(
-            spacing: Space.xs,
+            spacing: Space.xs + 2,
             runSpacing: Space.xs,
             children: [
               for (final tag in suggestions)
-                ActionChip(key: Key('tagSuggest-$tag'), label: Text('#$tag'), onPressed: () => _add(tag)),
+                ActionChip(
+                  key: Key('tagSuggest-$tag'),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  label: Text('#$tag'),
+                  onPressed: () => _add(tag),
+                ),
             ],
           ),
         ],
