@@ -95,25 +95,23 @@ class CountdownEditorPreview extends StatelessWidget {
         if (live == null) return const SizedBox.shrink();
         return Container(
           key: const Key('calendarCountdownPreview'),
-          padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s + 2),
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: colors.fill,
             borderRadius: BorderRadius.circular(Radii.small),
             border: Border.all(color: colors.separator),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          child: Stack(
             children: [
-              Container(
-                width: 3,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: live.isPast ? colors.text3 : accent,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 3.5,
+                child: ColoredBox(color: live.isPast ? colors.text3 : accent),
               ),
-              const SizedBox(width: Space.s + 2),
-              Expanded(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Space.m + 3.5, Space.s + 2, Space.m, Space.s + 2),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -239,49 +237,50 @@ class _HomeCountdownRow extends StatelessWidget {
         onTap: () => onOpen(entry, rowCtx),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs + 2),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 18,
-                child: Center(
-                  child: Container(
-                    width: 4,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: live.isPast ? colors.text3 : accent,
-                      borderRadius: BorderRadius.circular(2),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 18,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 7.25, vertical: 2),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: live.isPast ? colors.text3 : accent,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: Space.s),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.bodyStrong.style.copyWith(color: colors.text),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      live.compactText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.caption.style.copyWith(
-                        color: live.isPast ? colors.text3 : accent,
-                        fontWeight: FontWeight.w500,
-                        fontFeatures: _tabularFigures,
+                const SizedBox(width: Space.s),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entry.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.bodyStrong.style.copyWith(color: colors.text),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 1),
+                      Text(
+                        live.compactText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.caption.style.copyWith(
+                          color: live.isPast ? colors.text3 : accent,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: _tabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -894,25 +893,23 @@ class _CountdownPageCard extends StatelessWidget {
     return Builder(
       builder: (rowCtx) => SurfaceCard(
         padding: EdgeInsets.zero,
-        child: InkWell(
-          key: Key('countdownCard-${entry.id}'),
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(Radii.card),
-          onTap: () => onOpen(entry, rowCtx),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m + 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+          child: InkWell(
+            key: Key('countdownCard-${entry.id}'),
+            borderRadius: BorderRadius.circular(Radii.card),
+            onTap: () => onOpen(entry, rowCtx),
+            child: Stack(
               children: [
-                Container(
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
                   width: 4,
-                  height: wide ? 44 : 56,
-                  decoration: BoxDecoration(
-                    color: stripeColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+                  child: ColoredBox(color: stripeColor),
                 ),
-                const SizedBox(width: Space.m),
-                Expanded(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.l + 4, Space.m + 2, Space.l, Space.m + 2),
                   child: wide
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.center,

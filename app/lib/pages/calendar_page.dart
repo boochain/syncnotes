@@ -2075,57 +2075,63 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                               onTap: () => openItemId(e.id, from: rowCtx),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 4,
-                                      height: 24,
-                                      decoration: BoxDecoration(
-                                        color: barColor(name: e.color, role: e.role, id: e.id, colors: colors),
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                    const SizedBox(width: Space.m),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            e.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AppText.bodyStrong.style.copyWith(color: colors.text),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            [
-                                              billingStatusLabel(status),
-                                              if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
-                                              billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
-                                            ].join(' · '),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AppText.caption.style.copyWith(color: colors.text2),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: Space.m),
-                                    if (amount != null)
-                                      Text(
-                                        formatMoney(amount, e.billing?.currency ?? 'CNY'),
-                                        style: AppText.bodyStrong.style.copyWith(
-                                          color: colors.text,
-                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                child: IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Container(
+                                        width: 3.5,
+                                        margin: const EdgeInsets.symmetric(vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: barColor(name: e.color, role: e.role, id: e.id, colors: colors),
+                                          borderRadius: BorderRadius.circular(Radii.pill),
                                         ),
                                       ),
-                                    if (e.billing?.url != null) ...[
-                                      const SizedBox(width: Space.s),
-                                      Icon(AppIcons.link, size: 15, color: colors.text3),
+                                      const SizedBox(width: Space.m),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              e.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppText.bodyStrong.style.copyWith(color: colors.text),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              [
+                                                billingStatusLabel(status),
+                                                if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
+                                                billingCycleLabel(e.billing?.cycle ?? BillingCycle.monthly),
+                                              ].join(' · '),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppText.caption.style.copyWith(color: colors.text2),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: Space.m),
+                                      if (amount != null)
+                                        Center(
+                                          child: Text(
+                                            formatMoney(amount, e.billing?.currency ?? 'CNY'),
+                                            style: AppText.bodyStrong.style.copyWith(
+                                              color: colors.text,
+                                              fontFeatures: const [FontFeature.tabularFigures()],
+                                            ),
+                                          ),
+                                        ),
+                                      if (e.billing?.url != null) ...[
+                                        const SizedBox(width: Space.s),
+                                        Center(child: Icon(AppIcons.link, size: 15, color: colors.text3)),
+                                      ],
+                                      const SizedBox(width: Space.xs),
+                                      Center(child: AlignedChevron(size: 16, color: colors.text3)),
                                     ],
-                                    const SizedBox(width: Space.xs),
-                                    AlignedChevron(size: 16, color: colors.text3),
-                                  ],
+                                  ),
                                 ),
                               ),
                             );
@@ -2241,7 +2247,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
             height: compact ? Sizes.compact + 8 : _hit,
             leading: o.isTask
                 ? Icon(AppIcons.tasks(), color: color, size: compact ? 14 : 16)
-                : _ColorStripe(color: color, height: compact ? 18 : 22),
+                : _ColorStripe(color: color),
             title: o.title,
             subtitle: subtitleParts.join(' · '),
             compact: compact,
@@ -2463,33 +2469,45 @@ class _EventRow extends StatelessWidget {
         constraints: BoxConstraints(minHeight: height),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
-          child: Row(
-            children: [
-              SizedBox(width: 18, child: Center(child: leading)),
-              const SizedBox(width: Space.s),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.body.style.copyWith(color: colors.text),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (leading is _ColorStripe)
+                  SizedBox(
+                    width: 18,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7.25, vertical: 2),
+                      child: leading,
                     ),
-                    if (subtitle != null && subtitle!.isNotEmpty)
+                  )
+                else
+                  SizedBox(width: 18, child: Center(child: leading)),
+                const SizedBox(width: Space.s),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
                       Text(
-                        subtitle!,
-                        maxLines: compact ? 1 : 2,
+                        title,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.style.copyWith(color: colors.text2),
+                        style: AppText.body.style.copyWith(color: colors.text),
                       ),
-                  ],
+                      if (subtitle != null && subtitle!.isNotEmpty)
+                        Text(
+                          subtitle!,
+                          maxLines: compact ? 1 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.caption.style.copyWith(color: colors.text2),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              ?trailing,
-            ],
+                if (trailing != null) Center(child: trailing!),
+              ],
+            ),
           ),
         ),
       ),
@@ -2533,17 +2551,15 @@ class _MenuRow extends StatelessWidget {
   }
 }
 
-/// Short rounded colour bar that leads an event row (Outlook / Fantastical).
+/// Rounded colour bar that dynamically stretches to match its row's height.
 class _ColorStripe extends StatelessWidget {
-  const _ColorStripe({required this.color, this.height = 22});
+  const _ColorStripe({required this.color});
   final Color color;
-  final double height;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 4,
-      height: height,
+      width: 3.5,
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(Radii.pill)),
     );
   }

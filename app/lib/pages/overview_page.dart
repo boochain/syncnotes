@@ -338,14 +338,7 @@ class OverviewPage extends StatelessWidget {
                   children: [
                     for (final o in scheduleOcc.take(5))
                       _DashboardRow(
-                        leading: Container(
-                          width: 4,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            color: calendarColor(o.color, o.role ?? CalendarRole.event, colors),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
+                        stripeColor: calendarColor(o.color, o.role ?? CalendarRole.event, colors),
                         title: o.title,
                         subtitle: showingUpcoming
                             ? [
@@ -436,14 +429,7 @@ class OverviewPage extends StatelessWidget {
                   children: [
                     for (final sub in subscriptions.take(4))
                       _DashboardRow(
-                        leading: Container(
-                          width: 4,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            color: calendarColor(sub.color, sub.role, colors),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
+                        stripeColor: calendarColor(sub.color, sub.role, colors),
                         title: sub.title,
                         subtitle: () {
                           final next = subscriptionNextCharge(sub, now);
@@ -774,7 +760,8 @@ class _DashboardSectionCard extends StatelessWidget {
 
 class _DashboardRow extends StatelessWidget {
   const _DashboardRow({
-    required this.leading,
+    this.leading,
+    this.stripeColor,
     required this.title,
     this.subtitle,
     this.subtitleColor,
@@ -782,7 +769,8 @@ class _DashboardRow extends StatelessWidget {
     required this.onTap,
   });
 
-  final Widget leading;
+  final Widget? leading;
+  final Color? stripeColor;
   final String title;
   final String? subtitle;
   final Color? subtitleColor;
@@ -796,39 +784,56 @@ class _DashboardRow extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s + 3),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            SizedBox(width: 20, child: Center(child: leading)),
-            const SizedBox(width: Space.s + 2),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.body.style.copyWith(color: colors.text),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (stripeColor != null)
+                SizedBox(
+                  width: 20,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8.25, vertical: 2),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: stripeColor,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                      ),
+                    ),
                   ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 1),
+                )
+              else if (leading != null)
+                SizedBox(width: 20, child: Center(child: leading)),
+              const SizedBox(width: Space.s + 2),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      subtitle!,
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.caption.style.copyWith(color: subtitleColor ?? colors.text2),
+                      style: AppText.body.style.copyWith(color: colors.text),
                     ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.caption.style.copyWith(color: subtitleColor ?? colors.text2),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            if (trailing != null) ...[
-              const SizedBox(width: Space.m),
-              trailing!,
+              if (trailing != null) ...[
+                const SizedBox(width: Space.m),
+                Center(child: trailing!),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -853,14 +858,7 @@ class _OverviewCountdownRow extends StatelessWidget {
     if (live == null) return const SizedBox.shrink();
     final accent = calendarColor(entry.color, entry.role, colors);
     return _DashboardRow(
-      leading: Container(
-        width: 4,
-        height: 22,
-        decoration: BoxDecoration(
-          color: live.isPast ? colors.text3 : accent,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
+      stripeColor: live.isPast ? colors.text3 : accent,
       title: entry.title,
       subtitle: '${formatIsoDate(live.target)} · ${calendarRoleLabel(entry.role)}',
       trailing: Container(
