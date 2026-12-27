@@ -101,8 +101,22 @@ List<IcsDraft> importIcs(String text) {
   for (final event in events) {
     final body = event.group(1) ?? '';
     // Property name -> (parameters, value). `SUMMARY;LANGUAGE=zh:…` is SUMMARY.
+    // Skip nested BEGIN:VALARM…END:VALARM blocks so alarm DESCRIPTION/SUMMARY
+    // properties never overwrite the parent VEVENT fields.
     final fields = <String, ({String params, String value})>{};
-    for (final line in body.split(RegExp(r'\r\n|\n|\r'))) {
+    var inAlarm = false;
+    for (final rawLine in body.split(RegExp(r'\r\n|\n|\r'))) {
+      final line = rawLine.trim();
+      final upper = line.toUpperCase();
+      if (upper == 'BEGIN:VALARM') {
+        inAlarm = true;
+        continue;
+      }
+      if (upper == 'END:VALARM') {
+        inAlarm = false;
+        continue;
+      }
+      if (inAlarm) continue;
       final idx = _valueColon(line);
       if (idx <= 0) continue;
       final head = line.substring(0, idx);

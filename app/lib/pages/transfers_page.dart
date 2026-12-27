@@ -553,9 +553,9 @@ class _TransfersPageState extends State<TransfersPage> {
             onPressed: () async {
               final msg = await sync.reattachFileBytes(file);
               if (msg != null && context.mounted) {
-                ScaffoldMessenger.of(
+                ScaffoldMessenger.maybeOf(
                   context,
-                ).showSnackBar(SnackBar(content: Text(msg)));
+                )?.showSnackBar(SnackBar(content: Text(msg)));
               }
             },
             icon: Icon(AppIcons.upload, size: 14),

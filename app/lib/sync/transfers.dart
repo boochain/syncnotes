@@ -51,8 +51,14 @@ class TransferJob {
   void note(int doneBytes, DateTime now) {
     if (_mark != null) {
       final dt = now.difference(_mark!).inMicroseconds / 1e6;
-      if (dt >= 0.05) {
-        final instant = (doneBytes - _markBytes) / dt;
+      final delta = doneBytes - _markBytes;
+      if (delta < 0) {
+        // Chunk retry reset offset; re-anchor speed baseline cleanly.
+        _mark = now;
+        _markBytes = doneBytes;
+        bytesPerSecond = 0;
+      } else if (dt >= 0.05) {
+        final instant = delta / dt;
         bytesPerSecond = bytesPerSecond == 0
             ? instant
             : bytesPerSecond * 0.6 + instant * 0.4;
@@ -180,6 +186,9 @@ class TransferQueue {
         job.cancelled = false;
         job.phase = TransferPhase.queued;
         job.error = null;
+        job.bytesPerSecond = 0;
+        job._mark = null;
+        job._markBytes = job.done;
         return true;
       }
     }
@@ -193,6 +202,9 @@ class TransferQueue {
         job.cancelled = false;
         job.phase = TransferPhase.queued;
         job.error = null;
+        job.bytesPerSecond = 0;
+        job._mark = null;
+        job._markBytes = job.done;
         count++;
       }
     }

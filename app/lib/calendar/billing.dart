@@ -29,7 +29,17 @@ DateTime? subscriptionNextCharge(CalendarEntry entry, DateTime today) {
   final billing = entry.billing;
   final anchor = subscriptionAnchor(entry);
   if (billing == null || anchor == null) return null;
-  return nextBillingDate(anchor: anchor, billing: billing, from: dateOnly(today), inclusive: true);
+  if (billing.status == BillingStatus.paused ||
+      billing.status == BillingStatus.cancelled ||
+      billing.status == BillingStatus.expired) {
+    return null;
+  }
+  final end = subscriptionEnd(entry);
+  final day = dateOnly(today);
+  if (end != null && end.isBefore(day)) return null;
+  final next = nextBillingDate(anchor: anchor, billing: billing, from: day, inclusive: true);
+  if (next != null && end != null && next.isAfter(end)) return null;
+  return next;
 }
 
 /// The day a subscription really ends, or null for an open-ended one.
@@ -111,13 +121,17 @@ List<CurrencyTotal> subscriptionTotals(Iterable<CalendarEntry> entries, DateTime
     acc.yearly += monthly * 12;
     final anchor = subscriptionAnchor(entry);
     if (anchor != null) {
-      final dates = billingDatesInRange(
-        anchor: anchor,
-        billing: billing,
-        start: monthStart,
-        end: monthEnd,
-      );
-      acc.thisMonth += amount * dates.length;
+      final end = subscriptionEnd(entry);
+      final effectiveEnd = (end != null && end.isBefore(monthEnd)) ? end : monthEnd;
+      if (!effectiveEnd.isBefore(monthStart)) {
+        final dates = billingDatesInRange(
+          anchor: anchor,
+          billing: billing,
+          start: monthStart,
+          end: effectiveEnd,
+        );
+        acc.thisMonth += amount * dates.length;
+      }
     }
   }
   final keys = buckets.keys.toList()..sort();

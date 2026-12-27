@@ -155,13 +155,20 @@ bool isInboxRoot(Item item, Map<String, Item> all) {
 }
 
 List<String> descendantIds(String id, Map<String, Item> all) {
+  final children = <String, List<String>>{};
+  for (final item in all.values) {
+    final parent = item.parentId;
+    if (parent != null && parent.isNotEmpty && item.lifecycle == Lifecycle.active) {
+      children.putIfAbsent(parent, () => []).add(item.id);
+    }
+  }
   final out = <String>[];
+  final seen = <String>{id};
   void walk(String parent) {
-    for (final item in all.values) {
-      if (item.parentId == parent && item.lifecycle == Lifecycle.active) {
-        out.add(item.id);
-        walk(item.id);
-      }
+    for (final childId in children[parent] ?? const <String>[]) {
+      if (!seen.add(childId)) continue;
+      out.add(childId);
+      walk(childId);
     }
   }
 

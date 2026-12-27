@@ -1695,19 +1695,25 @@ class SyncController extends ChangeNotifier {
 
   Future<T> _blobAuthed<T>(Future<T> Function(String access) fn) async {
     await _ensureAccess();
+    final cur = session;
+    if (cur == null) throw StateError('未登录');
     try {
-      return await fn(session!.accessToken);
+      return await fn(cur.accessToken);
     } on BlobException catch (e) {
       if (e.status == 401 &&
           (e.message.contains('会话') || e.message.contains('握手')) &&
           transport != null) {
         transport!.invalidateSession();
         await transport!.open();
-        return fn(session!.accessToken);
+        final next = session;
+        if (next == null) throw StateError('未登录');
+        return fn(next.accessToken);
       }
       if (e.status == 401) {
         await refreshTokens();
-        return fn(session!.accessToken);
+        final next = session;
+        if (next == null) throw StateError('未登录');
+        return fn(next.accessToken);
       }
       rethrow;
     }
@@ -2652,15 +2658,16 @@ class SyncController extends ChangeNotifier {
         await t.open();
       }
       await _ensureAccess();
-      if (_closed || gen != _wsGen) return;
+      final cur = session;
+      if (_closed || gen != _wsGen || cur == null) return;
       final hello = jsonEncode({
         'type': 'hello',
-        'access_token': s.accessToken,
-        'device_id': s.deviceId,
+        'access_token': cur.accessToken,
+        'device_id': cur.deviceId,
       });
       final (nonce, box) = await t.sealBytes(utf8.encode(hello));
       if (_closed || gen != _wsGen) return;
-      final ch = WebSocketChannel.connect(Uri.parse(syncWsUrl(s.serverUrl)));
+      final ch = WebSocketChannel.connect(Uri.parse(syncWsUrl(cur.serverUrl)));
       _ws = ch;
       if (!inFlutterTest) {
         await ch.ready.timeout(const Duration(seconds: 10));

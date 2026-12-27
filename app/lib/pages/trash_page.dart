@@ -180,7 +180,7 @@ class TrashPageState extends State<TrashPage> {
     final shortcuts = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.escape): handleBack,
       if (sync != null && _selected.isNotEmpty)
-        const SingleActivator(LogicalKeyboardKey.enter): () => _restore(sync, _selected),
+        const SingleActivator(LogicalKeyboardKey.enter): () => _restore(sync, List.of(_selected)),
       if (sync != null && _selected.isNotEmpty)
         const SingleActivator(LogicalKeyboardKey.delete): () => _purge(sync, List.of(_selected), anchor: null),
       ...offWebKeyBindings(LogicalKeyboardKey.keyF, _openSearch),
