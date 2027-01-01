@@ -1172,15 +1172,12 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
       children: [
         Container(
           key: const Key('calendarPanelDate'),
-          width: 52,
-          height: 52,
+          width: 48,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isToday ? colors.accentFill : colors.fill,
-            borderRadius: BorderRadius.circular(13),
-            boxShadow: isToday && !colors.isDark
-                ? [BoxShadow(color: colors.accentFill.withValues(alpha: 0.24), blurRadius: 8, offset: const Offset(0, 2))]
-                : null,
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1189,7 +1186,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 shortMonthLabel(_selected.month),
                 style: AppText.caption.style.copyWith(
                   color: isToday ? colors.onAccent.withValues(alpha: 0.85) : colors.text2,
-                  fontSize: 10.5,
+                  fontSize: 10,
                   height: 1.2,
                 ),
               ),
@@ -1197,7 +1194,9 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 '${_selected.day}',
                 style: AppText.headline.style.copyWith(
                   color: isToday ? colors.onAccent : colors.text,
+                  fontSize: 18,
                   height: 1.1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ],
@@ -1290,9 +1289,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
 
   Widget _weekHeader(AppColors colors) {
     return Container(
-      height: 32,
+      height: 34,
       decoration: BoxDecoration(
-        color: colors.fill.withValues(alpha: colors.isDark ? 0.30 : 0.45),
         border: Border(bottom: BorderSide(color: colors.separator)),
       ),
       child: Row(
@@ -1355,6 +1353,7 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
                 fontSize: metrics.compact ? 12 : 13,
                 height: 1,
                 fontWeight: isToday || isSelected ? FontWeight.w600 : FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
               );
               // Room left under the bars for ordinary (single-day) events.
               final barsHeight = metrics.lanesHeight(barRows);

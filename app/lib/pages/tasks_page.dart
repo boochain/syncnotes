@@ -285,29 +285,27 @@ class TasksPageState extends State<TasksPage> {
               width: 184,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: overWall ? Colors.transparent : colors.sidebar.withValues(alpha: colors.isDark ? 0.40 : 0.45),
+                  color: overWall ? Colors.transparent : colors.sidebar,
                   border: overWall ? null : Border(right: BorderSide(color: colors.separator, width: 1)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Continuous 52px top chrome matching the main workspace top bar.
+                    // Continuous top chrome matching the main workspace header.
                     DecoratedBox(
                       decoration: BoxDecoration(
-                        color: overWall
-                            ? Colors.transparent
-                            : colors.background.withValues(alpha: colors.isDark ? 0.65 : 0.78),
+                        color: overWall ? Colors.transparent : colors.sidebar,
                         border: Border(bottom: BorderSide(color: colors.separator)),
                       ),
                       child: SizedBox(
-                        height: 52,
+                        height: 60,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: Space.m + 4),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: Text(
                               context.t('智能列表', 'Smart Lists'),
-                              style: AppText.label.style.copyWith(color: colors.text2, fontSize: 12),
+                              style: AppText.label.style.copyWith(color: colors.text3, fontSize: 12),
                             ),
                           ),
                         ),
@@ -610,7 +608,13 @@ class TasksPageState extends State<TasksPage> {
                   Text(
                     '$count',
                     maxLines: 1,
-                    style: AppText.title.style.copyWith(color: valueColor, fontSize: 18, height: 1.15, fontWeight: FontWeight.w600),
+                    style: AppText.title.style.copyWith(
+                      color: valueColor,
+                      fontSize: 18,
+                      height: 1.15,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                   const SizedBox(height: 3),
                   Text(

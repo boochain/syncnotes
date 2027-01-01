@@ -999,10 +999,7 @@ class CalendarEditorState extends State<CalendarEditor> {
           },
         ),
         if (enabled) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m),
-            child: CountdownEditorPreview(entry: _entry),
-          ),
+          CountdownEditorPreview(entry: _entry),
           () {
             final narrow = MediaQuery.sizeOf(context).width < 560;
             final picker = PillSegmented<CountMode>(
@@ -1030,14 +1027,14 @@ class CalendarEditorState extends State<CalendarEditor> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(tr('倒计时方式', 'Countdown mode'), style: AppText.body.style.copyWith(color: colors.text)),
+                    Text(tr('倒计时模式', 'Countdown mode'), style: AppText.body.style.copyWith(color: colors.text)),
                     const SizedBox(height: Space.s),
                     FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: picker),
                   ],
                 ),
               );
             }
-            return EditorRow(label: tr('倒计时方式', 'Countdown mode'), trailing: picker);
+            return EditorRow(label: tr('倒计时模式', 'Countdown mode'), trailing: picker);
           }(),
           if (_entry.role != CalendarRole.event)
             _toggle(

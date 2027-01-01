@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../calendar/billing.dart';
-import '../calendar/colors.dart';
 import '../calendar/countdown.dart';
 import '../calendar/dates.dart';
 import '../calendar/lunar.dart';
@@ -24,7 +23,6 @@ import '../theme/colors.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../widgets/countdown_widgets.dart';
-import '../widgets/progress_ring.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
 import 'calendar_page.dart';
@@ -33,10 +31,10 @@ import 'task_quick_add.dart';
 
 const _tabularFigures = <FontFeature>[FontFeature.tabularFigures()];
 
-/// Comprehensive Planning Dashboard ("总览"): brings together today's schedule,
-/// live countdowns, focus tasks, subscriptions, and recent notes on one calm,
-/// spacious Apple/Things 3 command center where every card and section jumps
-/// directly to its dedicated detail view.
+/// Calm editorial Morning Briefing Dashboard ("总览"), translated directly from
+/// Stitch `SyncNotes Calm Workspace` (`Overview.html` & `MobileOverviewInbox.html`):
+/// - No cramped 4-box KPI grid, no colored pills/chips, no rainbow icons.
+/// - Single refined blue accent + tabular numerals + balanced 2-row bento grid.
 class OverviewPage extends StatelessWidget {
   const OverviewPage({
     super.key,
@@ -55,14 +53,32 @@ class OverviewPage extends StatelessWidget {
   final void Function(Item task) onOpenTask;
   final void Function(Item item) onOpenCalendar;
 
-  String _todayLine(DateTime now) {
+  String _dateLine(DateTime now) {
     if (AppI18n.isEn) {
       const weekEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-      return '${shortMonthLabel(now.month)} ${now.day}, ${weekEn[now.weekday - 1]}';
+      return '${shortMonthLabel(now.month)} ${now.day}, ${now.year} · ${weekEn[now.weekday - 1]}';
     }
-    const week = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    const week = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
     final lunar = lunarCellLabel(now);
-    return '${now.month}月${now.day}日 ${week[now.weekday - 1]}${lunar == null ? '' : ' · 农历$lunar'}';
+    return '${now.year}年${now.month}月${now.day}日 ${week[now.weekday - 1]}${lunar == null ? '' : ' · 农历$lunar'}';
+  }
+
+  String _greeting(DateTime now, String? username) {
+    final h = now.hour;
+    final cleanName = username?.trim();
+    final hasName = cleanName != null && cleanName.isNotEmpty && cleanName != '—';
+    if (AppI18n.isEn) {
+      final sal = h < 12 ? 'Good morning' : (h < 18 ? 'Good afternoon' : 'Good evening');
+      return hasName ? '$sal, $cleanName' : sal;
+    }
+    final sal = h < 6
+        ? '夜深了'
+        : h < 12
+        ? '早安'
+        : h < 18
+        ? '下午好'
+        : '晚上好';
+    return hasName ? '$sal，$cleanName' : sal;
   }
 
   Future<void> _createTask(BuildContext context, SyncController sync) async {
@@ -136,6 +152,8 @@ class OverviewPage extends StatelessWidget {
     final byTaskId = sync == null ? <String, TaskRecord>{} : taskIndex(sync.items);
     final taskCounts = overviewCounts(byTaskId, now: now);
     final openTasks = byTaskId.values.where((t) => t.isOpen).length;
+    final doneTasks = byTaskId.values.where((t) => t.isDone).length;
+    final totalTasks = openTasks + doneTasks;
     final focusTasks = <TaskRecord>[
       ...selectTasks(byId: byTaskId, list: SmartList.overdue, now: now),
       ...selectTasks(byId: byTaskId, list: SmartList.today, now: now),
@@ -146,6 +164,11 @@ class OverviewPage extends StatelessWidget {
     final uniqueFocusTasks = <TaskRecord>[
       for (final t in focusTasks)
         if (seenTask.add(t.id)) t,
+    ];
+    final recentDoneTasks = byTaskId.values.where((t) => t.isDone).take(1).toList();
+    final displayTasks = <TaskRecord>[
+      ...uniqueFocusTasks.take(4),
+      if (uniqueFocusTasks.length < 4) ...recentDoneTasks,
     ];
 
     final todayOcc = occurrencesInRange(
@@ -238,328 +261,323 @@ class OverviewPage extends StatelessWidget {
             child: PrimaryActionChip(label: context.t('新建', 'New'), compact: !wide, menu: true),
           );
 
+    // Publish mobile app bar subtitle seamlessly while keeping desktop editorial hero.
+    final mobileScope = wide ? null : ShellStatusScope.maybeOf(context);
+    final mobileStatus = Text(_dateLine(now), maxLines: 1, overflow: TextOverflow.ellipsis);
+
+    Widget summaryMetric({
+      required Key key,
+      required String label,
+      required VoidCallback onTap,
+      Color? color,
+    }) => InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(Radii.extraSmall),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+        child: Text(
+          label,
+          style: AppText.body.style.copyWith(
+            color: color ?? colors.text2,
+            fontSize: 13.5,
+            fontFeatures: _tabularFigures,
+          ),
+        ),
+      ),
+    );
+
+    final briefingHeader = Padding(
+      padding: EdgeInsets.only(bottom: wide ? Space.xl : Space.l),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (wide) ...[
+                  Text(
+                    _dateLine(now),
+                    style: AppText.caption.style.copyWith(
+                      color: colors.text3,
+                      fontFeatures: _tabularFigures,
+                    ),
+                  ),
+                  const SizedBox(height: Space.xs),
+                ],
+                Text(
+                  _greeting(now, sync?.session?.username),
+                  key: const Key('pageTitle'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.display.style.copyWith(
+                    color: colors.text,
+                    fontSize: wide ? 26 : 22,
+                    height: 1.25,
+                    letterSpacing: -0.35,
+                  ),
+                ),
+                const SizedBox(height: Space.xs + 2),
+                Wrap(
+                  spacing: Space.xs,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    summaryMetric(
+                      key: const Key('overviewKpi-today'),
+                      label: context.isEn ? '${todayOcc.length} events today' : '今日 ${todayOcc.length} 场日程',
+                      onTap: () => onOpenCalendarView(CalendarViewKind.month, focusToday: true),
+                    ),
+                    Text('·', style: AppText.body.style.copyWith(color: colors.text3)),
+                    summaryMetric(
+                      key: const Key('overviewKpi-tasks'),
+                      label: taskCounts.overdue > 0
+                          ? context.t('$openTasks 项待办（${taskCounts.overdue} 逾期）', '$openTasks tasks (${taskCounts.overdue} overdue)')
+                          : context.t('$openTasks 项焦点任务', '$openTasks open tasks'),
+                      color: taskCounts.overdue > 0 ? colors.danger : null,
+                      onTap: () => onOpenTasksList(taskCounts.overdue > 0 ? SmartList.overdue : SmartList.today),
+                    ),
+                    Text('·', style: AppText.body.style.copyWith(color: colors.text3)),
+                    summaryMetric(
+                      key: const Key('overviewKpi-countdowns'),
+                      label: context.t('${upcomingCountdowns.length} 项倒计时', '${upcomingCountdowns.length} countdowns'),
+                      onTap: () => onOpenCalendarView(CalendarViewKind.countdowns),
+                    ),
+                    Text('·', style: AppText.body.style.copyWith(color: colors.text3)),
+                    summaryMetric(
+                      key: const Key('overviewKpi-subscriptions'),
+                      label: context.t('$activeSubCount 项订阅', '$activeSubCount subscriptions'),
+                      onTap: () => onOpenCalendarView(CalendarViewKind.subscriptions),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (wide && createBtn != null) ...[
+            const SizedBox(width: Space.l),
+            Padding(padding: const EdgeInsets.only(bottom: 2), child: createBtn),
+          ],
+        ],
+      ),
+    );
+
+    final scheduleCard = _BentoCard(
+      key: const Key('overviewSection-schedule'),
+      icon: AppIcons.calendar(),
+      title: showingUpcoming
+          ? context.t('未来 7 天日程', 'Next 7 Days')
+          : context.t('今日日程', "Today's Schedule"),
+      trailingLabel: context.t('查看日历', 'Calendar'),
+      onTrailingTap: () => onOpenCalendarView(CalendarViewKind.month, focusToday: true),
+      emptyText: context.t('未来 7 天暂无日程安排', 'No events scheduled in the next 7 days'),
+      children: [
+        for (final o in scheduleOcc.take(5))
+          _ScheduleRow(
+            timeLabel: showingUpcoming
+                ? (AppI18n.isEn ? '${shortMonthLabel(o.date.month)} ${o.date.day}' : '${o.date.month}/${o.date.day}')
+                : (o.allDay ? tr('全天', 'All day') : (o.startTime ?? tr('全天', 'All day'))),
+            accentTime: !showingUpcoming,
+            title: o.title,
+            subtitle: o.subtitle?.trim().isNotEmpty == true
+                ? o.subtitle!.trim()
+                : (showingUpcoming && !o.allDay && o.startTime != null ? o.startTime : null),
+            trailing: calendarRoleLabel(o.role ?? CalendarRole.event),
+            onTap: () {
+              final item = sync?.items[o.itemId];
+              if (item != null) onOpenCalendar(item);
+            },
+          ),
+      ],
+    );
+
+    final countdownCard = _BentoCard(
+      key: const Key('overviewSection-countdowns'),
+      icon: AppIcons.inProgress,
+      title: context.t('重要倒计时', 'Countdowns'),
+      trailingLabel: context.t('管理', 'Manage'),
+      onTrailingTap: () => onOpenCalendarView(CalendarViewKind.countdowns),
+      emptyText: context.t('还没有开启倒计时的项目', 'No active countdowns yet'),
+      children: countdowns.isEmpty
+          ? const []
+          : [
+              LiveCountdownTicker(
+                builder: (ctx, tickNow) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < countdowns.take(3).length; i++) ...[
+                      if (i > 0) Divider(height: 1, indent: Space.xl, endIndent: Space.xl, color: colors.separator),
+                      _EditorialCountdownRow(
+                        entry: countdowns[i],
+                        now: tickNow,
+                        featured: i == 0,
+                        onTap: () {
+                          final item = sync?.items[countdowns[i].id];
+                          if (item != null) onOpenCalendar(item);
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+    );
+
+    final tasksCard = _BentoCard(
+      key: const Key('overviewSection-tasks'),
+      icon: AppIcons.tasks(),
+      title: context.t('焦点任务', 'Focus Tasks'),
+      metaRight: totalTasks > 0 ? '$doneTasks / $totalTasks' : null,
+      onHeaderTap: () => onOpenTasksList(SmartList.overview),
+      emptyText: context.t('当前没有未完成任务', 'All caught up on tasks'),
+      children: [
+        for (final task in displayTasks)
+          _FocusTaskRow(
+            title: task.title.isEmpty ? tr('（无标题）', '(Untitled)') : task.title,
+            done: task.isDone,
+            dueLabel: task.dueAt != null ? _shortDue(task, now) : null,
+            overdue: !task.isDone && taskHealth(task.id, byTaskId) == TaskHealth.overdue,
+            isToday: !task.isDone && task.dueAt != null && daysBetween(today, dateOnly(DateTime.fromMillisecondsSinceEpoch(task.dueAt!))) == 0,
+            onTap: () {
+              final item = sync?.items[task.id];
+              if (item != null) onOpenTask(item);
+            },
+          ),
+      ],
+    );
+
+    final monthlyHeader = subTotals.isEmpty
+        ? null
+        : '${formatMoney(subTotals.first.monthlyAverage, subTotals.first.currency)} / ${tr('月', 'mo')}';
+    final subsCard = _BentoCard(
+      key: const Key('overviewSection-subscriptions'),
+      icon: AppIcons.sync,
+      title: context.t('周期订阅', 'Subscriptions'),
+      metaRight: monthlyHeader,
+      onHeaderTap: () => onOpenCalendarView(CalendarViewKind.subscriptions),
+      emptyText: context.t('还没有记录订阅', 'No subscriptions tracked'),
+      children: [
+        for (final sub in subscriptions.take(4))
+          _SubscriptionRow(
+            title: sub.title,
+            subtitle: () {
+              final next = subscriptionNextCharge(sub, now);
+              final status = subscriptionStatus(sub, now);
+              return next != null
+                  ? tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}')
+                  : billingStatusLabel(status);
+            }(),
+            amount: sub.billing?.amount == null
+                ? null
+                : formatMoney(sub.billing!.amount!, sub.billing?.currency ?? 'CNY'),
+            onTap: () {
+              final item = sync?.items[sub.id];
+              if (item != null) onOpenCalendar(item);
+            },
+          ),
+      ],
+    );
+
+    final notesCard = _BentoCard(
+      key: const Key('overviewSection-notes'),
+      icon: AppIcons.page,
+      title: context.t('最近笔记', 'Recent Notes'),
+      trailingLabel: context.t('全部笔记', 'All'),
+      onTrailingTap: onOpenInbox,
+      emptyText: context.t('还没有笔记页面', 'No pages yet'),
+      children: [
+        for (final page in recentPages.take(4))
+          _RecentNoteRow(
+            title: page.displayTitle,
+            preview: _notePreview(page),
+            time: relativeTime(DateTime.fromMillisecondsSinceEpoch(page.updatedAt), now: now),
+            onTap: () => onOpenPage(page),
+          ),
+      ],
+    );
+
     return PageFrame(
       pageKey: const Key('pageOverview'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CenteredHeader(
-            title: context.t('总览', 'Overview'),
-            showTitle: wide,
-            status: Text(_todayLine(now), maxLines: 1, overflow: TextOverflow.ellipsis),
-            action: wide ? createBtn : null,
-            controls: const [],
-          ),
+          if (mobileScope != null) _MobileStatusBridge(notifier: mobileScope, status: mobileStatus),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final twoCol = constraints.maxWidth >= 820;
-                final fourKpi = constraints.maxWidth >= 680;
-                final kpis = <Widget>[
-                  _KpiCard(
-                    key: const Key('overviewKpi-today'),
-                    icon: AppIcons.calendar(),
-                    accent: colors.accent,
-                    label: context.t('今日日程', 'Today'),
-                    value: '${todayOcc.length}',
-                    detail: todayOcc.isEmpty
-                        ? context.t('今日暂无安排', 'Clear schedule')
-                        : todayOcc.first.title,
-                    onTap: () => onOpenCalendarView(CalendarViewKind.month, focusToday: true),
-                  ),
-                  _KpiCard(
-                    key: const Key('overviewKpi-tasks'),
-                    icon: AppIcons.tasks(),
-                    accent: taskCounts.overdue > 0 ? colors.danger : colors.accent,
-                    label: context.t('待办任务', 'Tasks'),
-                    value: '$openTasks',
-                    detail: taskCounts.overdue > 0
-                        ? context.t('${taskCounts.overdue} 项已逾期', '${taskCounts.overdue} overdue')
-                        : context.t('今日 ${taskCounts.today} 项', '${taskCounts.today} due today'),
-                    detailColor: taskCounts.overdue > 0 ? colors.danger : null,
-                    onTap: () => onOpenTasksList(taskCounts.overdue > 0 ? SmartList.overdue : SmartList.today),
-                  ),
-                  _KpiCard(
-                    key: const Key('overviewKpi-countdowns'),
-                    icon: AppIcons.inProgress,
-                    accent: colors.isDark ? const Color(0xFFBF5AF2) : const Color(0xFFAF52DE),
-                    label: context.t('倒计时', 'Countdowns'),
-                    value: '${upcomingCountdowns.length}',
-                    detailWidget: upcomingCountdowns.isEmpty
-                        ? Text(
-                            context.t('全部 ${countdowns.length} 项', '${countdowns.length} total'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.caption.style.copyWith(color: colors.text2),
-                          )
-                        : LiveCountdownTicker(
-                            builder: (ctx, tickNow) {
-                              final nearest = upcomingCountdowns.first;
-                              final live = liveCountdown(nearest, tickNow);
-                              return Text(
-                                live == null ? nearest.title : '${nearest.title} · ${live.compactText}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppText.caption.style.copyWith(
-                                  color: colors.text2,
-                                  fontFeatures: _tabularFigures,
-                                ),
-                              );
-                            },
-                          ),
-                    onTap: () => onOpenCalendarView(CalendarViewKind.countdowns),
-                  ),
-                  _KpiCard(
-                    key: const Key('overviewKpi-subscriptions'),
-                    icon: AppIcons.bookmarkAdd,
-                    accent: colors.warning,
-                    label: context.t('周期订阅', 'Subscriptions'),
-                    value: '$activeSubCount',
-                    detail: subTotals.isEmpty
-                        ? context.t('跟踪续费与开销', 'Track renewals')
-                        : context.t(
-                            '本月 ${formatMoney(subTotals.first.thisMonthDue, subTotals.first.currency)}',
-                            'This mo ${formatMoney(subTotals.first.thisMonthDue, subTotals.first.currency)}',
-                          ),
-                    onTap: () => onOpenCalendarView(CalendarViewKind.subscriptions),
-                  ),
-                ];
-
-                final scheduleCard = _DashboardSectionCard(
-                  key: const Key('overviewSection-schedule'),
-                  title: showingUpcoming
-                      ? context.t('未来 7 天日程', 'Next 7 Days')
-                      : context.t('今日日程', "Today's Schedule"),
-                  count: scheduleOcc.length,
-                  linkLabel: context.t('查看日历', 'Calendar'),
-                  onOpenSection: () => onOpenCalendarView(CalendarViewKind.month, focusToday: true),
-                  onAdd: sync == null ? null : () => unawaited(_createCalendar(context, sync, CalendarRole.event)),
-                  emptyText: context.t('未来 7 天暂无日程安排', 'No events scheduled in the next 7 days'),
-                  children: [
-                    for (final o in scheduleOcc.take(5))
-                      _DashboardRow(
-                        stripeColor: calendarColor(o.color, o.role ?? CalendarRole.event, colors),
-                        title: o.title,
-                        subtitle: showingUpcoming
-                            ? [
-                                AppI18n.isEn ? '${shortMonthLabel(o.date.month)} ${o.date.day}' : '${o.date.month}月${o.date.day}日',
-                                o.allDay ? tr('全天', 'All day') : (o.startTime ?? ''),
-                              ].where((s) => s.isNotEmpty).join(' · ')
-                            : (o.allDay ? tr('全天', 'All day') : (o.startTime ?? '')),
-                        trailing: Text(
-                          calendarRoleLabel(o.role ?? CalendarRole.event),
-                          style: AppText.caption.style.copyWith(color: colors.text3),
-                        ),
-                        onTap: () {
-                          final item = sync?.items[o.itemId];
-                          if (item != null) onOpenCalendar(item);
-                        },
-                      ),
-                  ],
-                );
-
-                final countdownCard = _DashboardSectionCard(
-                  key: const Key('overviewSection-countdowns'),
-                  title: context.t('倒计时', 'Countdowns'),
-                  count: countdowns.length,
-                  linkLabel: context.t('全部倒计时', 'All countdowns'),
-                  onOpenSection: () => onOpenCalendarView(CalendarViewKind.countdowns),
-                  onAdd: sync == null ? null : () => unawaited(_createCalendar(context, sync, CalendarRole.countdown)),
-                  emptyText: context.t('还没有开启倒计时的项目', 'No active countdowns yet'),
-                  children: countdowns.isEmpty
-                      ? const []
-                      : [
-                          LiveCountdownTicker(
-                            builder: (ctx, tickNow) => Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (var i = 0; i < countdowns.take(4).length; i++) ...[
-                                  if (i > 0)
-                                    Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
-                                  _OverviewCountdownRow(
-                                    entry: countdowns[i],
-                                    now: tickNow,
-                                    onTap: () {
-                                      final item = sync?.items[countdowns[i].id];
-                                      if (item != null) onOpenCalendar(item);
-                                    },
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                );
-
-                final tasksCard = _DashboardSectionCard(
-                  key: const Key('overviewSection-tasks'),
-                  title: context.t('重点任务', 'Focus Tasks'),
-                  count: openTasks,
-                  linkLabel: context.t('全部任务', 'All tasks'),
-                  onOpenSection: () => onOpenTasksList(SmartList.overview),
-                  onAdd: sync == null ? null : () => unawaited(_createTask(context, sync)),
-                  emptyText: context.t('当前没有未完成任务', 'All caught up on tasks'),
-                  children: [
-                    for (final task in uniqueFocusTasks.take(5))
-                      _DashboardRow(
-                        leading: ProgressRing(value: taskProgress(task.id, byTaskId), size: 18),
-                        title: task.title.isEmpty ? tr('（无标题）', '(Untitled)') : task.title,
-                        subtitle: [
-                          if (task.dueAt != null) _dueCaption(task, now),
-                          if (task.importance != TaskImportance.none) importanceLabel(task.importance),
-                        ].join(' · '),
-                        subtitleColor: taskHealth(task.id, byTaskId) == TaskHealth.overdue ? colors.danger : null,
-                        trailing: AlignedChevron(size: 16, color: colors.text3),
-                        onTap: () {
-                          final item = sync?.items[task.id];
-                          if (item != null) onOpenTask(item);
-                        },
-                      ),
-                  ],
-                );
-
-                final subsCard = _DashboardSectionCard(
-                  key: const Key('overviewSection-subscriptions'),
-                  title: context.t('周期订阅', 'Subscriptions'),
-                  count: subscriptions.length,
-                  linkLabel: context.t('全部订阅', 'All subs'),
-                  onOpenSection: () => onOpenCalendarView(CalendarViewKind.subscriptions),
-                  onAdd: sync == null ? null : () => unawaited(_createCalendar(context, sync, CalendarRole.subscription)),
-                  emptyText: context.t('还没有记录订阅', 'No subscriptions tracked'),
-                  children: [
-                    for (final sub in subscriptions.take(4))
-                      _DashboardRow(
-                        stripeColor: calendarColor(sub.color, sub.role, colors),
-                        title: sub.title,
-                        subtitle: () {
-                          final next = subscriptionNextCharge(sub, now);
-                          final status = subscriptionStatus(sub, now);
-                          return [
-                            billingStatusLabel(status),
-                            if (next != null) tr('下次 ${formatIsoDate(next)}', 'Next ${formatIsoDate(next)}'),
-                          ].join(' · ');
-                        }(),
-                        trailing: sub.billing?.amount == null
-                            ? null
-                            : Text(
-                                formatMoney(sub.billing!.amount!, sub.billing?.currency ?? 'CNY'),
-                                style: AppText.bodyStrong.style.copyWith(
-                                  color: colors.text2,
-                                  fontFeatures: _tabularFigures,
-                                ),
-                              ),
-                        onTap: () {
-                          final item = sync?.items[sub.id];
-                          if (item != null) onOpenCalendar(item);
-                        },
-                      ),
-                  ],
-                );
-
-                final notesCard = _DashboardSectionCard(
-                  key: const Key('overviewSection-notes'),
-                  title: context.t('最近笔记', 'Recent Notes'),
-                  count: recentPages.length,
-                  linkLabel: context.t('收件箱', 'Inbox'),
-                  onOpenSection: onOpenInbox,
-                  onAdd: sync == null ? null : () => unawaited(_createPage(context, sync)),
-                  emptyText: context.t('还没有笔记页面', 'No pages yet'),
-                  children: [
-                    for (final page in recentPages.take(4))
-                      _DashboardRow(
-                        leading: Icon(
-                          AppIcons.resolvePageIcon(page.payload['icon'] as String?) ?? AppIcons.page,
-                          size: 16,
-                          color: colors.text2,
-                        ),
-                        title: page.displayTitle,
-                        trailing: Text(
-                          relativeTime(DateTime.fromMillisecondsSinceEpoch(page.updatedAt), now: now),
-                          style: AppText.caption.style.copyWith(color: colors.text3),
-                        ),
-                        onTap: () => onOpenPage(page),
-                      ),
-                  ],
-                );
-
+                final desktopBento = constraints.maxWidth >= 900;
+                final twoCol = constraints.maxWidth >= 680 && !desktopBento;
                 return ListView(
-                  padding: EdgeInsets.fromLTRB(hPad, wide ? Space.l : Space.m, hPad, Space.xxxl),
+                  padding: EdgeInsets.fromLTRB(
+                    hPad,
+                    wide ? Space.xxl : Space.l,
+                    hPad,
+                    Space.xxxl,
+                  ),
                   children: [
                     Align(
                       alignment: Alignment.topCenter,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1080),
+                        constraints: const BoxConstraints(maxWidth: 1120),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (fourKpi)
-                              Row(
-                                children: [
-                                  for (var i = 0; i < kpis.length; i++) ...[
-                                    if (i > 0) const SizedBox(width: Space.m),
-                                    Expanded(child: kpis[i]),
+                            briefingHeader,
+                            if (desktopBento) ...[
+                              IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(flex: 7, child: scheduleCard),
+                                    const SizedBox(width: Space.xl),
+                                    Expanded(flex: 5, child: countdownCard),
                                   ],
-                                ],
-                              )
-                            else
-                              Column(
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(child: kpis[0]),
-                                      const SizedBox(width: Space.s + 2),
-                                      Expanded(child: kpis[1]),
-                                    ],
-                                  ),
-                                  const SizedBox(height: Space.s + 2),
-                                  Row(
-                                    children: [
-                                      Expanded(child: kpis[2]),
-                                      const SizedBox(width: Space.s + 2),
-                                      Expanded(child: kpis[3]),
-                                    ],
-                                  ),
-                                ],
+                                ),
                               ),
-                            const SizedBox(height: Space.l),
-                            if (twoCol) ...[
+                              const SizedBox(height: Space.xl),
+                              IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Expanded(child: tasksCard),
+                                    const SizedBox(width: Space.xl),
+                                    Expanded(child: subsCard),
+                                    const SizedBox(width: Space.xl),
+                                    Expanded(child: notesCard),
+                                  ],
+                                ),
+                              ),
+                            ] else if (twoCol) ...[
+                              scheduleCard,
+                              const SizedBox(height: Space.l),
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                                      children: [
-                                        scheduleCard,
-                                        const SizedBox(height: Space.l),
-                                        tasksCard,
-                                      ],
-                                    ),
-                                  ),
+                                  Expanded(child: countdownCard),
                                   const SizedBox(width: Space.l),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                                      children: [
-                                        countdownCard,
-                                        const SizedBox(height: Space.l),
-                                        subsCard,
-                                        const SizedBox(height: Space.l),
-                                        notesCard,
-                                      ],
-                                    ),
-                                  ),
+                                  Expanded(child: tasksCard),
+                                ],
+                              ),
+                              const SizedBox(height: Space.l),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: subsCard),
+                                  const SizedBox(width: Space.l),
+                                  Expanded(child: notesCard),
                                 ],
                               ),
                             ] else ...[
-                              scheduleCard,
-                              const SizedBox(height: Space.m),
                               countdownCard,
-                              const SizedBox(height: Space.m),
+                              const SizedBox(height: Space.m + 2),
+                              scheduleCard,
+                              const SizedBox(height: Space.m + 2),
                               tasksCard,
-                              const SizedBox(height: Space.m),
+                              const SizedBox(height: Space.m + 2),
                               subsCard,
-                              const SizedBox(height: Space.m),
+                              const SizedBox(height: Space.m + 2),
                               notesCard,
                             ],
                           ],
@@ -576,205 +594,180 @@ class OverviewPage extends StatelessWidget {
     );
   }
 
-  String _dueCaption(TaskRecord task, DateTime now) {
+  String? _notePreview(Item page) {
+    final title = page.displayTitle.trim();
+    for (final raw in page.bodyText.split('\n')) {
+      final line = raw.trim();
+      if (line.isNotEmpty && line != title) return line;
+    }
+    return null;
+  }
+
+  String _shortDue(TaskRecord task, DateTime now) {
     final due = DateTime.fromMillisecondsSinceEpoch(task.dueAt!);
     final diff = daysBetween(dateOnly(now), dateOnly(due));
-    if (diff == 0) return tr('今天截止', 'Due today');
-    if (diff == 1) return tr('明天截止', 'Due tomorrow');
-    if (diff < 0) return tr('已逾期 ${-diff} 天', '${-diff}d overdue');
-    return formatIsoDate(due);
+    if (diff == 0) return tr('今天', 'Today');
+    if (diff == 1) return tr('明天', 'Tomorrow');
+    if (diff < 0) return tr('逾期 ${-diff}天', '${-diff}d late');
+    return '${due.month}/${due.day}';
   }
 }
 
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({
-    super.key,
-    required this.icon,
-    required this.accent,
-    required this.label,
-    required this.value,
-    this.detail,
-    this.detailWidget,
-    this.detailColor,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color accent;
-  final String label;
-  final String value;
-  final String? detail;
-  final Widget? detailWidget;
-  final Color? detailColor;
-  final VoidCallback onTap;
+class _MobileStatusBridge extends StatefulWidget {
+  const _MobileStatusBridge({required this.notifier, required this.status});
+  final PhoneStatusController notifier;
+  final Widget status;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.ofContext(context);
-    return SurfaceCard(
-      padding: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(Radii.card),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(Space.m + 2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 16, color: accent),
-                  const SizedBox(width: Space.xs + 2),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.caption.style.copyWith(color: colors.text2, fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                  AlignedChevron(size: 14, color: colors.text3),
-                ],
-              ),
-              const SizedBox(height: Space.s),
-              Text(
-                value,
-                maxLines: 1,
-                style: AppText.headline.style.copyWith(
-                  color: colors.text,
-                  fontSize: 24,
-                  height: 1.15,
-                  fontFeatures: _tabularFigures,
-                ),
-              ),
-              const SizedBox(height: 4),
-              detailWidget ??
-                  Text(
-                    detail ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.style.copyWith(color: detailColor ?? colors.text2),
-                  ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  State<_MobileStatusBridge> createState() => _MobileStatusBridgeState();
 }
 
-class _DashboardSectionCard extends StatelessWidget {
-  const _DashboardSectionCard({
+class _MobileStatusBridgeState extends State<_MobileStatusBridge> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.notifier.claim(this, widget.status);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _MobileStatusBridge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.notifier.updateIfOwner(this, widget.status);
+    });
+  }
+
+  @override
+  void dispose() {
+    final n = widget.notifier;
+    WidgetsBinding.instance.addPostFrameCallback((_) => n.release(this));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+class _BentoCard extends StatelessWidget {
+  const _BentoCard({
     super.key,
+    required this.icon,
     required this.title,
-    required this.count,
-    required this.linkLabel,
-    required this.onOpenSection,
-    this.onAdd,
+    this.trailingLabel,
+    this.onTrailingTap,
+    this.metaRight,
+    this.onHeaderTap,
     required this.emptyText,
     required this.children,
   });
 
+  final IconData icon;
   final String title;
-  final int count;
-  final String linkLabel;
-  final VoidCallback onOpenSection;
-  final VoidCallback? onAdd;
+  final String? trailingLabel;
+  final VoidCallback? onTrailingTap;
+  final String? metaRight;
+  final VoidCallback? onHeaderTap;
   final String emptyText;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(Space.xl, Space.l, Space.xl, Space.m),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(icon, size: 16, color: colors.text2),
+          const SizedBox(width: Space.s),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.bodyStrong.style.copyWith(color: colors.text, fontSize: 15),
+            ),
+          ),
+          if (metaRight != null)
+            Text(
+              metaRight!,
+              style: AppText.caption.style.copyWith(
+                color: colors.text3,
+                fontFeatures: _tabularFigures,
+              ),
+            ),
+          if (trailingLabel != null && onTrailingTap != null)
+            InkWell(
+              borderRadius: BorderRadius.circular(Radii.extraSmall),
+              onTap: onTrailingTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: OpticalText(
+                  trailingLabel!,
+                  style: AppText.caption.buttonStyle.copyWith(
+                    color: colors.accent,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
     return SurfaceCard(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.m, Space.s + 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Text(title, style: AppText.bodyStrong.style.copyWith(color: colors.text, fontSize: 14.5)),
-                const SizedBox(width: Space.xs + 2),
-                Text(
-                  '$count',
-                  style: AppText.caption.style.copyWith(color: colors.text3, fontFeatures: _tabularFigures),
-                ),
-                const Spacer(),
-                if (onAdd != null)
-                  IconButton(
-                    tooltip: tr('新建', 'New'),
-                    onPressed: onAdd,
-                    icon: Icon(AppIcons.add, size: 15, color: colors.text2),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size.square(26),
-                      fixedSize: const Size.square(26),
-                      padding: EdgeInsets.zero,
-                    ),
-                  ),
-                const SizedBox(width: Space.xs),
-                InkWell(
-                  borderRadius: BorderRadius.circular(Radii.extraSmall),
-                  onTap: onOpenSection,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        OpticalText(
-                          linkLabel,
-                          style: AppText.caption.buttonStyle.copyWith(color: colors.accent),
-                        ),
-                        const SizedBox(width: 1),
-                        Icon(AppIcons.chevronRight, size: 13, color: colors.accent),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: colors.separator),
+          if (onHeaderTap != null)
+            InkWell(onTap: onHeaderTap, child: header)
+          else
+            header,
           if (children.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.xl),
+              padding: const EdgeInsets.fromLTRB(Space.xl, Space.xs, Space.xl, Space.xxl),
               child: Text(
                 emptyText,
                 style: AppText.caption.style.copyWith(color: colors.text3),
               ),
             )
           else
-            for (var i = 0; i < children.length; i++) ...[
-              if (i > 0) Divider(height: 1, indent: Space.l, endIndent: Space.l, color: colors.separator),
-              children[i],
-            ],
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.s),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0) Divider(height: 1, indent: Space.xl, endIndent: Space.xl, color: colors.separator),
+                    children[i],
+                  ],
+                ],
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _DashboardRow extends StatelessWidget {
-  const _DashboardRow({
-    this.leading,
-    this.stripeColor,
+class _ScheduleRow extends StatelessWidget {
+  const _ScheduleRow({
+    required this.timeLabel,
+    required this.accentTime,
     required this.title,
     this.subtitle,
-    this.subtitleColor,
-    this.trailing,
+    required this.trailing,
     required this.onTap,
   });
 
-  final Widget? leading;
-  final Color? stripeColor;
+  final String timeLabel;
+  final bool accentTime;
   final String title;
   final String? subtitle;
-  final Color? subtitleColor;
-  final Widget? trailing;
+  final String trailing;
   final VoidCallback onTap;
 
   @override
@@ -783,72 +776,72 @@ class _DashboardRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s + 3),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (stripeColor != null)
-                SizedBox(
-                  width: 20,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8.25, vertical: 2),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: stripeColor,
-                        borderRadius: BorderRadius.circular(Radii.pill),
-                      ),
-                    ),
+        padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.m),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 52,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Text(
+                  timeLabel,
+                  maxLines: 1,
+                  style: AppText.caption.style.copyWith(
+                    color: accentTime ? colors.accent : colors.text2,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: _tabularFigures,
                   ),
-                )
-              else if (leading != null)
-                SizedBox(width: 20, child: Center(child: leading)),
-              const SizedBox(width: Space.s + 2),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.body.style.copyWith(color: colors.text),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 1),
-                      Text(
-                        subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.style.copyWith(color: subtitleColor ?? colors.text2),
-                      ),
-                    ],
-                  ],
                 ),
               ),
-              if (trailing != null) ...[
-                const SizedBox(width: Space.m),
-                Center(child: trailing!),
-              ],
-            ],
-          ),
+            ),
+            const SizedBox(width: Space.s),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.bodyStrong.style.copyWith(color: colors.text),
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.style.copyWith(color: colors.text3),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: Space.m),
+            Text(
+              trailing,
+              style: AppText.caption.style.copyWith(color: colors.text3),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _OverviewCountdownRow extends StatelessWidget {
-  const _OverviewCountdownRow({
+class _EditorialCountdownRow extends StatelessWidget {
+  const _EditorialCountdownRow({
     required this.entry,
     required this.now,
+    required this.featured,
     required this.onTap,
   });
 
   final CalendarEntry entry;
   final DateTime now;
+  final bool featured;
   final VoidCallback onTap;
 
   @override
@@ -856,28 +849,248 @@ class _OverviewCountdownRow extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final live = liveCountdown(entry, now);
     if (live == null) return const SizedBox.shrink();
-    final accent = calendarColor(entry.color, entry.role, colors);
-    return _DashboardRow(
-      stripeColor: live.isPast ? colors.text3 : accent,
-      title: entry.title,
-      subtitle: '${formatIsoDate(live.target)} · ${calendarRoleLabel(entry.role)}',
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: live.isPast ? colors.fill : accent.withValues(alpha: colors.isDark ? 0.16 : 0.10),
-          borderRadius: BorderRadius.circular(Radii.small),
-        ),
-        child: Text(
-          live.compactText,
-          maxLines: 1,
-          style: AppText.caption.style.copyWith(
-            color: live.isPast ? colors.text3 : accent,
-            fontWeight: FontWeight.w600,
-            fontFeatures: _tabularFigures,
-          ),
+    final dateStr = formatIsoDate(live.target);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.m),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.bodyStrong.style.copyWith(color: colors.text),
+                  ),
+                ),
+                const SizedBox(width: Space.s),
+                Text(
+                  dateStr,
+                  style: AppText.caption.style.copyWith(
+                    color: colors.text3,
+                    fontFeatures: _tabularFigures,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Space.xs + 2),
+            Text(
+              live.compactText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.headline.style.copyWith(
+                fontSize: featured ? 20 : 17,
+                height: 1.2,
+                fontWeight: FontWeight.w500,
+                color: live.isPast
+                    ? colors.text3
+                    : (featured ? colors.accent : colors.text),
+                fontFeatures: _tabularFigures,
+              ),
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+class _FocusTaskRow extends StatelessWidget {
+  const _FocusTaskRow({
+    required this.title,
+    required this.done,
+    this.dueLabel,
+    required this.overdue,
+    required this.isToday,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool done;
+  final String? dueLabel;
+  final bool overdue;
+  final bool isToday;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    return InkWell(
       onTap: onTap,
+      child: Stack(
+        children: [
+          if (done)
+            Positioned(
+              left: 0,
+              top: 6,
+              bottom: 6,
+              width: 3,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.success,
+                  borderRadius: const BorderRadius.horizontal(right: Radius.circular(3)),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.m - 1),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body.style.copyWith(
+                      color: done ? colors.text3 : colors.text,
+                      decoration: done ? TextDecoration.lineThrough : null,
+                      decorationColor: colors.text3,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Space.s),
+                if (done)
+                  Icon(AppIcons.check, size: 15, color: colors.success)
+                else if (dueLabel != null)
+                  Text(
+                    dueLabel!,
+                    style: AppText.caption.style.copyWith(
+                      color: overdue
+                          ? colors.danger
+                          : (isToday ? colors.accent : colors.text3),
+                      fontWeight: (overdue || isToday) ? FontWeight.w500 : FontWeight.w400,
+                      fontFeatures: _tabularFigures,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SubscriptionRow extends StatelessWidget {
+  const _SubscriptionRow({
+    required this.title,
+    required this.subtitle,
+    this.amount,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final String? amount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.m - 1),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body.style.copyWith(color: colors.text, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.caption.style.copyWith(color: colors.text3, fontFeatures: _tabularFigures),
+                  ),
+                ],
+              ),
+            ),
+            if (amount != null) ...[
+              const SizedBox(width: Space.s),
+              Text(
+                amount!,
+                style: AppText.bodyStrong.style.copyWith(
+                  color: colors.text,
+                  fontFeatures: _tabularFigures,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentNoteRow extends StatelessWidget {
+  const _RecentNoteRow({
+    required this.title,
+    this.preview,
+    required this.time,
+    required this.onTap,
+  });
+
+  final String title;
+  final String? preview;
+  final String time;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.ofContext(context);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.m - 1),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.bodyStrong.style.copyWith(color: colors.text),
+                  ),
+                ),
+                const SizedBox(width: Space.s),
+                Text(
+                  time,
+                  style: AppText.caption.style.copyWith(color: colors.text3, fontFeatures: _tabularFigures),
+                ),
+              ],
+            ),
+            if (preview != null && preview!.trim().isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                preview!.trim(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.caption.style.copyWith(color: colors.text3),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

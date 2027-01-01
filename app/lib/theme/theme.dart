@@ -194,7 +194,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: colors.isDark ? const Color(0xFF23242B) : colors.fill,
+      backgroundColor: colors.isDark ? colors.elevated : colors.fill,
       selectedColor: colors.accentContainer,
       showCheckmark: false,
       side: WidgetStateBorderSide.resolveWith((states) {
@@ -272,7 +272,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       style: OutlinedButton.styleFrom(
         foregroundColor: colors.text,
         side: BorderSide(color: colors.stroke, width: 1),
-        backgroundColor: colors.isDark ? const Color(0xFF25262E) : colors.elevated,
+        backgroundColor: colors.elevated,
         minimumSize: Size(0, buttonHeight),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         visualDensity: VisualDensity.compact,
@@ -312,14 +312,16 @@ ThemeData buildAppTheme(Brightness brightness) {
       focusedBorder: focused,
     ),
     tooltipTheme: TooltipThemeData(
-      waitDuration: const Duration(milliseconds: 380),
+      waitDuration: const Duration(milliseconds: 420),
       textStyle: AppText.caption.style.copyWith(
-        color: colors.isDark ? const Color(0xFF1D1D1F) : const Color(0xFFF5F5F7),
+        color: const Color(0xFFF3F4FA),
+        fontSize: 12,
       ),
       padding: const EdgeInsets.symmetric(horizontal: Space.s + 2, vertical: Space.xs + 1),
       decoration: BoxDecoration(
-        color: colors.isDark ? const Color(0xFFEAEAEF) : const Color(0xFF232429),
+        color: colors.isDark ? const Color(0xFF282B36) : const Color(0xFF1F222C),
         borderRadius: BorderRadius.circular(Radii.small),
+        border: colors.isDark ? Border.all(color: const Color(0xFF3A3E4E), width: 0.75) : null,
       ),
     ),
   );

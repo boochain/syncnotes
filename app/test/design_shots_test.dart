@@ -431,12 +431,12 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     expect(gap, inInclusiveRange(0, 4), reason: 'title to status gap $gap');
     _near('control group center', (r(filters).left + r(toggle).right) / 2, center);
   } else {
-    // Unified full-width 52px workspace top bar: title + inline status anchored
+    // Stitch 2-line architectural header: title + subtitle status stacked cleanly
     // at paneLeft (sidebar + 24px), controls + 新建 flush at paneRight.
     final titleRect = r(inPage(find.text('收件箱')));
     _near('title left', titleRect.left, paneLeft);
-    expect(r(status).left, greaterThan(titleRect.right));
-    _near('status vertical align', r(status).center.dy, titleRect.center.dy);
+    _near('status left', r(status).left, paneLeft);
+    expect(r(status).top, greaterThanOrEqualTo(titleRect.bottom - 1));
     _near('new button right', r(find.byKey(const Key('inboxCreate'))).right, paneRight);
   }
   if (searchBtn.evaluate().isEmpty) {
@@ -507,7 +507,7 @@ Future<void> _verifyInbox(WidgetTester tester, _Guides g) async {
     _near('sidebar search glyph left', r(find.descendant(of: search, matching: find.byType(Icon))).left, 20);
     _near('sidebar avatar left', r(find.byKey(const Key('sidebarAvatar'))).left, 10);
     _near('sidebar account name left', r(find.byKey(const Key('sidebarAccount'))).left, 50);
-    _near('页面 label left', r(find.text('页面')).left, 20);
+    _near('工作区页面 label left', r(find.text('工作区页面')).left, 20);
     _near(
       'nav label left',
       r(find.descendant(of: find.byKey(Key(ShellDestination.inbox.keyName)), matching: find.byType(Text))).left,

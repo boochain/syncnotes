@@ -619,7 +619,7 @@ class _BlockTileState extends State<BlockTile> {
     final lang = block.language.trim().isEmpty ? 'plain' : block.language.trim();
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.isDark ? const Color(0xFF1A1C22) : const Color(0xFFF7F7F9),
+        color: colors.fill,
         borderRadius: BorderRadius.circular(Radii.medium),
         border: Border.all(color: cardStroke(colors.isDark)),
       ),

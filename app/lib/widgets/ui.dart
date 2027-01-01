@@ -585,7 +585,8 @@ class StatusDot extends StatelessWidget {
   }
 }
 
-/// Icon + title + helpful copy + primary action, centered in a quiet badge.
+/// Monochrome line icon + title + helpful copy + primary action, sitting
+/// cleanly on the canvas with zero gray backing tile (Stitch DESIGN.md).
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -607,22 +608,13 @@ class EmptyState extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(Space.xxl),
+        padding: const EdgeInsets.all(Space.xxxl),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
+          constraints: const BoxConstraints(maxWidth: 380),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: baseWash(colors),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, size: 24, color: colors.text3),
-              ),
+              Icon(icon, size: 32, color: colors.text3.withValues(alpha: 0.78)),
               const SizedBox(height: Space.m),
               Text(
                 title,
@@ -630,14 +622,14 @@ class EmptyState extends StatelessWidget {
                 style: AppText.title.style.copyWith(color: colors.text),
               ),
               if (message != null) ...[
-                const SizedBox(height: Space.xs + 2),
+                const SizedBox(height: Space.s),
                 Text(
                   message!,
                   textAlign: TextAlign.center,
-                  style: AppText.body.style.copyWith(color: colors.text2),
+                  style: AppText.body.style.copyWith(color: colors.text2, height: 1.55),
                 ),
               ],
-              if (action != null) ...[const SizedBox(height: Space.l), action!],
+              if (action != null) ...[const SizedBox(height: Space.xl), action!],
             ],
           ),
         ),
@@ -1238,14 +1230,18 @@ class CenteredHeader extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final inlineToolbar = controlRow != null && constraints.maxWidth >= 680;
-        final inlineStatus = constraints.maxWidth >= 560;
         final titleWidget = showTitle
             ? Text(
                 title,
                 key: titleKey,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.title.style.copyWith(color: colors.text, letterSpacing: -0.15),
+                style: AppText.headline.style.copyWith(
+                  color: colors.text,
+                  fontSize: 20,
+                  height: 1.25,
+                  letterSpacing: -0.2,
+                ),
               )
             : null;
         final statusWidget = DefaultTextStyle.merge(
@@ -1255,24 +1251,15 @@ class CenteredHeader extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           child: status,
         );
-        final Widget titleBlock = inlineStatus && titleWidget != null
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Flexible(flex: 0, child: titleWidget),
-                  const SizedBox(width: Space.m),
-                  Expanded(child: statusWidget),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ?titleWidget,
-                  if (titleWidget != null) const SizedBox(height: 1),
-                  statusWidget,
-                ],
-              );
+        final Widget titleBlock = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ?titleWidget,
+            if (titleWidget != null) const SizedBox(height: 2),
+            statusWidget,
+          ],
+        );
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1282,17 +1269,17 @@ class CenteredHeader extends StatelessWidget {
               decoration: BoxDecoration(
                 color: overWall
                     ? Colors.transparent
-                    : colors.background.withValues(alpha: colors.isDark ? 0.65 : 0.78),
-                border: Border(bottom: BorderSide(color: colors.separator)),
+                    : colors.canvas,
+                border: Border(bottom: BorderSide(color: colors.separator.withValues(alpha: 0.72))),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 52),
+                    constraints: const BoxConstraints(minHeight: 60),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: PageInsets.desktop, vertical: 8),
+                      padding: const EdgeInsets.fromLTRB(PageInsets.desktop, 12, PageInsets.desktop, 10),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -1305,7 +1292,7 @@ class CenteredHeader extends StatelessWidget {
                               child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: controlRow),
                             ),
                           ],
-                          if (action != null) ...[const SizedBox(width: Space.s), action!],
+                          if (action != null) ...[const SizedBox(width: Space.s + 2), action!],
                         ],
                       ),
                     ),

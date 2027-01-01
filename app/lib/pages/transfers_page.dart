@@ -20,6 +20,8 @@ import '../widgets/stage.dart';
 import '../widgets/ui.dart';
 import 'inbox_actions.dart';
 
+const _tabularFigures = <FontFeature>[FontFeature.tabularFigures()];
+
 class TransfersPage extends StatefulWidget {
   const TransfersPage({super.key});
 
@@ -241,7 +243,7 @@ class _TransfersPageState extends State<TransfersPage> {
                     icon: AppIcons.transfers(),
                     title: context.t('还没有文件', 'No files yet'),
                     message: context.t(
-                      '选择文件即可直接上传，也可以把文件直接拖进窗口或从手机系统分享发送。',
+                      '点击上传选择文件，或直接将文件拖入窗口即可加密断点续传。',
                       'Pick files to upload directly, drag files into the window, or share from another app.',
                     ),
                     action: sync == null
@@ -253,60 +255,112 @@ class _TransfersPageState extends State<TransfersPage> {
                           ),
                     tint: 'file',
                   )
-                : ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      hPad,
-                      wide ? Space.l : Space.m,
-                      hPad,
-                      Space.xxl,
-                    ),
-                    children: [
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 760),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (issues.isNotEmpty)
-                                _IssueBanner(
-                                  issues: issues,
-                                  hasFailed: failedCount > 0,
-                                  isOffline: sync?.status == SyncStatus.offline,
-                                  onRetryAll: sync?.retryAllTransfers,
-                                  onReconnect: sync == null
-                                      ? null
-                                      : () => unawaited(sync.reconnect(manual: true)),
-                                ),
-                              if (active.isNotEmpty)
-                                SectionCard(
-                                  title: context.t(
-                                    '进行中 · ${active.length}',
-                                    'In progress · ${active.length}',
-                                  ),
-                                  footer: files.isEmpty ? transferFooter : null,
-                                  children: [
-                                    for (final job in active)
-                                      _jobTile(context, colors, sync, job),
-                                  ],
-                                ),
-                              if (files.isNotEmpty)
-                                SectionCard(
-                                  title: context.t(
-                                    '已同步文件 · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
-                                    'Files · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
-                                  ),
-                                  footer: transferFooter,
-                                  children: [
-                                    for (final file in files)
-                                      _fileTile(context, colors, sync, file),
-                                  ],
-                                ),
-                            ],
-                          ),
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final gridTwoCol = constraints.maxWidth >= 780;
+                      return ListView(
+                        padding: EdgeInsets.fromLTRB(
+                          hPad,
+                          wide ? Space.l : Space.m,
+                          hPad,
+                          Space.xxl,
                         ),
-                      ),
-                    ],
+                        children: [
+                          Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 960),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (issues.isNotEmpty)
+                                    _IssueBanner(
+                                      issues: issues,
+                                      hasFailed: failedCount > 0,
+                                      isOffline: sync?.status == SyncStatus.offline,
+                                      onRetryAll: sync?.retryAllTransfers,
+                                      onReconnect: sync == null
+                                          ? null
+                                          : () => unawaited(sync.reconnect(manual: true)),
+                                    ),
+                                  if (active.isNotEmpty)
+                                    SectionCard(
+                                      title: context.t(
+                                        '进行中 · ${active.length}',
+                                        'In progress · ${active.length}',
+                                      ),
+                                      footer: files.isEmpty ? transferFooter : null,
+                                      children: [
+                                        for (final job in active)
+                                          _jobTile(context, colors, sync, job),
+                                      ],
+                                    ),
+                                  if (files.isNotEmpty) ...[
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.s + 2),
+                                      child: Row(
+                                        children: [
+                                          Text(
+                                            context.t(
+                                              '已同步文件 · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
+                                              'Synced Files · ${files.length}${totalBytes > 0 ? ' · ${formatFileSize(totalBytes)}' : ''}',
+                                            ),
+                                            style: AppText.label.style.copyWith(
+                                              color: colors.text3,
+                                              fontFeatures: _tabularFigures,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (gridTwoCol)
+                                      Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (var i = 0; i < files.length; i += 2) ...[
+                                            if (i > 0) const SizedBox(height: Space.m),
+                                            IntrinsicHeight(
+                                              child: Row(
+                                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                                children: [
+                                                  Expanded(child: _fileCard(context, colors, sync, files[i])),
+                                                  const SizedBox(width: Space.m),
+                                                  Expanded(
+                                                    child: i + 1 < files.length
+                                                        ? _fileCard(context, colors, sync, files[i + 1])
+                                                        : const SizedBox.shrink(),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      )
+                                    else
+                                      Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (var i = 0; i < files.length; i++) ...[
+                                            if (i > 0) const SizedBox(height: Space.s + 2),
+                                            _fileCard(context, colors, sync, files[i]),
+                                          ],
+                                        ],
+                                      ),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(Space.xs, Space.m, Space.xs, 0),
+                                      child: Text(
+                                        transferFooter,
+                                        style: AppText.caption.style.copyWith(color: colors.text3),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
           ),
         ],
@@ -377,11 +431,12 @@ class _TransfersPageState extends State<TransfersPage> {
           ClipRRect(
             borderRadius: BorderRadius.circular(Radii.pill),
             child: LinearProgressIndicator(
-              minHeight: 4,
+              minHeight: 3.5,
+              backgroundColor: colors.fill,
               value: job.total == 0 && job.phase == TransferPhase.active
                   ? null
                   : job.fraction,
-              color: job.phase == TransferPhase.error ? colors.danger : null,
+              color: job.phase == TransferPhase.error ? colors.danger : colors.accentFill,
             ),
           ),
           const SizedBox(height: Space.xs),
@@ -401,6 +456,7 @@ class _TransfersPageState extends State<TransfersPage> {
               color: job.phase == TransferPhase.error
                   ? colors.danger
                   : colors.text2,
+              fontFeatures: _tabularFigures,
             ),
           ),
         ],
@@ -408,7 +464,7 @@ class _TransfersPageState extends State<TransfersPage> {
     );
   }
 
-  Widget _fileTile(
+  Widget _fileCard(
     BuildContext context,
     AppColors colors,
     SyncController? sync,
@@ -438,190 +494,237 @@ class _TransfersPageState extends State<TransfersPage> {
       'heic',
       'bmp',
     }.contains(ext);
-    return ItemRowContent(
+
+    final actionTextStyle = AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5);
+    final compactTextBtn = TextButton.styleFrom(
+      minimumSize: const Size(0, 28),
+      padding: FontTokens.buttonOpticalPadding(8),
+      textStyle: actionTextStyle,
+    );
+    final compactOutlineBtn = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 28),
+      padding: FontTokens.buttonOpticalPadding(10),
+      textStyle: actionTextStyle,
+    );
+
+    return SurfaceCard(
       key: Key('transfer-${file.id}'),
-      lead: LeadIcon(icon: image ? AppIcons.image : typeIcon('file')),
-      title: Text(
-        name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: RowText.title(context).copyWith(color: colors.text),
-      ),
-      titleTrailing: [
-        if (ready && activeDownload != null) ...[
-          const SizedBox(width: Space.xs),
-          TextButton(
-            key: Key('transfer-cancel-file-${file.id}'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 28),
-              padding: FontTokens.buttonOpticalPadding(8),
-              textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
-            ),
-            onPressed: sync == null ? null : () => sync.cancelTransfer(activeDownload.id),
-            child: Text(context.t('取消', 'Cancel')),
-          ),
-        ] else if (ready) ...[
-          if (kIsWeb) ...[
-            const SizedBox(width: Space.xs),
-            OutlinedButton.icon(
-              key: Key('transfer-open-${file.id}'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 28),
-                padding: FontTokens.buttonOpticalPadding(10),
-                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
-              ),
-              onPressed: sync == null
-                  ? null
-                  : () async {
-                      final res = await sync.saveFileToDevice(file, directToDownloads: true);
-                      if (context.mounted) {
-                        showFileSaveSnackBar(context, sync, file, res);
-                      }
-                    },
-              icon: Icon(AppIcons.download, size: 14),
-              label: Text(context.t('下载', 'Download')),
-            ),
-          ] else ...[
-            const SizedBox(width: Space.xs),
-            OutlinedButton.icon(
-              key: Key('transfer-download-${file.id}'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 28),
-                padding: FontTokens.buttonOpticalPadding(9),
-                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
-              ),
-              onPressed: sync == null
-                  ? null
-                  : () async {
-                      final res = await sync.saveFileToDevice(file, directToDownloads: true);
-                      if (context.mounted) {
-                        showFileSaveSnackBar(context, sync, file, res);
-                      }
-                    },
-              icon: Icon(AppIcons.download, size: 14),
-              label: Text(context.t('下载', 'Download')),
-            ),
-            if (supportsDesktopSaveDialog) ...[
-              const SizedBox(width: 4),
-              TextButton(
-                key: Key('transfer-save-${file.id}'),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 28),
-                  padding: FontTokens.buttonOpticalPadding(8),
-                  textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+      padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, Space.m),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  image ? AppIcons.image : typeIcon('file'),
+                  size: 20,
+                  color: colors.text2,
                 ),
-                onPressed: sync == null
-                    ? null
-                    : () async {
-                        final res = await sync.saveFileToDevice(file, directToDownloads: false);
-                        if (context.mounted) {
-                          showFileSaveSnackBar(context, sync, file, res);
-                        }
-                      },
-                child: Text(context.t('另存为', 'Save as')),
+              ),
+              const SizedBox(width: Space.m),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodyStrong.style.copyWith(
+                        color: colors.text,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      [
+                        if (size.isNotEmpty) size,
+                        if (ext.isNotEmpty) ext.toUpperCase(),
+                        if (file.pending) context.t('待同步', 'Pending sync'),
+                        if (ready)
+                          cached
+                              ? context.t('本地已缓存', 'Cached locally')
+                              : context.t('仅云端存储', 'Cloud only')
+                        else
+                          context.t('上次未传完', 'Upload incomplete'),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.caption.style.copyWith(
+                        color: ready ? colors.text3 : colors.warning,
+                        fontFeatures: _tabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: Space.s),
+              Tooltip(
+                message: !ready
+                    ? context.t('上次未传完', 'Upload incomplete')
+                    : cached
+                        ? context.t('本地已缓存', 'Cached locally')
+                        : context.t('仅云端存储', 'Cloud only'),
+                child: Icon(
+                  !ready
+                      ? AppIcons.overdue
+                      : cached
+                          ? AppIcons.checkCircleOutline
+                          : AppIcons.transfers(),
+                  size: 16,
+                  color: !ready
+                      ? colors.warning
+                      : cached
+                          ? colors.success
+                          : colors.text3,
+                ),
               ),
             ],
-            const SizedBox(width: 4),
-            TextButton(
-              key: Key('transfer-open-${file.id}'),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 28),
-                padding: FontTokens.buttonOpticalPadding(8),
-                textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
+          ),
+          if (activeDownload != null) ...[
+            const SizedBox(height: Space.m),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(Radii.pill),
+              child: LinearProgressIndicator(
+                minHeight: 3.5,
+                backgroundColor: colors.fill,
+                color: colors.accentFill,
+                value: activeDownload.total == 0 && activeDownload.phase == TransferPhase.active
+                    ? null
+                    : activeDownload.fraction,
               ),
-              onPressed: sync == null
-                  ? null
-                  : () async {
-                      final message = await sync.openSavedFile(file);
-                      if (message != null && context.mounted) {
-                        ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
-                      }
-                    },
-              child: Text(context.t('打开', 'Open')),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              [
+                activeDownload.phase == TransferPhase.queued
+                    ? context.t('排队等待下载', 'Queued')
+                    : context.t('下载中', 'Downloading'),
+                if (dlPct.isNotEmpty) dlPct,
+                if (activeDownload.total > 0)
+                  '${formatFileSize(activeDownload.done)} / ${formatFileSize(activeDownload.total)}',
+                if (dlRate.isNotEmpty) dlRate,
+                if (dlEta.isNotEmpty) dlEta,
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.caption.style.copyWith(
+                color: colors.accent,
+                fontFeatures: _tabularFigures,
+              ),
             ),
           ],
-        ] else if (sync != null) ...[
-          const SizedBox(width: Space.xs),
-          OutlinedButton.icon(
-            key: Key('transfer-attach-${file.id}'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 28),
-              padding: FontTokens.buttonOpticalPadding(10),
-              textStyle: AppText.bodyStrong.buttonStyle.copyWith(fontSize: 12.5),
-            ),
-            onPressed: () async {
-              final msg = await sync.reattachFileBytes(file);
-              if (msg != null && context.mounted) {
-                ScaffoldMessenger.maybeOf(
-                  context,
-                )?.showSnackBar(SnackBar(content: Text(msg)));
-              }
-            },
-            icon: Icon(AppIcons.upload, size: 14),
-            label: Text(context.t('重新上传', 'Re-upload')),
-          ),
-          const SizedBox(width: 2),
-          IconButton(
-            key: Key('transfer-delete-${file.id}'),
-            tooltip: context.t('移入回收站', 'Move to Trash'),
-            iconSize: 15,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            padding: EdgeInsets.zero,
-            onPressed: () => sync.trashItem(file.id),
-            icon: Icon(AppIcons.trash(), color: colors.text3),
-          ),
-        ],
-      ],
-      secondary: activeDownload != null
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 5),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(Radii.pill),
-                  child: LinearProgressIndicator(
-                    minHeight: 3.5,
-                    value: activeDownload.total == 0 && activeDownload.phase == TransferPhase.active
+          const SizedBox(height: Space.m),
+          Divider(height: 1, color: colors.separator),
+          const SizedBox(height: Space.s),
+          Row(
+            children: [
+              const Spacer(),
+              if (ready && activeDownload != null)
+                TextButton(
+                  key: Key('transfer-cancel-file-${file.id}'),
+                  style: compactTextBtn,
+                  onPressed: sync == null ? null : () => sync.cancelTransfer(activeDownload.id),
+                  child: Text(context.t('取消', 'Cancel')),
+                )
+              else if (ready) ...[
+                if (kIsWeb)
+                  OutlinedButton.icon(
+                    key: Key('transfer-open-${file.id}'),
+                    style: compactOutlineBtn,
+                    onPressed: sync == null
                         ? null
-                        : activeDownload.fraction,
+                        : () async {
+                            final res = await sync.saveFileToDevice(file, directToDownloads: true);
+                            if (context.mounted) {
+                              showFileSaveSnackBar(context, sync, file, res);
+                            }
+                          },
+                    icon: Icon(AppIcons.download, size: 14),
+                    label: Text(context.t('下载', 'Download')),
+                  )
+                else ...[
+                  TextButton(
+                    key: Key('transfer-open-${file.id}'),
+                    style: compactTextBtn,
+                    onPressed: sync == null
+                        ? null
+                        : () async {
+                            final message = await sync.openSavedFile(file);
+                            if (message != null && context.mounted) {
+                              ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
+                            }
+                          },
+                    child: Text(context.t('打开', 'Open')),
                   ),
+                  if (supportsDesktopSaveDialog) ...[
+                    const SizedBox(width: 4),
+                    TextButton(
+                      key: Key('transfer-save-${file.id}'),
+                      style: compactTextBtn,
+                      onPressed: sync == null
+                          ? null
+                          : () async {
+                              final res = await sync.saveFileToDevice(file, directToDownloads: false);
+                              if (context.mounted) {
+                                showFileSaveSnackBar(context, sync, file, res);
+                              }
+                            },
+                      child: Text(context.t('另存为', 'Save as')),
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  OutlinedButton.icon(
+                    key: Key('transfer-download-${file.id}'),
+                    style: compactOutlineBtn,
+                    onPressed: sync == null
+                        ? null
+                        : () async {
+                            final res = await sync.saveFileToDevice(file, directToDownloads: true);
+                            if (context.mounted) {
+                              showFileSaveSnackBar(context, sync, file, res);
+                            }
+                          },
+                    icon: Icon(AppIcons.download, size: 14),
+                    label: Text(context.t('下载', 'Download')),
+                  ),
+                ],
+              ] else if (sync != null) ...[
+                OutlinedButton.icon(
+                  key: Key('transfer-attach-${file.id}'),
+                  style: compactOutlineBtn,
+                  onPressed: () async {
+                    final msg = await sync.reattachFileBytes(file);
+                    if (msg != null && context.mounted) {
+                      ScaffoldMessenger.maybeOf(
+                        context,
+                      )?.showSnackBar(SnackBar(content: Text(msg)));
+                    }
+                  },
+                  icon: Icon(AppIcons.upload, size: 14),
+                  label: Text(context.t('重新上传', 'Re-upload')),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  [
-                    activeDownload.phase == TransferPhase.queued
-                        ? context.t('排队等待下载', 'Queued')
-                        : context.t('下载中', 'Downloading'),
-                    if (dlPct.isNotEmpty) dlPct,
-                    if (activeDownload.total > 0)
-                      '${formatFileSize(activeDownload.done)} / ${formatFileSize(activeDownload.total)}',
-                    if (dlRate.isNotEmpty) dlRate,
-                    if (dlEta.isNotEmpty) dlEta,
-                  ].join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: RowText.secondary(context).copyWith(color: colors.accent),
+                const SizedBox(width: 4),
+                IconButton(
+                  key: Key('transfer-delete-${file.id}'),
+                  tooltip: context.t('移入回收站', 'Move to Trash'),
+                  iconSize: 15,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => sync.trashItem(file.id),
+                  icon: Icon(AppIcons.trash(), color: colors.text3),
                 ),
               ],
-            )
-          : Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                [
-                  if (size.isNotEmpty) size,
-                  if (file.pending) context.t('待同步', 'Pending sync'),
-                  if (ext.isNotEmpty) ext.toUpperCase(),
-                  if (cached) context.t('已缓存', 'Cached'),
-                  if (!ready) context.t('上次未传完', 'Upload incomplete'),
-                ].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: RowText.secondary(context).copyWith(
-                  color: ready ? colors.text2 : colors.warning,
-                ),
-              ),
-            ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

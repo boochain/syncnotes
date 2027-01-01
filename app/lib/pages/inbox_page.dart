@@ -817,8 +817,8 @@ class _ComposerState extends State<_Composer> {
     final ready = widget.controller.text.trim().isNotEmpty && !widget.sending;
     return FrostedBar(
       focused: focused,
-      borderRadius: BorderRadius.circular(14),
-      padding: const EdgeInsets.all(5),
+      borderRadius: BorderRadius.circular(Radii.card + 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       child: Row(
         children: [
           PopupMenuButton<String>(
@@ -828,18 +828,15 @@ class _ComposerState extends State<_Composer> {
             offset: const Offset(0, -(4 * 42.0 + 16 + 8)),
             onSelected: widget.onCreate,
             itemBuilder: (context) => createMenuEntries(context: context, fileFirst: true),
-            child: Container(
+            child: SizedBox(
               width: btnSize,
               height: btnSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: baseWash(colors),
-                borderRadius: BorderRadius.circular(Radii.small),
+              child: Center(
+                child: Icon(AppIcons.add, size: wide ? 18 : 20, color: colors.text2),
               ),
-              child: Icon(AppIcons.add, size: wide ? 17 : 19, color: colors.text2),
             ),
           ),
-          const SizedBox(width: Space.s),
+          const SizedBox(width: Space.xs),
           Expanded(
             child: TextField(
               key: const Key('inboxComposer'),
@@ -875,7 +872,7 @@ class _ComposerState extends State<_Composer> {
             message: context.t('发送 (Enter)', 'Send (Enter)'),
             child: Material(
               color: ready ? colors.accentFill : baseWash(colors),
-              borderRadius: BorderRadius.circular(Radii.small),
+              borderRadius: BorderRadius.circular(Radii.pill),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const Key('inboxSend'),
@@ -888,7 +885,7 @@ class _ComposerState extends State<_Composer> {
                           padding: const EdgeInsets.all(8),
                           child: CircularProgressIndicator(strokeWidth: 2, color: colors.text3),
                         )
-                      : Icon(AppIcons.send, size: wide ? 16 : 18, color: ready ? colors.onAccent : colors.text3),
+                      : Icon(AppIcons.send, size: wide ? 15 : 17, color: ready ? colors.onAccent : colors.text3),
                 ),
               ),
             ),
@@ -1636,6 +1633,7 @@ class _InboxRow extends StatelessWidget {
                     style: AppText.caption.style.copyWith(
                       color: unread ? colors.accent : colors.text3,
                       fontWeight: unread ? FontWeight.w500 : null,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -2081,6 +2079,7 @@ class _UploadingRow extends StatelessWidget {
     final m = Metrics.of(context);
     final isError = job.phase == TransferPhase.error;
     final rate = formatRate(job.bytesPerSecond);
+    final eta = formatEta(job.etaSeconds);
     final pct = job.total > 0 ? '${(job.fraction * 100).round()}%' : '';
     final statusText = switch (job.phase) {
       TransferPhase.queued => sync?.status == SyncStatus.offline
@@ -2089,7 +2088,9 @@ class _UploadingRow extends StatelessWidget {
       TransferPhase.active => [
         context.t('上传中', 'Uploading'),
         if (pct.isNotEmpty) pct,
+        if (job.total > 0) '${formatFileSize(job.done)} / ${formatFileSize(job.total)}',
         if (rate.isNotEmpty) rate,
+        if (eta.isNotEmpty) eta,
       ].join(' · '),
       TransferPhase.error => diagnoseTransferError(job.error),
       TransferPhase.done => context.t('已完成', 'Completed'),
@@ -2133,25 +2134,27 @@ class _UploadingRow extends StatelessWidget {
           secondary: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               ClipRRect(
                 borderRadius: BorderRadius.circular(Radii.pill),
                 child: LinearProgressIndicator(
                   minHeight: 3.5,
+                  backgroundColor: colors.fill,
                   value: job.total == 0 && job.phase == TransferPhase.active ? null : job.fraction,
-                  color: isError ? colors.danger : null,
+                  color: isError ? colors.danger : colors.accentFill,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               Text(
                 [
                   statusText,
-                  if (job.total > 0) formatFileSize(job.total),
+                  if (job.phase != TransferPhase.active && job.total > 0) formatFileSize(job.total),
                 ].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: RowText.secondary(context).copyWith(
                   color: isError ? colors.danger : colors.text2,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ],

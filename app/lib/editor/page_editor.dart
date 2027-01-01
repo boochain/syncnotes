@@ -1532,7 +1532,10 @@ class PageEditorState extends State<PageEditor> {
       key: const Key('editorStats'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: AppText.caption.style.copyWith(color: colors.text3),
+      style: AppText.caption.style.copyWith(
+        color: colors.text3,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     );
     final narrow = MediaQuery.sizeOf(context).width < 560;
     if (narrow) {
@@ -1897,21 +1900,19 @@ class PageEditorState extends State<PageEditor> {
                     builder: (iconCtx) => InkWell(
                       key: const Key('pageIcon'),
                       onTap: () => unawaited(_pickEmoji(anchor: globalRectOf(iconCtx))),
-                      borderRadius: BorderRadius.circular(Radii.medium),
+                      borderRadius: BorderRadius.circular(Radii.small),
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: Space.s),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: colors.fill,
-                            borderRadius: BorderRadius.circular(Radii.medium),
-                          ),
-                          child: Icon(
-                            AppIcons.resolvePageIcon(doc.icon) ?? AppIcons.page,
-                            size: 26,
-                            color: colors.text2,
+                        child: SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Icon(
+                              AppIcons.resolvePageIcon(doc.icon) ?? AppIcons.page,
+                              size: 28,
+                              color: colors.text2,
+                            ),
                           ),
                         ),
                       ),

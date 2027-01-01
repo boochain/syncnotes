@@ -143,8 +143,9 @@ class AppSidebar extends StatelessWidget {
                   ],
                 ),
               ),
+              Divider(height: 1, indent: hPad, endIndent: hPad, color: colors.separator.withValues(alpha: 0.75)),
               Padding(
-                padding: EdgeInsets.fromLTRB(hPad, Space.xs, hPad, 0),
+                padding: EdgeInsets.fromLTRB(hPad, Space.s, hPad, 0),
                 child: Column(children: [for (final dest in _secondary) _row(context, colors, dest)]),
               ),
               _utilities(context, colors),
@@ -324,7 +325,7 @@ class AppSidebar extends StatelessWidget {
                   SizedBox(width: wide ? Space.s + 2 : Space.m),
                   Expanded(
                     child: OpticalText(
-                      context.t('搜索…', 'Search…'),
+                      context.t('搜索工作区…', 'Search workspace…'),
                       style: AppText.body.buttonStyle.copyWith(color: colors.text3, fontSize: 13),
                     ),
                   ),
@@ -345,7 +346,7 @@ class AppSidebar extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              context.t('页面', 'Pages'),
+              context.t('工作区页面', 'Pages'),
               style: AppText.label.style.copyWith(color: colors.text3),
             ),
           ),
@@ -479,7 +480,7 @@ class AppSidebar extends StatelessWidget {
       child: Icon(
         iconFor(dest, filled: on),
         size: m.navIcon,
-        color: on ? colors.accentFill : colors.text2,
+        color: on ? colors.accent : colors.text2,
       ),
     );
     Widget? badge;
@@ -535,7 +536,7 @@ class AppSidebar extends StatelessWidget {
                   child: OpticalText(
                     dest.label,
                     style: (wide ? (on ? AppText.bodyStrong : AppText.body) : AppText.bodyStrong).buttonStyle.copyWith(
-                      color: wide || on ? colors.text : colors.text2,
+                      color: on ? colors.onAccentContainer : (wide ? colors.text : colors.text2),
                       fontSize: wide ? 13.5 : 14,
                     ),
                   ),
@@ -671,7 +672,7 @@ class _NavSurfaceState extends State<_NavSurface> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final keyboardFocus = FocusVisible.keyboard.value;
     final bg = widget.selected
-        ? (widget.pillSelected ? colors.accentContainer : (colors.isDark ? colors.elevated : colors.background))
+        ? colors.accentContainer
         : (_hover ? colors.hover : Colors.transparent);
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -683,9 +684,6 @@ class _NavSurfaceState extends State<_NavSurface> {
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(widget.radius),
-          boxShadow: widget.selected && !colors.isDark && !widget.pillSelected
-              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 3, offset: const Offset(0, 1))]
-              : null,
         ),
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(widget.radius),

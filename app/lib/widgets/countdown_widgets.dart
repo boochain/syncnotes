@@ -2,14 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../calendar/colors.dart';
 import '../calendar/countdown.dart';
 import '../calendar/dates.dart';
 import '../calendar/model.dart';
 import '../l10n/strings.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
-import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import 'ui.dart';
@@ -78,8 +76,8 @@ String _targetCaption(CalendarEntry entry, LiveCountdown live) {
   return '$dateStr $hh:$mm';
 }
 
-/// Compact live preview displayed inside [CalendarEditor] once the countdown
-/// toggle is turned on.
+/// Inline live preview displayed inside [CalendarEditor] once the countdown
+/// toggle is turned on (flat tonal strip with zero nested card border).
 class CountdownEditorPreview extends StatelessWidget {
   const CountdownEditorPreview({super.key, required this.entry});
 
@@ -88,30 +86,26 @@ class CountdownEditorPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    final accent = calendarColor(entry.color, entry.role, colors);
     return LiveCountdownTicker(
       builder: (context, now) {
         final live = liveCountdown(entry, now);
         if (live == null) return const SizedBox.shrink();
-        return Container(
+        return Padding(
           key: const Key('calendarCountdownPreview'),
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: colors.fill,
-            borderRadius: BorderRadius.circular(Radii.small),
-            border: Border.all(color: colors.separator),
-          ),
-          child: Stack(
+          padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.m),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 3.5,
-                child: ColoredBox(color: live.isPast ? colors.text3 : accent),
+              Container(
+                width: 3,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: live.isPast ? colors.text3 : colors.accent,
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Space.m + 3.5, Space.s + 2, Space.m, Space.s + 2),
+              const SizedBox(width: Space.m),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -120,17 +114,21 @@ class CountdownEditorPreview extends StatelessWidget {
                       live.compactText,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.bodyStrong.style.copyWith(
-                        color: live.isPast ? colors.text2 : colors.text,
+                      style: AppText.title.style.copyWith(
+                        fontSize: 17,
+                        color: live.isPast ? colors.text2 : colors.accent,
                         fontFeatures: _tabularFigures,
                       ),
                     ),
-                    const SizedBox(height: 1),
+                    const SizedBox(height: 2),
                     Text(
                       _targetCaption(entry, live),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.caption.style.copyWith(color: colors.text3),
+                      style: AppText.caption.style.copyWith(
+                        color: colors.text3,
+                        fontFeatures: _tabularFigures,
+                      ),
                     ),
                   ],
                 ),
@@ -229,58 +227,51 @@ class _HomeCountdownRow extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final live = liveCountdown(entry, now);
     if (live == null) return const SizedBox.shrink();
-    final accent = calendarColor(entry.color, entry.role, colors);
     return Builder(
       builder: (rowCtx) => InkWell(
         key: Key('homeCountdown-${entry.id}'),
         borderRadius: BorderRadius.circular(Radii.small),
         onTap: () => onOpen(entry, rowCtx),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs + 2),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 18,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 7.25, vertical: 2),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: live.isPast ? colors.text3 : accent,
-                        borderRadius: BorderRadius.circular(Radii.pill),
-                      ),
+          padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.s),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodyStrong.style.copyWith(color: colors.text),
                     ),
                   ),
-                ),
-                const SizedBox(width: Space.s),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.bodyStrong.style.copyWith(color: colors.text),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        live.compactText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.style.copyWith(
-                          color: live.isPast ? colors.text3 : accent,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: _tabularFigures,
-                        ),
-                      ),
-                    ],
+                  const SizedBox(width: Space.s),
+                  Text(
+                    formatIsoDate(live.target),
+                    style: AppText.caption.style.copyWith(
+                      color: colors.text3,
+                      fontFeatures: _tabularFigures,
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                live.compactText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.title.style.copyWith(
+                  fontSize: 15.5,
+                  height: 1.2,
+                  color: live.isPast ? colors.text3 : colors.accent,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: _tabularFigures,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -343,8 +334,7 @@ class _CountdownFullPageState extends State<CountdownFullPage> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final showRail = constraints.maxWidth >= 820;
-        final wideCard = constraints.maxWidth >= (showRail ? 860 : 620);
+        final wideCard = constraints.maxWidth >= 620;
         return LiveCountdownTicker(
           builder: (context, now) {
             final upcomingList = <CalendarEntry>[];
@@ -378,17 +368,10 @@ class _CountdownFullPageState extends State<CountdownFullPage> {
             }
 
             String statusTitle(_CountdownStatusFilter s) => switch (s) {
-              _CountdownStatusFilter.all => tr('全部倒计时', 'All'),
+              _CountdownStatusFilter.all => tr('全部', 'All'),
               _CountdownStatusFilter.upcoming => tr('进行中', 'Upcoming'),
               _CountdownStatusFilter.past => tr('已过', 'Elapsed'),
               _CountdownStatusFilter.pinned => tr('已置顶', 'Pinned'),
-            };
-
-            IconData statusIcon(_CountdownStatusFilter s) => switch (s) {
-              _CountdownStatusFilter.all => AppIcons.overview,
-              _CountdownStatusFilter.upcoming => AppIcons.inProgress,
-              _CountdownStatusFilter.past => AppIcons.checkCircleOutline,
-              _CountdownStatusFilter.pinned => AppIcons.pin,
             };
 
             int statusCount(_CountdownStatusFilter s) => switch (s) {
@@ -464,251 +447,93 @@ class _CountdownFullPageState extends State<CountdownFullPage> {
                                 statusSummary,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppText.caption.style.copyWith(color: colors.text2),
+                                style: AppText.caption.style.copyWith(color: colors.text3, fontFeatures: _tabularFigures),
                               ),
                             ),
                             sortBtn,
                           ],
                         ),
                       ),
-                      for (final e in visible)
+                      for (var i = 0; i < visible.length; i++)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: Space.s + 2),
+                          padding: const EdgeInsets.only(bottom: Space.m),
                           child: _CountdownPageCard(
-                            entry: e,
+                            entry: visible[i],
                             now: now,
                             wide: wideCard,
+                            featured: i == 0 && !(liveCountdown(visible[i], now)?.isPast ?? false),
                             onOpen: widget.onOpen,
                           ),
                         ),
                     ],
                   );
 
-            if (showRail) {
-              return KeyedSubtree(
-                key: const Key('calendarCountdowns'),
-                child: Row(
+            // Unified single-column calm filter bar (eliminates double-sidebar
+            // crowding on desktop while keeping all filter keys reachable).
+            return Align(
+              key: const Key('calendarCountdowns'),
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(
-                      width: 184,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: Space.l),
-                        child: ListView(
-                          padding: const EdgeInsets.only(bottom: Space.xl),
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(Space.s + 2, 0, Space.s, Space.xs + 2),
-                              child: Text(
-                                tr('倒计时筛选', 'Status'),
-                                style: AppText.label.style.copyWith(color: colors.text3),
-                              ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Space.m),
+                      child: Wrap(
+                        spacing: Space.m,
+                        runSpacing: Space.s,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          PillSegmented<_CountdownStatusFilter>(
+                            dense: true,
+                            selected: _status,
+                            onChanged: (v) => setState(() => _status = v),
+                            segments: [
+                              for (final s in _CountdownStatusFilter.values)
+                                Segment(
+                                  key: Key('countdownFilter-${s.name}'),
+                                  value: s,
+                                  label: statusTitle(s),
+                                  count: statusCount(s),
+                                ),
+                            ],
+                          ),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _CountdownCompactRoleChip(
+                                  key: const Key('countdownRole-all'),
+                                  label: tr('全部类型', 'All types'),
+                                  selected: _role == null,
+                                  onTap: () => setState(() => _role = null),
+                                ),
+                                for (final r in CalendarRole.values) ...[
+                                  const SizedBox(width: Space.xs),
+                                  _CountdownCompactRoleChip(
+                                    key: Key('countdownRole-${calendarRoleWire(r)}'),
+                                    label: '${calendarRoleLabel(r)}${(roleCounts[r] ?? 0) > 0 ? ' · ${roleCounts[r]}' : ''}',
+                                    selected: _role == r,
+                                    onTap: () => setState(() => _role = _role == r ? null : r),
+                                  ),
+                                ],
+                              ],
                             ),
-                            for (final s in _CountdownStatusFilter.values)
-                              _CountdownRailItem(
-                                key: Key('countdownFilter-${s.name}'),
-                                icon: statusIcon(s),
-                                label: statusTitle(s),
-                                count: statusCount(s),
-                                selected: _status == s,
-                                onTap: () => setState(() => _status = s),
-                              ),
-                            const SizedBox(height: Space.l),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(Space.s + 2, 0, Space.s, Space.xs + 2),
-                              child: Text(
-                                tr('来源分类', 'Category'),
-                                style: AppText.label.style.copyWith(color: colors.text3),
-                              ),
-                            ),
-                            _CountdownRailItem(
-                              key: const Key('countdownRole-all'),
-                              icon: AppIcons.viewGrid,
-                              label: tr('全部类型', 'All types'),
-                              count: entries.length,
-                              selected: _role == null,
-                              onTap: () => setState(() => _role = null),
-                            ),
-                            for (final r in CalendarRole.values)
-                              _CountdownRailItem(
-                                key: Key('countdownRole-${calendarRoleWire(r)}'),
-                                dotColor: roleColor(r, colors),
-                                label: calendarRoleLabel(r),
-                                count: roleCounts[r] ?? 0,
-                                selected: _role == r,
-                                onTap: () => setState(() => _role = _role == r ? null : r),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 860),
-                          child: listPane,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            // Narrow / Mobile: always-visible status segmented bar + scrollable role tabs.
-            return Column(
-              key: const Key('calendarCountdowns'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(bottom: Space.s),
-                  child: Row(
-                    children: [
-                      PillSegmented<_CountdownStatusFilter>(
-                        dense: true,
-                        selected: _status,
-                        onChanged: (v) => setState(() => _status = v),
-                        segments: [
-                          for (final s in _CountdownStatusFilter.values)
-                            Segment(
-                              key: Key('countdownFilter-${s.name}'),
-                              value: s,
-                              label: statusTitle(s),
-                              count: statusCount(s),
-                            ),
+                          ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Expanded(child: listPane),
+                  ],
                 ),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(bottom: Space.m),
-                  child: Row(
-                    children: [
-                      _CountdownCompactRoleChip(
-                        key: const Key('countdownRole-all'),
-                        label: tr('全部类型', 'All types'),
-                        selected: _role == null,
-                        onTap: () => setState(() => _role = null),
-                      ),
-                      for (final r in CalendarRole.values) ...[
-                        const SizedBox(width: Space.xs + 2),
-                        _CountdownCompactRoleChip(
-                          key: Key('countdownRole-${calendarRoleWire(r)}'),
-                          label: '${calendarRoleLabel(r)}${(roleCounts[r] ?? 0) > 0 ? ' · ${roleCounts[r]}' : ''}',
-                          dotColor: roleColor(r, colors),
-                          selected: _role == r,
-                          onTap: () => setState(() => _role = _role == r ? null : r),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Expanded(child: listPane),
-              ],
+              ),
             );
           },
         );
       },
-    );
-  }
-}
-
-class _CountdownRailItem extends StatelessWidget {
-  const _CountdownRailItem({
-    super.key,
-    this.icon,
-    this.dotColor,
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData? icon;
-  final Color? dotColor;
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = AppColors.ofContext(context);
-    final br = BorderRadius.circular(Radii.small);
-    final activeBg = colors.isDark ? colors.elevated : colors.background;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: br,
-          border: selected ? Border.all(color: cardStroke(colors.isDark), width: 0.9) : null,
-          boxShadow: selected && !colors.isDark ? restShadow(false) : null,
-        ),
-        child: Material(
-          color: selected ? activeBg : Colors.transparent,
-          borderRadius: br,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: br,
-            hoverColor: baseWash(colors),
-            child: Container(
-              height: Sizes.navItem,
-              padding: const EdgeInsets.symmetric(horizontal: Space.s + 2),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    child: Center(
-                      child: dotColor != null
-                          ? Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-                            )
-                          : Icon(icon, size: 15, color: selected ? colors.accentFill : colors.text2),
-                    ),
-                  ),
-                  const SizedBox(width: Space.s),
-                  Expanded(
-                    child: OpticalText(
-                      label,
-                      style: (selected ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
-                        color: selected ? colors.text : colors.text2,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  if (count > 0) ...[
-                    const SizedBox(width: Space.xs + 2),
-                    Container(
-                      height: 18,
-                      constraints: const BoxConstraints(minWidth: 18),
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: selected ? colors.accentContainer : baseWash(colors),
-                        borderRadius: BorderRadius.circular(Radii.pill),
-                      ),
-                      child: OpticalText(
-                        '$count',
-                        style: AppText.label.buttonStyle.copyWith(
-                          color: selected ? colors.onAccentContainer : colors.text3,
-                          fontSize: 10.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -719,13 +544,11 @@ class _CountdownCompactRoleChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.dotColor,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final Color? dotColor;
 
   @override
   Widget build(BuildContext context) {
@@ -744,14 +567,6 @@ class _CountdownCompactRoleChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (dotColor != null) ...[
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 6),
-              ],
               OpticalText(
                 label,
                 style: (selected ? AppText.bodyStrong : AppText.body).buttonStyle.copyWith(
@@ -772,12 +587,14 @@ class _CountdownPageCard extends StatelessWidget {
     required this.entry,
     required this.now,
     required this.wide,
+    required this.featured,
     required this.onOpen,
   });
 
   final CalendarEntry entry;
   final DateTime now;
   final bool wide;
+  final bool featured;
   final void Function(CalendarEntry entry, BuildContext rowCtx) onOpen;
 
   @override
@@ -785,8 +602,6 @@ class _CountdownPageCard extends StatelessWidget {
     final colors = AppColors.ofContext(context);
     final live = liveCountdown(entry, now);
     if (live == null) return const SizedBox.shrink();
-    final accent = calendarColor(entry.color, entry.role, colors);
-    final stripeColor = live.isPast ? colors.text3 : accent;
 
     final meta = <String>[
       _targetCaption(entry, live),
@@ -820,75 +635,36 @@ class _CountdownPageCard extends StatelessWidget {
           meta,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: AppText.caption.style.copyWith(color: colors.text2),
+          style: AppText.caption.style.copyWith(
+            color: colors.text3,
+            fontFeatures: _tabularFigures,
+          ),
         ),
       ],
     );
 
-    final unitTiles = live.isReached
-        ? Container(
-            padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs + 2),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: colors.isDark ? 0.18 : 0.12),
-              borderRadius: BorderRadius.circular(Radii.small),
-            ),
-            child: Text(
-              live.statusLabel,
-              style: AppText.bodyStrong.style.copyWith(color: accent),
-            ),
-          )
-        : Wrap(
-            spacing: Space.xs + 2,
-            runSpacing: Space.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 2),
-                child: Text(
-                  live.statusLabel,
-                  style: AppText.caption.style.copyWith(
-                    color: live.isPast ? colors.text3 : colors.text2,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              for (final u in live.units)
-                Container(
-                  constraints: const BoxConstraints(minWidth: 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: colors.fill,
-                    borderRadius: BorderRadius.circular(Radii.small),
-                    border: Border.all(color: colors.separator),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        u.formatted,
-                        maxLines: 1,
-                        style: AppText.title.style.copyWith(
-                          fontSize: 17,
-                          height: 1.1,
-                          color: live.isPast ? colors.text2 : colors.text,
-                          fontFeatures: _tabularFigures,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        u.label,
-                        maxLines: 1,
-                        style: AppText.caption.style.copyWith(
-                          fontSize: 10.5,
-                          height: 1.1,
-                          color: colors.text3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          );
+    // Calm Stitch tabular readout directly on card surface (no colored pill
+    // boxes, no heavy bordered sub-tiles, single blue accent for active/today).
+    final readout = Column(
+      crossAxisAlignment: wide ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          live.compactText,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.headline.style.copyWith(
+            fontSize: featured ? 22 : 19,
+            height: 1.2,
+            fontWeight: FontWeight.w500,
+            color: live.isPast
+                ? colors.text3
+                : (featured || live.isReached ? colors.accent : colors.text),
+            fontFeatures: _tabularFigures,
+          ),
+        ),
+      ],
+    );
 
     return Builder(
       builder: (rowCtx) => SurfaceCard(
@@ -901,22 +677,23 @@ class _CountdownPageCard extends StatelessWidget {
             onTap: () => onOpen(entry, rowCtx),
             child: Stack(
               children: [
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: 4,
-                  child: ColoredBox(color: stripeColor),
-                ),
+                if (featured || live.isReached)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 3,
+                    child: ColoredBox(color: colors.accentFill),
+                  ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(Space.l + 4, Space.m + 2, Space.l, Space.m + 2),
+                  padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.l),
                   child: wide
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Expanded(child: titleBlock),
-                            const SizedBox(width: Space.l),
-                            unitTiles,
+                            const SizedBox(width: Space.xl),
+                            readout,
                           ],
                         )
                       : Column(
@@ -925,7 +702,7 @@ class _CountdownPageCard extends StatelessWidget {
                           children: [
                             titleBlock,
                             const SizedBox(height: Space.s + 2),
-                            unitTiles,
+                            readout,
                           ],
                         ),
                 ),

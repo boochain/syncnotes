@@ -87,47 +87,47 @@ class AppColors {
 
   static const light = AppColors(
     background: Color(0xFFFFFFFF),
-    canvas: Color(0xFFF6F6F9),
-    sidebar: Color(0xFFF0F1F5),
+    canvas: Color(0xFFF7F8FC),
+    sidebar: Color(0xFFF1F3FA),
     elevated: Color(0xFFFFFFFF),
-    fill: Color(0xFFEFEFF4),
-    separator: Color(0xFFE5E5EA),
-    stroke: Color(0xFFE2E2E8),
-    text: Color(0xFF1D1D1F),
-    text2: Color(0xFF515156),
+    fill: Color(0xFFECEDF5),
+    separator: Color(0xFFE4E6F0),
+    stroke: Color(0xFFDCDFE9),
+    text: Color(0xFF191B23),
+    text2: Color(0xFF4A4E5E),
     // Clears WCAG AA (>= 5.2:1) on both [fill] and [background].
-    text3: Color(0xFF636369),
-    accent: Color(0xFF0066CC),
-    accentFill: Color(0xFF007AFF),
+    text3: Color(0xFF5E6275),
+    accent: Color(0xFF004AC6),
+    accentFill: Color(0xFF2563EB),
     onAccent: Color(0xFFFFFFFF),
-    accentContainer: Color(0xFFE5F1FF),
-    onAccentContainer: Color(0xFF004C99),
-    danger: Color(0xFFD92D20),
-    success: Color(0xFF16833A),
-    warning: Color(0xFFB86E00),
-    hover: Color(0x0A000000), // 4% black
-    pressed: Color(0x14000000), // 8% black
-    selected: Color(0x0F000000), // 6% black
+    accentContainer: Color(0xFFE9F0FF),
+    onAccentContainer: Color(0xFF003B9E),
+    danger: Color(0xFFBA1A1A),
+    success: Color(0xFF15803D),
+    warning: Color(0xFFB45309),
+    hover: Color(0x0A191B23), // 4% ink
+    pressed: Color(0x14191B23), // 8% ink
+    selected: Color(0x0F191B23), // 6% ink
     scrim: Color(0x29000000), // 16% black
   );
 
   static const dark = AppColors(
-    background: Color(0xFF1A1B20),
-    canvas: Color(0xFF15161A),
-    sidebar: Color(0xFF111216),
-    elevated: Color(0xFF212228),
-    fill: Color(0xFF2A2B32),
-    separator: Color(0xFF31323A),
-    stroke: Color(0xFF383942),
-    text: Color(0xFFF5F5F7),
-    text2: Color(0xFFB8B9C2),
-    // Clears WCAG AA (>= 5.8:1) on [elevated] and [background].
-    text3: Color(0xFF9E9FA8),
-    accent: Color(0xFF52A8FF),
-    accentFill: Color(0xFF0A84FF),
+    background: Color(0xFF14161F),
+    canvas: Color(0xFF11131B),
+    sidebar: Color(0xFF0D0F16),
+    elevated: Color(0xFF1B1D26),
+    fill: Color(0xFF252834),
+    separator: Color(0xFF2A2D39),
+    stroke: Color(0xFF343746),
+    text: Color(0xFFE6E7F0),
+    text2: Color(0xFFB4B7C5),
+    // Clears WCAG AA (>= 5.6:1) on [elevated] and [background].
+    text3: Color(0xFF9A9EAD),
+    accent: Color(0xFF85AEFF),
+    accentFill: Color(0xFF2563EB),
     onAccent: Color(0xFFFFFFFF),
-    accentContainer: Color(0xFF152E4D),
-    onAccentContainer: Color(0xFFD4E8FF),
+    accentContainer: Color(0xFF1B2848),
+    onAccentContainer: Color(0xFFDAE6FF),
     danger: Color(0xFFFF6B6B),
     success: Color(0xFF4CC38A),
     warning: Color(0xFFF5B544),
