@@ -12,6 +12,16 @@ import 'theme/font_loader.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Guard against uncaught Flutter/platform async exceptions terminating the
+  // process silently (e.g., native picker or network race conditions).
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('SyncNotes FlutterError: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('SyncNotes unhandled async error: $error\n$stack');
+    return true;
+  };
   // Keep system chrome consistent; UTF-8 is Dart's default for all strings.
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,

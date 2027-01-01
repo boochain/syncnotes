@@ -262,10 +262,14 @@ class Transport {
   Future<List<int>> openBytes(List<int> nonce, List<int> box) => _openBox(nonce, box);
 
   /// `nonce || ciphertext`, bound to [aad] so a blob chunk cannot be replayed
-  /// onto a different path.
-  Future<List<int>> sealRaw(List<int> plaintext, List<int> aad) async {
+  /// onto a different path. Uses compact [Uint8List] to avoid 8× boxed `List<int>`
+  /// heap spikes when sealing 4 MB upload chunks.
+  Future<Uint8List> sealRaw(List<int> plaintext, List<int> aad) async {
     final (nonce, box) = await _seal(plaintext, aad: aad);
-    return <int>[...nonce, ...box];
+    final out = Uint8List(nonce.length + box.length);
+    out.setRange(0, nonce.length, nonce);
+    out.setRange(nonce.length, out.length, box);
+    return out;
   }
 
   Future<List<int>> openRaw(List<int> packed, List<int> aad) async {
@@ -327,7 +331,7 @@ class Transport {
     );
   }
 
-  Future<(List<int>, List<int>)> _seal(List<int> plaintext, {List<int> aad = const []}) async {
+  Future<(Uint8List, Uint8List)> _seal(List<int> plaintext, {List<int> aad = const []}) async {
     final nonce = _randomBytes(12);
     final box = await _aead.encrypt(
       plaintext,
@@ -335,7 +339,12 @@ class Transport {
       nonce: nonce,
       aad: aad,
     );
-    return (nonce, [...box.cipherText, ...box.mac.bytes]);
+    final ct = box.cipherText;
+    final mac = box.mac.bytes;
+    final packed = Uint8List(ct.length + mac.length);
+    packed.setRange(0, ct.length, ct);
+    packed.setRange(ct.length, packed.length, mac);
+    return (nonce, packed);
   }
 
   Future<List<int>> _openBox(List<int> nonce, List<int> box, {List<int> aad = const []}) =>
@@ -364,8 +373,13 @@ class Transport {
     return hexEncode(hash.bytes);
   }
 
-  static List<int> _randomBytes(int n) =>
-      List<int>.generate(n, (_) => _rng.nextInt(256), growable: false);
+  static Uint8List _randomBytes(int n) {
+    final out = Uint8List(n);
+    for (var i = 0; i < n; i++) {
+      out[i] = _rng.nextInt(256);
+    }
+    return out;
+  }
 
   void close() {
     for (final t in _timers.toList()) {

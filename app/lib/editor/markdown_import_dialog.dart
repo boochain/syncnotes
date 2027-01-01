@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import '../platform/file_pick.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
@@ -47,27 +48,38 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
 
   Future<void> _pickFile() async {
     try {
-      final file = MarkdownImportHook.debugPick != null
-          ? await MarkdownImportHook.debugPick!()
-          : await openFile(acceptedTypeGroups: const [
-              XTypeGroup(
-                label: 'Markdown',
-                extensions: ['md', 'markdown', 'txt'],
-                mimeTypes: ['text/markdown', 'text/plain'],
-              ),
-            ]);
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
+      final List<int> bytes;
+      if (MarkdownImportHook.debugPick != null) {
+        final file = await MarkdownImportHook.debugPick!();
+        if (file == null) return;
+        bytes = await file.readAsBytes();
+      } else {
+        final file = await pickSinglePlatformFile(acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'Markdown',
+            extensions: ['md', 'markdown', 'txt'],
+            mimeTypes: ['text/markdown', 'text/plain'],
+          ),
+        ]);
+        if (file == null) return;
+        try {
+          bytes = await file.readAsBytes();
+        } finally {
+          await file.cleanupTemporary();
+        }
+      }
       if (bytes.length > 5 * 1024 * 1024) {
-        setState(() => _error = tr('文件超过 5 MB', 'File exceeds 5 MB'));
+        if (mounted) setState(() => _error = tr('文件超过 5 MB', 'File exceeds 5 MB'));
         return;
       }
-      setState(() {
-        _text.text = utf8.decode(bytes, allowMalformed: true);
-        _error = null;
-      });
+      if (mounted) {
+        setState(() {
+          _text.text = utf8.decode(bytes, allowMalformed: true);
+          _error = null;
+        });
+      }
     } catch (e) {
-      setState(() => _error = '${tr('读取失败', 'Read failed')}：$e');
+      if (mounted) setState(() => _error = '${tr('读取失败', 'Read failed')}：$e');
     }
   }
 

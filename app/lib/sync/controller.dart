@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../l10n/strings.dart';
+import '../platform/file_pick.dart';
 import '../platform/open_path.dart';
 import '../platform/save_file.dart';
 import '../platform/support.dart';
@@ -786,6 +787,7 @@ class SyncController extends ChangeNotifier {
     int? size,
     String? mime,
     String? parentId,
+    bool moveSource = false,
   }) async {
     if (size != null && size > maxFileBytes) {
       throw StateError(tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit'));
@@ -798,7 +800,7 @@ class SyncController extends ChangeNotifier {
         staged = await store.stage(id: blobId, bytes: bytes);
       } else {
         if (path != null && path.isNotEmpty) {
-          staged = await store.stage(id: blobId, path: path);
+          staged = await store.stage(id: blobId, path: path, moveSource: moveSource);
         }
         if (staged == null && stream != null) {
           staged = await store.stageStream(
@@ -834,6 +836,28 @@ class SyncController extends ChangeNotifier {
     notifyListeners();
     _kickTransfers();
     return job;
+  }
+
+  /// Stage a [PickedFile] safely across all platforms (zero-OOM streaming
+  /// move on Android, native file copy on desktop, streaming on Web).
+  Future<TransferJob> ingestPickedFile(PickedFile file, {String? parentId}) async {
+    try {
+      final len = await file.length();
+      if (len > maxFileBytes) {
+        throw StateError(tr('${file.name} 超过 4 GB 上限', '${file.name} exceeds 4 GB limit'));
+      }
+      return await ingestLocalFile(
+        name: file.name,
+        path: kIsWeb ? null : file.path,
+        stream: file.openRead(),
+        size: len,
+        mime: file.mime,
+        parentId: parentId,
+        moveSource: file.temporaryCopy,
+      );
+    } finally {
+      await file.cleanupTemporary();
+    }
   }
 
   /// Stage an [XFile] across all platforms (native file path copy on desktop,
@@ -966,12 +990,25 @@ class SyncController extends ChangeNotifier {
     }
     final suggested = item.fileName ?? item.displayTitle;
     final mime = item.payload['mime'] is String ? item.payload['mime'] as String : 'application/octet-stream';
-    final typeGroup = XTypeGroup(label: tr('所有文件', 'All files'), mimeTypes: [mime]);
+    final typeGroup = buildPlatformSafeTypeGroup(
+      label: tr('所有文件', 'All files'),
+      mimeTypes: [mime],
+      suggestedFileName: suggested,
+    );
 
     // On Desktop Save-As, pick target path BEFORE downloading.
     String? preselectedPath;
     if (!directToDownloads && supportsDesktopSaveDialog && SaveFileHook.debugSave == null) {
-      preselectedPath = await pickDesktopSavePath(suggestedName: suggested, typeGroup: typeGroup);
+      try {
+        preselectedPath = await pickDesktopSavePath(suggestedName: suggested, typeGroup: typeGroup);
+      } catch (e) {
+        return (
+          ok: false,
+          message: '${tr('无法打开保存对话框', 'Could not open save dialog')}: $e',
+          savedPath: null,
+          canReveal: false,
+        );
+      }
       if (preselectedPath == null) {
         return (
           ok: false,
@@ -1064,37 +1101,55 @@ class SyncController extends ChangeNotifier {
   }
 
   /// Opens native multi-file picker, validates sizes, stages bytes via
-  /// streaming (supporting Android `content://`, Web, and Desktop), and queues
-  /// resumable chunked uploads immediately.
+  /// streaming (native zero-OOM picker on Android, path copy on Desktop,
+  /// streaming on Web), and queues resumable chunked uploads immediately.
   Future<String?> pickAndUploadFiles({String? parentId}) async {
-    final picked = FileUploadPickHook.debugPick != null
-        ? await FileUploadPickHook.debugPick!()
-        : await openFiles();
+    final List<PickedFile> picked;
+    try {
+      if (FileUploadPickHook.debugPick != null) {
+        final raw = await FileUploadPickHook.debugPick!();
+        picked = [
+          for (final xf in raw)
+            PickedFile(
+              name: xf.name,
+              path: kIsWeb ? null : xf.path,
+              xfile: xf,
+              mime: xf.mimeType,
+            ),
+        ];
+      } else {
+        picked = await pickPlatformFiles(allowMultiple: true);
+      }
+    } catch (e) {
+      return '${tr('选择文件失败', 'Could not pick files')}: $e';
+    }
     if (picked.isEmpty) return null;
 
     var added = 0;
     final warnings = <String>[];
-    for (final xfile in picked) {
+    for (final file in picked) {
       try {
-        final len = await xfile.length();
+        final len = await file.length();
         if (len > maxFileBytes) {
+          await file.cleanupTemporary();
           warnings.add(
-            tr('${xfile.name} 超过 4 GB 上限，已跳过', '${xfile.name} exceeds 4 GB limit (skipped)'),
+            tr('${file.name} 超过 4 GB 上限，已跳过', '${file.name} exceeds 4 GB limit (skipped)'),
           );
           continue;
         }
         if (kIsWeb && len > 256 * 1024 * 1024) {
           warnings.add(
             tr(
-              '${xfile.name} 较大（${formatFileSize(len)}），网页端建议用桌面/手机客户端传输超大文件以防浏览器内存不足',
-              '${xfile.name} is large (${formatFileSize(len)}); desktop/mobile app is recommended for huge files',
+              '${file.name} 较大（${formatFileSize(len)}），网页端建议用桌面/手机客户端传输超大文件以防浏览器内存不足',
+              '${file.name} is large (${formatFileSize(len)}); desktop/mobile app is recommended for huge files',
             ),
           );
         }
-        await ingestXFile(xfile, parentId: parentId);
+        await ingestPickedFile(file, parentId: parentId);
         added++;
       } catch (e) {
-        warnings.add('${xfile.name}: $e');
+        await file.cleanupTemporary();
+        warnings.add('${file.name}: $e');
       }
     }
 
@@ -1121,48 +1176,72 @@ class SyncController extends ChangeNotifier {
 
   /// Re-uploads bytes for an existing incomplete file record left from an older version.
   Future<String?> reattachFileBytes(Item item) async {
-    final xfile = FileUploadPickHook.debugPick != null
-        ? (await FileUploadPickHook.debugPick!()).firstOrNull
-        : await openFile();
-    if (xfile == null) return null;
-    final len = await xfile.length();
-    if (len > maxFileBytes) {
-      return tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit');
-    }
-    final store = await _fileStore();
-    final blobId = _uuid.v4();
-    int? staged;
+    final PickedFile? file;
     try {
-      if (!kIsWeb && xfile.path.isNotEmpty) {
-        staged = await store.stage(id: blobId, path: xfile.path);
+      if (FileUploadPickHook.debugPick != null) {
+        final xf = (await FileUploadPickHook.debugPick!()).firstOrNull;
+        file = xf == null
+            ? null
+            : PickedFile(
+                name: xf.name,
+                path: kIsWeb ? null : xf.path,
+                xfile: xf,
+                mime: xf.mimeType,
+              );
+      } else {
+        file = await pickSinglePlatformFile();
       }
-      staged ??= await store.stageStream(
-        id: blobId,
-        stream: xfile.openRead(),
-        maxBytes: maxFileBytes,
-      );
-    } catch (_) {
-      await store.delete(blobId);
-      rethrow;
+    } catch (e) {
+      return '${tr('选择文件失败', 'Could not pick file')}: $e';
     }
-    if (staged == null) {
-      await store.delete(blobId);
-      return tr('无法读取文件', 'Could not read file');
+    if (file == null) return null;
+    try {
+      final len = await file.length();
+      if (len > maxFileBytes) {
+        return tr('文件超过 4 GB 上限', 'File exceeds 4 GB limit');
+      }
+      final store = await _fileStore();
+      final blobId = _uuid.v4();
+      int? staged;
+      try {
+        if (!kIsWeb && file.path != null && file.path!.isNotEmpty) {
+          staged = await store.stage(id: blobId, path: file.path, moveSource: file.temporaryCopy);
+        }
+        final stream = staged == null ? file.openRead() : null;
+        if (staged == null && stream != null) {
+          staged = await store.stageStream(
+            id: blobId,
+            stream: stream,
+            maxBytes: maxFileBytes,
+          );
+        }
+      } catch (_) {
+        await store.delete(blobId);
+        rethrow;
+      }
+      if (staged == null) {
+        await store.delete(blobId);
+        return tr('无法读取文件', 'Could not read file');
+      }
+      _verifiedBlobSizes[blobId] = staged;
+      transfers.add(TransferJob(
+        id: _uuid.v4(),
+        direction: TransferDirection.upload,
+        name: file.name,
+        blobId: blobId,
+        itemId: item.id,
+        mime: file.mime,
+        total: staged,
+      ));
+      await _saveUploads();
+      _paintTransfers(force: true);
+      _kickTransfers();
+      return tr('已开始重新上传', 'Re-upload started');
+    } catch (e) {
+      return '${tr('重新上传失败', 'Re-upload failed')}: $e';
+    } finally {
+      await file.cleanupTemporary();
     }
-    _verifiedBlobSizes[blobId] = staged;
-    transfers.add(TransferJob(
-      id: _uuid.v4(),
-      direction: TransferDirection.upload,
-      name: xfile.name,
-      blobId: blobId,
-      itemId: item.id,
-      mime: xfile.mimeType,
-      total: staged,
-    ));
-    await _saveUploads();
-    _paintTransfers(force: true);
-    _kickTransfers();
-    return tr('已开始重新上传', 'Re-upload started');
   }
 
   /// Proactive health check for uploads, downloads, proxy limits, and local cache.

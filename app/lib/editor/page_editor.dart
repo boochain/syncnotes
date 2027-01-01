@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
 import '../pages/inbox_actions.dart';
+import '../platform/file_pick.dart';
 import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
@@ -352,19 +353,44 @@ class PageEditorState extends State<PageEditor> {
 
   Future<void> _pickImage(String blockId) async {
     try {
-      final file = ImagePickHook.debugPick != null
-          ? await ImagePickHook.debugPick!()
-          : await openFile(
-              acceptedTypeGroups: [
-                XTypeGroup(
-                  label: tr('图片', 'Images'),
-                  extensions: const ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
-                  mimeTypes: const ['image/*'],
-                ),
-              ],
+      final List<int> bytes;
+      final String name;
+      final String? pickedMime;
+      if (ImagePickHook.debugPick != null) {
+        final file = await ImagePickHook.debugPick!();
+        if (file == null) return;
+        bytes = await file.readAsBytes();
+        name = file.name;
+        pickedMime = file.mimeType;
+      } else {
+        final file = await pickSinglePlatformFile(
+          acceptedTypeGroups: [
+            XTypeGroup(
+              label: tr('图片', 'Images'),
+              extensions: const ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
+              mimeTypes: const ['image/*'],
+            ),
+          ],
+        );
+        if (file == null) return;
+        try {
+          final len = await file.length();
+          if (len > maxImageBlockBytes) {
+            _say(
+              tr(
+                '图片超过 25 MB，请先压缩，或作为文件放进收件箱',
+                'Image exceeds 25 MB. Compress it or upload as a file in Inbox.',
+              ),
             );
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
+            return;
+          }
+          bytes = await file.readAsBytes();
+          name = file.name;
+          pickedMime = file.mime;
+        } finally {
+          await file.cleanupTemporary();
+        }
+      }
       if (bytes.length > maxImageBlockBytes) {
         _say(
           tr(
@@ -374,11 +400,11 @@ class PageEditorState extends State<PageEditor> {
         );
         return;
       }
-      final mime = file.mimeType ?? imageMimeFor(file.name);
+      final mime = pickedMime ?? imageMimeFor(name);
       final ok = await _session.attachImageBytes(
         blockId,
         bytes,
-        name: file.name,
+        name: name,
         mime: mime,
       );
       if (!ok) {

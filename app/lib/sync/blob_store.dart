@@ -2,9 +2,15 @@ import 'dart:typed_data';
 
 /// Local copy of a blob. Paths stay on this device and are not synced.
 abstract class BlobStore {
-  /// Copy [path] or [bytes] into the store. Returns the byte length, or null
-  /// when the source path is missing and no bytes were given.
-  Future<int?> stage({required String id, String? path, List<int>? bytes});
+  /// Copy (or move when [moveSource] is true) [path] or [bytes] into the store.
+  /// Returns the byte length, or null when the source path is missing and no
+  /// bytes were given.
+  Future<int?> stage({
+    required String id,
+    String? path,
+    List<int>? bytes,
+    bool moveSource = false,
+  });
 
   /// Stream chunks directly into the store without loading the full file into
   /// memory (essential for Android `content://` URIs and large files).
@@ -32,7 +38,12 @@ class MemoryBlobStore implements BlobStore {
   final Map<String, Uint8List> _files = {};
 
   @override
-  Future<int?> stage({required String id, String? path, List<int>? bytes}) async {
+  Future<int?> stage({
+    required String id,
+    String? path,
+    List<int>? bytes,
+    bool moveSource = false,
+  }) async {
     if (bytes == null) return null;
     _files[id] = Uint8List.fromList(bytes);
     return bytes.length;

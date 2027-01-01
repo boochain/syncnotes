@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import '../platform/file_pick.dart';
 import '../sync/controller.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
@@ -243,22 +244,34 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
       _error = null;
     });
     try {
-      final file = AvatarPickHook.debugPick != null
-          ? await AvatarPickHook.debugPick!()
-          : await openFile(
-              acceptedTypeGroups: [
-                XTypeGroup(
-                  label: tr('图片', 'Images'),
-                  extensions: const ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'],
-                  mimeTypes: const ['image/*'],
-                ),
-              ],
-            );
-      if (file == null) {
-        if (mounted) setState(() => _busy = false);
-        return;
+      final Uint8List raw;
+      if (AvatarPickHook.debugPick != null) {
+        final file = await AvatarPickHook.debugPick!();
+        if (file == null) {
+          if (mounted) setState(() => _busy = false);
+          return;
+        }
+        raw = await file.readAsBytes();
+      } else {
+        final file = await pickSinglePlatformFile(
+          acceptedTypeGroups: [
+            XTypeGroup(
+              label: tr('图片', 'Images'),
+              extensions: const ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'],
+              mimeTypes: const ['image/*'],
+            ),
+          ],
+        );
+        if (file == null) {
+          if (mounted) setState(() => _busy = false);
+          return;
+        }
+        try {
+          raw = await file.readAsBytes();
+        } finally {
+          await file.cleanupTemporary();
+        }
       }
-      final raw = await file.readAsBytes();
       if (raw.length > 20 * 1024 * 1024) {
         if (mounted) {
           setState(() {

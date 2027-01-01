@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../app.dart';
 import '../l10n/strings.dart';
 import '../platform/desktop.dart';
+import '../platform/file_pick.dart';
 import '../platform/support.dart';
 import '../sync/app_lock.dart';
 import '../sync/backup.dart';
@@ -254,17 +255,27 @@ class SettingsPageState extends State<SettingsPage> {
                   OutlinedButton(
                     key: const Key('settingsWallpaper'),
                     onPressed: () async {
-                      final file = await openFile(
-                        acceptedTypeGroups: [
-                          XTypeGroup(
-                            label: tr('图片', 'Images'),
-                            extensions: const ['png', 'jpg', 'jpeg', 'webp'],
-                          ),
-                        ],
-                      );
-                      if (file == null) return;
-                      await sync.appSettings.setWallpaper(file.path);
-                      if (context.mounted) setState(() {});
+                      try {
+                        final file = await pickSinglePlatformFile(
+                          acceptedTypeGroups: [
+                            XTypeGroup(
+                              label: tr('图片', 'Images'),
+                              extensions: const ['png', 'jpg', 'jpeg', 'webp'],
+                              mimeTypes: const ['image/*'],
+                            ),
+                          ],
+                        );
+                        if (file == null || file.path == null || file.path!.isEmpty) return;
+                        final durablePath = await file.persistForApp('wallpapers') ?? file.path;
+                        await sync.appSettings.setWallpaper(durablePath);
+                        if (context.mounted) setState(() {});
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            SnackBar(content: Text('${tr('选择壁纸失败', 'Could not choose wallpaper')}: $e')),
+                          );
+                        }
+                      }
                     },
                     child: Text(
                       sync.appSettings.wallpaperPath == null

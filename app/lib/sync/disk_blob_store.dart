@@ -41,7 +41,12 @@ class DiskBlobStore implements BlobStore {
       !id.contains('..');
 
   @override
-  Future<int?> stage({required String id, String? path, List<int>? bytes}) async {
+  Future<int?> stage({
+    required String id,
+    String? path,
+    List<int>? bytes,
+    bool moveSource = false,
+  }) async {
     await root.create(recursive: true);
     if (bytes != null) {
       await _file(id).writeAsBytes(bytes, flush: true);
@@ -51,7 +56,21 @@ class DiskBlobStore implements BlobStore {
     final source = File(path);
     if (!await source.exists()) return null;
     final length = await source.length();
-    await source.copy(_file(id).path);
+    final target = _file(id);
+    if (moveSource) {
+      try {
+        await source.rename(target.path);
+        return length;
+      } catch (_) {
+        // Cross-filesystem move: fall back to copy + cleanup.
+      }
+    }
+    await source.copy(target.path);
+    if (moveSource) {
+      try {
+        await source.delete();
+      } catch (_) {}
+    }
     return length;
   }
 

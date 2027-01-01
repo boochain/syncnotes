@@ -24,6 +24,7 @@ import '../calendar/reminders.dart';
 import '../calendar/scheduler.dart';
 import '../calendar/spans.dart';
 import '../l10n/strings.dart';
+import '../platform/file_pick.dart';
 import '../platform/save_file.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
@@ -419,11 +420,17 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
   Future<void> _importIcs() async {
     final sync = _listening;
     if (sync == null) return;
-    final file = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(label: 'iCalendar', extensions: ['ics'], mimeTypes: ['text/calendar']),
-      ],
-    );
+    final PickedFile? file;
+    try {
+      file = await pickSinglePlatformFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(label: 'iCalendar', extensions: ['ics'], mimeTypes: ['text/calendar']),
+        ],
+      );
+    } catch (e) {
+      _toast('${tr('选择 ICS 文件失败', 'Could not pick ICS file')}：$e');
+      return;
+    }
     if (file == null) return;
     List<IcsDraft> drafts;
     try {
@@ -431,6 +438,8 @@ class CalendarPageState extends State<CalendarPage> with WidgetsBindingObserver 
     } catch (e) {
       _toast('${tr('无法读取这个 ICS 文件', 'Could not read ICS file')}：$e');
       return;
+    } finally {
+      await file.cleanupTemporary();
     }
     if (drafts.isEmpty) {
       _toast(tr('文件里没有可导入的日程', 'No calendar entries found in ICS file'));

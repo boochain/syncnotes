@@ -1,5 +1,6 @@
 import 'package:file_selector/file_selector.dart';
 
+import '../platform/file_pick.dart';
 import '../platform/save_file.dart';
 
 /// Where a backup zip is saved or opened. Tests inject [MemoryBackupIo].
@@ -52,9 +53,13 @@ class FileBackupIo implements BackupIo {
 
   @override
   Future<({String name, List<int> bytes})?> pickZip() async {
-    final file = await openFile(acceptedTypeGroups: const [_zipType]);
+    final file = await pickSinglePlatformFile(acceptedTypeGroups: const [_zipType]);
     if (file == null) return null;
-    final bytes = await file.readAsBytes();
-    return (name: file.name, bytes: bytes);
+    try {
+      final bytes = await file.readAsBytes();
+      return (name: file.name, bytes: bytes);
+    } finally {
+      await file.cleanupTemporary();
+    }
   }
 }

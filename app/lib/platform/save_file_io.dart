@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'file_pick.dart';
 import 'open_path.dart';
 import 'save_file.dart';
 
@@ -24,9 +25,16 @@ Future<String?> pickDesktopSavePath({
   required XTypeGroup typeGroup,
 }) async {
   if (!isDesktopNative || SaveFileHook.debugSave != null) return null;
+  final safeName = sanitizeFileName(suggestedName);
+  final safeGroup = buildPlatformSafeTypeGroup(
+    label: typeGroup.label ?? 'All files',
+    extensions: typeGroup.extensions,
+    mimeTypes: typeGroup.mimeTypes,
+    suggestedFileName: safeName,
+  );
   final location = await getSaveLocation(
-    suggestedName: sanitizeFileName(suggestedName),
-    acceptedTypeGroups: [typeGroup],
+    suggestedName: safeName,
+    acceptedTypeGroups: [safeGroup],
   );
   return location?.path;
 }
@@ -116,7 +124,13 @@ Future<SavedFileLocation?> saveDiskFileImpl({
       await dir.create(recursive: true);
       destPath = _uniqueFileIn(dir, safeName).path;
     } else {
-      final location = await getSaveLocation(suggestedName: safeName, acceptedTypeGroups: [typeGroup]);
+      final safeGroup = buildPlatformSafeTypeGroup(
+        label: typeGroup.label ?? 'All files',
+        extensions: typeGroup.extensions,
+        mimeTypes: typeGroup.mimeTypes,
+        suggestedFileName: safeName,
+      );
+      final location = await getSaveLocation(suggestedName: safeName, acceptedTypeGroups: [safeGroup]);
       if (location == null) return null;
       destPath = location.path;
     }

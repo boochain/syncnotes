@@ -173,7 +173,9 @@ void main() {
     final sync = signed(prefs);
     addTearDown(sync.dispose);
     final start = mondayInMonth();
-    sync.items['old'] = sub('old', addDays(start, -40), status: BillingStatus.cancelled);
+    // Use -55 days so the single paid cycle always ends strictly before the
+    // leading days of any 42-cell month grid (e.g. Jan 2027 starting Dec 28).
+    sync.items['old'] = sub('old', addDays(start, -55), status: BillingStatus.cancelled);
     await openMonth(tester, sync, prefs, size: const Size(1280, 800));
     // Cancelled with nothing paid recorded: only the first cycle was ever paid for.
     expect(barsOf('old'), findsNothing);
