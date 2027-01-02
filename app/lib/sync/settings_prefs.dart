@@ -186,6 +186,7 @@ class AppSettings {
   bool isDeviceUnread(String userId, String id) => _ids(_unreadKey(userId)).contains(id);
 
   bool appearsUnread(Item item, {String? userId}) {
+    if (globalRead) return item.payload['unread'] == true;
     if (userId != null && isDeviceUnread(userId, item.id)) return true;
     if (userId != null && isDeviceRead(userId, item.id)) return false;
     return item.payload['unread'] == true;

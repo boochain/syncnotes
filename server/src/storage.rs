@@ -50,6 +50,7 @@ impl Storage {
             let _ = std::fs::create_dir_all(parent);
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.execute_batch(
@@ -340,9 +341,123 @@ impl Storage {
 
     pub fn revoke_refresh(&self, token: &str) -> Result<(), ApiError> {
         let conn = self.conn.lock().expect("db");
+        let h = hash_token(token);
+        conn.execute(
+            "DELETE FROM access_tokens WHERE refresh_id IN (SELECT id FROM refresh_tokens WHERE token_hash = ?)",
+            params![h],
+        )?;
         conn.execute(
             "UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?",
+            params![h],
+        )?;
+        Ok(())
+    }
+
+    pub fn revoke_access(&self, token: &str) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "DELETE FROM access_tokens WHERE token_hash = ?",
             params![hash_token(token)],
+        )?;
+        Ok(())
+    }
+
+    /// Atomically validate and revoke [old_refresh_token], then insert the new
+    /// token pair in one transaction while preserving [device_name].
+    pub fn rotate_refresh_atomic(
+        &self,
+        old_refresh_token: &str,
+        expected_device_id: Option<&str>,
+        new_access_token: &str,
+        new_refresh_token: &str,
+        access_ttl_secs: u64,
+        refresh_ttl_secs: u64,
+    ) -> Result<(String, String, String, bool), ApiError> {
+        let now = now_ms();
+        let old_hash = hash_token(old_refresh_token);
+        let mut conn = self.conn.lock().expect("db");
+        let tx = conn.transaction()?;
+        let row: Option<(String, String, String, Option<String>, String, bool)> = tx
+            .query_row(
+                "SELECT r.id, r.user_id, r.device_id, r.device_name, u.username, u.must_change_password
+                 FROM refresh_tokens r JOIN users u ON u.id = r.user_id
+                 WHERE r.token_hash = ? AND r.revoked = 0 AND r.expires_at > ?",
+                params![old_hash, now],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get::<_, i64>(5)? != 0,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((old_refresh_id, user_id, device_id, device_name, username, must_change)) = row
+        else {
+            return Err(ApiError::unauthorized("刷新令牌无效或已过期"));
+        };
+        if let Some(expected) = expected_device_id {
+            if expected != device_id {
+                return Err(ApiError::unauthorized("刷新令牌与设备不匹配"));
+            }
+        }
+        let changed = tx.execute(
+            "UPDATE refresh_tokens SET revoked = 1 WHERE id = ? AND revoked = 0",
+            params![old_refresh_id],
+        )?;
+        if changed != 1 {
+            return Err(ApiError::unauthorized("刷新令牌无效或已过期"));
+        }
+        tx.execute(
+            "DELETE FROM access_tokens WHERE refresh_id = ?",
+            params![old_refresh_id],
+        )?;
+        let access_exp = now + (access_ttl_secs as i64) * 1000;
+        let refresh_exp = now + (refresh_ttl_secs as i64) * 1000;
+        let refresh_id = uuid::Uuid::new_v4().to_string();
+        let access_id = uuid::Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO refresh_tokens (id, user_id, device_id, device_name, token_hash, expires_at, revoked, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+            params![
+                refresh_id,
+                user_id,
+                device_id,
+                device_name,
+                hash_token(new_refresh_token),
+                refresh_exp,
+                now
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO access_tokens (id, user_id, device_id, token_hash, expires_at, refresh_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![
+                access_id,
+                user_id,
+                device_id,
+                hash_token(new_access_token),
+                access_exp,
+                refresh_id,
+                now
+            ],
+        )?;
+        tx.commit()?;
+        Ok((user_id, device_id, username, must_change))
+    }
+
+    pub fn prune_expired_tokens(&self, now_ms: i64) -> Result<(), ApiError> {
+        let conn = self.conn.lock().expect("db");
+        conn.execute(
+            "DELETE FROM access_tokens WHERE expires_at <= ?",
+            params![now_ms],
+        )?;
+        conn.execute(
+            "DELETE FROM refresh_tokens WHERE revoked = 1 OR expires_at <= ?",
+            params![now_ms],
         )?;
         Ok(())
     }
@@ -529,20 +644,28 @@ impl Storage {
             .unwrap_or(0))
     }
 
-    pub fn items_after(&self, user_id: &str, after: u64) -> Result<Vec<Item>, ApiError> {
+    pub fn items_after_with_cursor(
+        &self,
+        user_id: &str,
+        after: u64,
+    ) -> Result<(Vec<Item>, String), ApiError> {
         let conn = self.conn.lock().expect("db");
+        let latest: u64 = conn
+            .query_row(
+                "SELECT COALESCE(latest_revision, 0) FROM user_seq WHERE user_id = ?",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
         let mut stmt = conn.prepare(
-            "SELECT item_id FROM revisions WHERE user_id = ? AND revision > ? ORDER BY revision ASC",
+            "SELECT item_id FROM revisions WHERE user_id = ? AND revision > ? AND revision <= ? ORDER BY revision ASC",
         )?;
         let ids: Vec<String> = stmt
-            .query_map(params![user_id, after], |r| r.get(0))?
+            .query_map(params![user_id, after, latest], |r| r.get(0))?
             .collect::<Result<Vec<_>, _>>()?;
         let mut seen = std::collections::HashSet::new();
         let mut items = Vec::new();
-        // Walk in order; if an id appears twice, later snapshot replaces earlier.
-        // We want to emit each id once at its latest state, in first-seen (first revision after cursor) order? 
-        // Protocol: send apply for changes since cursor. Sending the latest snapshot of each
-        // touched id is enough for catch-up.
         let mut order: Vec<String> = Vec::new();
         for id in ids {
             if seen.insert(id.clone()) {
@@ -562,7 +685,11 @@ impl Storage {
                 items.push(item);
             }
         }
-        Ok(items)
+        Ok((items, cursor_from_revision(latest)))
+    }
+
+    pub fn items_after(&self, user_id: &str, after: u64) -> Result<Vec<Item>, ApiError> {
+        Ok(self.items_after_with_cursor(user_id, after)?.0)
     }
 
     pub fn cursor_now(&self, user_id: &str) -> Result<String, ApiError> {

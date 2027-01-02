@@ -257,36 +257,46 @@ pub fn login(state: &AppState, body: LoginBody, ip: &str) -> Result<Value, ApiEr
 }
 
 pub fn refresh(state: &AppState, body: RefreshBody) -> Result<Value, ApiError> {
-    let row = state
-        .db()
-        .lookup_refresh(&body.refresh_token)?
-        .ok_or_else(|| ApiError::unauthorized("刷新令牌无效或已过期"))?;
-    let (user_id, device_id, username, must_change) = row;
-    if let Some(expected) = body.device_id.as_deref() {
-        if expected != device_id {
-            return Err(ApiError::unauthorized("刷新令牌与设备不匹配"));
-        }
-    }
-    // Rotate the refresh token: revoke the one just used, issue a new pair.
-    state.db().revoke_refresh(&body.refresh_token)?;
-    let resp = issue(
-        state,
-        &user_id,
-        &username,
-        &device_id,
-        None,
-        must_change,
-        None,
+    let access_token = random_token();
+    let refresh_token = random_token();
+    let (user_id, _device_id, username, must_change) = state.db().rotate_refresh_atomic(
+        &body.refresh_token,
+        body.device_id.as_deref(),
+        &access_token,
+        &refresh_token,
+        ACCESS_TTL_SECS,
+        REFRESH_TTL_SECS,
     )?;
+    let resp = AuthResponse {
+        user_id,
+        username,
+        access_token,
+        access_expires_in: ACCESS_TTL_SECS,
+        refresh_token,
+        refresh_expires_in: REFRESH_TTL_SECS,
+        must_change_password: must_change,
+        recovery_code: None,
+    };
     Ok(serde_json::to_value(resp).unwrap())
 }
 
 pub fn logout(state: &AppState, body: LogoutBody, authorization: Option<&str>) -> Result<Value, ApiError> {
-    // Best-effort: a valid access token or the refresh token itself can sign out.
+    // Best-effort: revoke refresh token + associated access tokens, and also
+    // immediately delete the presented bearer access token if supplied.
     if let Some(token) = body.refresh_token.as_deref() {
         state.db().revoke_refresh(token)?;
-    } else if let Ok(access) = require_user(state, authorization) {
-        state.db().revoke_all_refresh(&access.user_id)?;
+    }
+    if let Some(auth) = authorization {
+        if let Some(raw) = auth.strip_prefix("Bearer ").map(str::trim) {
+            if !raw.is_empty() {
+                if body.refresh_token.is_none() {
+                    if let Ok(Some(access)) = state.db().lookup_access(raw) {
+                        state.db().revoke_all_refresh(&access.user_id)?;
+                    }
+                }
+                let _ = state.db().revoke_access(raw);
+            }
+        }
     }
     Ok(json!({ "ok": true }))
 }

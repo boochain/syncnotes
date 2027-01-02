@@ -154,11 +154,15 @@ bool isInboxRoot(Item item, Map<String, Item> all) {
   return false;
 }
 
-List<String> descendantIds(String id, Map<String, Item> all) {
+List<String> descendantIds(
+  String id,
+  Map<String, Item> all, {
+  Set<Lifecycle> lifecycles = const {Lifecycle.active},
+}) {
   final children = <String, List<String>>{};
   for (final item in all.values) {
     final parent = item.parentId;
-    if (parent != null && parent.isNotEmpty && item.lifecycle == Lifecycle.active) {
+    if (parent != null && parent.isNotEmpty && lifecycles.contains(item.lifecycle)) {
       children.putIfAbsent(parent, () => []).add(item.id);
     }
   }

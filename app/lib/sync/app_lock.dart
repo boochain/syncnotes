@@ -34,8 +34,9 @@ class AppLock {
     if (!validPin(pin)) throw ArgumentError('PIN 需要 4–12 位数字');
     final random = Random.secure();
     final salt = List<int>.generate(16, (_) => random.nextInt(256));
+    final hash = await _derive(pin, salt);
     await prefs.setString(_saltKey, base64Encode(salt));
-    await prefs.setString(_hashKey, await _derive(pin, salt));
+    await prefs.setString(_hashKey, hash);
   }
 
   Future<void> clear() async {

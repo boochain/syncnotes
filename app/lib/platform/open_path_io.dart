@@ -6,12 +6,20 @@ import 'package:path_provider/path_provider.dart';
 import 'open_path_hook.dart';
 import 'support.dart';
 
+final _winReservedNames = RegExp(
+  r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)',
+  caseSensitive: false,
+);
+
 String sanitizeOpenFileName(String raw) {
-  final cleaned = raw
+  var cleaned = raw
       .replaceAll(RegExp(r'[/\\:*?"<>|\x00-\x1F]'), '_')
       .trim()
-      .replaceAll(RegExp(r'^\.+'), '');
-  return cleaned.isEmpty ? 'file' : cleaned;
+      .replaceAll(RegExp(r'^\.+'), '')
+      .replaceAll(RegExp(r'[. ]+$'), '');
+  if (cleaned.isEmpty) return 'file';
+  if (_winReservedNames.hasMatch(cleaned)) cleaned = '_$cleaned';
+  return cleaned;
 }
 
 /// Copies a content-addressed blob file (`blobs/<uuid>`) to a cache file with
@@ -66,8 +74,9 @@ Future<bool> openLocalPath(String path, {String? mime}) async {
       return result.exitCode == 0;
     }
     if (Platform.isWindows) {
-      final result = await Process.run('cmd', ['/c', 'start', '', path]);
-      return result.exitCode == 0;
+      const channel = MethodChannel('syncnotes/win_shell');
+      final ok = await channel.invokeMethod<bool>('openPath', {'path': path});
+      return ok == true;
     }
     final result = await Process.run('xdg-open', [path]);
     return result.exitCode == 0;

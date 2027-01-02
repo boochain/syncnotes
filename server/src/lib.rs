@@ -37,13 +37,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/blobs/:id/complete", post(blobs::complete))
         .route("/v1/blobs/:id", get(blobs::download))
         .layer(DefaultBodyLimit::max(blobs::MAX_REQUEST_BODY));
+    let calls = Router::new()
+        .route("/v1/call", post(http::call))
+        .layer(DefaultBodyLimit::max(32 * 1024 * 1024));
     Router::new()
         .route("/health", get(health::health))
         .route("/v1/updates", get(updates::list))
         .route("/v1/updates/:filename", get(updates::download))
         .route("/v1/open", post(http::open))
-        .route("/v1/call", post(http::call))
         .route("/v1/sync", get(sync::ws_handler))
+        .merge(calls)
         .merge(blobs)
         .layer(blob_cors())
         .with_state(state)

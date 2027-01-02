@@ -69,7 +69,13 @@ Future<int> saveShared(SyncController sync, SharedPayload p) async {
   }
   for (final f in p.files) {
     try {
-      await sync.ingestLocalFile(name: f.name, path: f.path, size: f.size, mime: f.mime);
+      await sync.ingestLocalFile(
+        name: f.name,
+        path: f.path,
+        size: f.size,
+        mime: f.mime,
+        moveSource: isAndroid && !inFlutterTest,
+      );
       count++;
     } catch (_) {
       // Skip unreadable/expired temporary share files instead of creating

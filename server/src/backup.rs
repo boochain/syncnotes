@@ -138,17 +138,21 @@ pub fn decode_zip(bytes: &[u8]) -> Result<BackupPack, ApiError> {
     let names: Vec<String> = (0..archive.len())
         .filter_map(|i| archive.by_index(i).ok().map(|f| f.name().to_string()))
         .collect();
-    let manifest_name = names
+    let manifest_raw = names
         .iter()
-        .find(|n| n == &"manifest.json" || n.ends_with("/manifest.json"))
+        .find(|n| {
+            let norm = n.replace('\\', "/");
+            norm == "manifest.json" || norm.ends_with("/manifest.json")
+        })
         .cloned()
         .ok_or_else(|| ApiError::bad("备份缺少 manifest.json"))?;
-    let prefix = manifest_name
+    let manifest_norm = manifest_raw.replace('\\', "/");
+    let prefix = manifest_norm
         .strip_suffix("manifest.json")
         .unwrap_or("")
         .to_string();
 
-    let manifest: BackupManifest = serde_json::from_slice(&read_entry(&mut archive, &manifest_name)?)
+    let manifest: BackupManifest = serde_json::from_slice(&read_entry(&mut archive, &manifest_raw)?)
         .map_err(|_| ApiError::bad("备份清单格式不正确"))?;
     if manifest.format != BACKUP_FORMAT {
         return Err(ApiError::bad(format!(
@@ -157,12 +161,25 @@ pub fn decode_zip(bytes: &[u8]) -> Result<BackupPack, ApiError> {
         )));
     }
 
-    let items_name = format!("{prefix}items.json");
+    let find_norm = |target: &str| -> Option<String> {
+        names
+            .iter()
+            .find(|n| n.replace('\\', "/") == target)
+            .cloned()
+    };
+    let items_name = find_norm(&format!("{prefix}items.json"))
+        .unwrap_or_else(|| format!("{prefix}items.json"));
     let items: Vec<Item> = serde_json::from_slice(&read_entry(&mut archive, &items_name)?)
         .map_err(|_| ApiError::bad("备份 items.json 格式不正确"))?;
-    let reads = read_json_or(&mut archive, &format!("{prefix}reads.json"), json!([]))?;
-    let outbox = read_json_or(&mut archive, &format!("{prefix}outbox.json"), json!([]))?;
-    let files_note = read_entry(&mut archive, &format!("{prefix}files/README.txt"))
+    let reads_name = find_norm(&format!("{prefix}reads.json"))
+        .unwrap_or_else(|| format!("{prefix}reads.json"));
+    let outbox_name = find_norm(&format!("{prefix}outbox.json"))
+        .unwrap_or_else(|| format!("{prefix}outbox.json"));
+    let readme_name = find_norm(&format!("{prefix}files/README.txt"))
+        .unwrap_or_else(|| format!("{prefix}files/README.txt"));
+    let reads = read_json_or(&mut archive, &reads_name, json!([]))?;
+    let outbox = read_json_or(&mut archive, &outbox_name, json!([]))?;
+    let files_note = read_entry(&mut archive, &readme_name)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .unwrap_or_default();
@@ -190,15 +207,22 @@ pub fn decode_zip(bytes: &[u8]) -> Result<BackupPack, ApiError> {
     })
 }
 
+const MAX_BACKUP_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
+
 fn read_entry<R: Read + std::io::Seek>(
     archive: &mut ZipArchive<R>,
     name: &str,
 ) -> Result<Vec<u8>, ApiError> {
-    let mut file = archive
+    let file = archive
         .by_name(name)
         .map_err(|_| ApiError::bad(format!("备份缺少 {name}")))?;
     let mut buf = Vec::new();
-    file.read_to_end(&mut buf).map_err(io_err)?;
+    file.take(MAX_BACKUP_ENTRY_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(io_err)?;
+    if buf.len() as u64 > MAX_BACKUP_ENTRY_BYTES {
+        return Err(ApiError::bad(format!("备份内文件 {name} 超出安全大小上限")));
+    }
     Ok(buf)
 }
 
@@ -382,6 +406,9 @@ pub async fn run_maintenance(state: &AppState) {
     }
     if let Err(e) = blobs::reap(state, now) {
         tracing::warn!("清理附件字节失败: {e}");
+    }
+    if let Err(e) = state.db().prune_expired_tokens(now) {
+        tracing::warn!("清理过期令牌失败: {e}");
     }
     match state.db().take_signals("resync") {
         Ok(users) => {

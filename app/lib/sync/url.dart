@@ -6,7 +6,17 @@ String normalizeServer(String raw) {
     s = s.substring(0, s.length - 1);
   }
   if (s.startsWith('http://') || s.startsWith('https://')) return s;
-  final host = s.split('/').first.split(':').first;
+  final authority = s.split('/').first;
+  String host;
+  if (authority.startsWith('[')) {
+    final close = authority.indexOf(']');
+    host = close > 1 ? authority.substring(1, close) : authority;
+  } else if (authority.indexOf(':') != authority.lastIndexOf(':')) {
+    // Bare IPv6 literal without brackets.
+    host = authority;
+  } else {
+    host = authority.split(':').first;
+  }
   final local = host == 'localhost' ||
       host == '::1' ||
       host.endsWith('.local') ||

@@ -279,13 +279,24 @@ impl SessionStore {
     }
 
     pub fn insert(&self, id: String, key: [u8; 32]) {
-        let mut map = self.inner.lock().expect("session mutex");
-        map.retain(|_, s| s.expires > Instant::now());
+        const MAX_SESSIONS: usize = 8192;
+        let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        map.retain(|_, s| s.expires > now);
+        if map.len() >= MAX_SESSIONS {
+            if let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, s)| s.expires)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
+        }
         map.insert(
             id,
             Session {
                 key,
-                expires: Instant::now() + self.ttl,
+                expires: now + self.ttl,
             },
         );
     }

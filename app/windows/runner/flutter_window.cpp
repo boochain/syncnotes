@@ -23,12 +23,18 @@ constexpr UINT kCmdShow = 1;
 constexpr UINT kCmdHide = 2;
 constexpr UINT kCmdQuit = 3;
 
-std::wstring TipFor(const std::string& text) {
-  if (text.empty()) return L"SyncNotes";
+std::wstring Utf8ToWide(const std::string& text) {
+  if (text.empty()) return L"";
   int n = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-  if (n <= 1) return L"SyncNotes";
+  if (n <= 1) return L"";
   std::wstring out(static_cast<size_t>(n - 1), L'\0');
   MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), n);
+  return out;
+}
+
+std::wstring TipFor(const std::string& text) {
+  std::wstring out = Utf8ToWide(text);
+  if (out.empty()) return L"SyncNotes";
   if (out.size() > 127) out.resize(127);
   return out;
 }
@@ -353,6 +359,27 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        if (call.method_name() == "openPath") {
+          const auto* raw = call.arguments();
+          const auto* args = raw == nullptr ? nullptr : std::get_if<flutter::EncodableMap>(raw);
+          std::string path;
+          if (args != nullptr) {
+            const auto it = args->find(flutter::EncodableValue("path"));
+            if (it != args->end()) {
+              if (const auto* v = std::get_if<std::string>(&it->second)) path = *v;
+            }
+          }
+          const std::wstring wpath = Utf8ToWide(path);
+          if (wpath.empty()) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          HINSTANCE res = ShellExecuteW(
+              hwnd, L"open", wpath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+          result->Success(flutter::EncodableValue(
+              reinterpret_cast<INT_PTR>(res) > 32));
+          return;
+        }
         if (call.method_name() == "quit") {
           force_quit_ = true;
           close_to_tray_ = false;
@@ -509,7 +536,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_ && flutter_controller_->engine()) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 

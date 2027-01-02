@@ -144,7 +144,7 @@ fn bearer_user(state: &AppState, authorization: &str) -> Result<crate::storage::
 
 fn clean_filename(name: &str) -> Result<String, ApiError> {
     let name = name.trim();
-    if name.is_empty() || name.len() > 240 {
+    if name.is_empty() || name.chars().count() > 240 {
         return Err(ApiError::bad("文件名无效"));
     }
     if name.contains(['/', '\\', '\0', '\r', '\n']) {
@@ -300,9 +300,12 @@ pub async fn put_chunk(
         Ok(p) => p,
         Err(e) => return json_error(e),
     };
-    match put_chunk_plain(&state, &id, index, &plain) {
-        Ok(value) => sealed_ok(&key, &value, &bound, StatusCode::OK),
-        Err(e) => json_error(e),
+    let res = tokio::task::spawn_blocking(move || put_chunk_plain(&state, &id, index, &plain))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()));
+    match res {
+        Ok(Ok(value)) => sealed_ok(&key, &value, &bound, StatusCode::OK),
+        Ok(Err(e)) | Err(e) => json_error(e),
     }
 }
 
@@ -334,13 +337,16 @@ fn put_chunk_plain(state: &AppState, id: &str, index: u32, plain: &[u8]) -> Resu
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| ApiError::internal(e.to_string()))?;
     }
-    let tmp = path.with_extension("partial");
+    let tmp = path.with_extension(format!("{}.partial", uuid::Uuid::new_v4()));
     {
         let mut file = File::create(&tmp).map_err(|e| ApiError::internal(e.to_string()))?;
         file.write_all(chunk).map_err(|e| ApiError::internal(e.to_string()))?;
         file.sync_all().map_err(|e| ApiError::internal(e.to_string()))?;
     }
-    fs::rename(&tmp, &path).map_err(|e| ApiError::internal(e.to_string()))?;
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(ApiError::internal(e.to_string()));
+    }
     state
         .db()
         .put_chunk_record(id, index, chunk.len() as i64, now_ms())?;
@@ -363,9 +369,12 @@ pub async fn complete(
         Ok(p) => p,
         Err(e) => return json_error(e),
     };
-    match complete_plain(&state, &id, &plain) {
-        Ok(value) => sealed_ok(&key, &value, &bound, StatusCode::OK),
-        Err(e) => json_error(e),
+    let res = tokio::task::spawn_blocking(move || complete_plain(&state, &id, &plain))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()));
+    match res {
+        Ok(Ok(value)) => sealed_ok(&key, &value, &bound, StatusCode::OK),
+        Ok(Err(e)) | Err(e) => json_error(e),
     }
 }
 
@@ -408,9 +417,9 @@ fn complete_plain(state: &AppState, id: &str, plain: &[u8]) -> Result<Value, Api
     }
     let dir = blob_root(&state.inner.data_dir, &blob.user_id, id);
     let dest = data_file(&dir);
-    let tmp = dest.with_extension("partial");
+    let tmp = dest.with_extension(format!("{}.partial", uuid::Uuid::new_v4()));
     let mut hasher = Sha256::new();
-    {
+    let write_res: Result<(), ApiError> = (|| {
         let mut out = File::create(&tmp).map_err(|e| ApiError::internal(e.to_string()))?;
         if size > 0 {
             for index in 0..count {
@@ -428,9 +437,28 @@ fn complete_plain(state: &AppState, id: &str, plain: &[u8]) -> Result<Value, Api
             }
         }
         out.sync_all().map_err(|e| ApiError::internal(e.to_string()))?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        // Another concurrent `complete` may have already finished and cleaned chunks.
+        if let Ok(Some(done)) = state.db().blob(id) {
+            if done.complete {
+                return Ok(json!({
+                    "id": done.id,
+                    "size": done.size,
+                    "sha256": done.sha256,
+                    "complete": true,
+                }));
+            }
+        }
+        return Err(e);
     }
     let sha = hex::encode(hasher.finalize());
-    fs::rename(&tmp, &dest).map_err(|e| ApiError::internal(e.to_string()))?;
+    if let Err(e) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(ApiError::internal(e.to_string()));
+    }
     let _ = fs::remove_dir_all(dir.join("chunks"));
     state.db().mark_blob_complete(id, &sha, now_ms())?;
     Ok(json!({

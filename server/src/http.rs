@@ -53,8 +53,23 @@ pub async fn call(
     let ip = peer
         .map(|ConnectInfo(a)| a.ip().to_string())
         .unwrap_or_else(|| "unknown".into());
-    let mut fanout: Vec<(String, ServerMessage)> = Vec::new();
-    let (status, body) = dispatch(&state, &req, &ip, &mut fanout);
+    let state_bg = state.clone();
+    let (status, body, fanout) = match tokio::task::spawn_blocking(move || {
+        let mut fanout: Vec<(String, ServerMessage)> = Vec::new();
+        let (status, body) = dispatch(&state_bg, &req, &ip, &mut fanout);
+        (status, body, fanout)
+    })
+    .await
+    {
+        Ok(res) => res,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("内部错误: {e}") })),
+            )
+                .into_response();
+        }
+    };
     // Changes pushed over HTTP must reach this user's other open WebSockets,
     // exactly like a push over `/v1/sync` does.
     for (user_id, msg) in fanout {

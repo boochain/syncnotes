@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
 
     private var channel: MethodChannel? = null
     private var pending: Map<String, Any?>? = null
+    private var shareChannelReady = false
     private var pendingPickReply: ((Any?, String?, String?) -> Unit)? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -38,6 +39,7 @@ class MainActivity : FlutterActivity() {
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "syncnotes/share").also {
             it.setMethodCallHandler { call, result ->
                 if (call.method == "getInitialShare") {
+                    shareChannelReady = true
                     result.success(pending)
                     pending = null
                 } else {
@@ -99,7 +101,7 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        pending = readShare(intent)
+        dispatchShareIntent(intent)
     }
 
     private fun openWithSystem(path: String, mime: String?): Boolean {
@@ -221,15 +223,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val share = readShare(intent) ?: return
-        val ch = channel
-        if (ch != null) ch.invokeMethod("shared", share) else pending = share
+        dispatchShareIntent(intent)
     }
 
-    private fun readShare(intent: Intent?): Map<String, Any?>? {
-        if (intent == null) return null
+    private fun dispatchShareIntent(intent: Intent?) {
+        if (intent == null) return
         val action = intent.action
-        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
         val uris = mutableListOf<Uri>()
@@ -238,11 +238,30 @@ class MainActivity : FlutterActivity() {
         } else {
             streamListExtra(intent)?.let { uris.addAll(it) }
         }
-        val files = uris.mapNotNull { copyToCache(it) }
         // 用过的 intent 清掉，避免旋转/重建时重复导入
         intent.action = null
-        if (text == null && files.isEmpty()) return null
-        return mapOf("text" to text, "subject" to subject, "files" to files)
+        if (text == null && uris.isEmpty()) return
+
+        fun deliver(share: Map<String, Any?>) {
+            runOnUiThread {
+                val ch = channel
+                if (ch != null && shareChannelReady) {
+                    ch.invokeMethod("shared", share)
+                } else {
+                    pending = share
+                }
+            }
+        }
+
+        if (uris.isEmpty()) {
+            deliver(mapOf("text" to text, "subject" to subject, "files" to emptyList<Map<String, Any?>>()))
+            return
+        }
+        Thread {
+            val files = uris.mapNotNull { copyShareToCache(it) }
+            if (text == null && files.isEmpty()) return@Thread
+            deliver(mapOf("text" to text, "subject" to subject, "files" to files))
+        }.start()
     }
 
     @Suppress("DEPRECATION")
@@ -255,17 +274,64 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
 
-    private fun copyToCache(uri: Uri): Map<String, Any?>? {
-        return try {
-            var name = "shared"
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0)?.let { name = it }
+    private fun copyShareToCache(uri: Uri): Map<String, Any?>? {
+        var displayName: String? = null
+        var knownSize: Long = -1L
+        try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx)
+                    }
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        knownSize = cursor.getLong(sizeIdx)
+                    }
+                }
             }
-            val dir = File(cacheDir, "shared").apply { mkdirs() }
-            val out = File(dir, "${System.currentTimeMillis()}_${name.replace('/', '_')}")
-            contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return null
-            mapOf("name" to name, "path" to out.absolutePath)
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
+        }
+        if (knownSize > MAX_PICK_FILE_BYTES) return null
+        val mime = try {
+            contentResolver.getType(uri)
+        } catch (_: Throwable) {
+            null
+        }
+        val safeName = sanitizePickedName(displayName, uri, mime)
+        val bucket = File(File(cacheDir, "shared"), UUID.randomUUID().toString()).apply { mkdirs() }
+        val target = File(bucket, safeName)
+        var written = 0L
+        return try {
+            val input = contentResolver.openInputStream(uri) ?: return null
+            input.use { stream ->
+                target.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = stream.read(buf)
+                        if (n <= 0) break
+                        written += n
+                        if (written > MAX_PICK_FILE_BYTES) {
+                            throw IllegalStateException("File exceeds 4 GB limit")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    out.flush()
+                }
+            }
+            mapOf("name" to safeName, "path" to target.absolutePath, "size" to written, "mime" to mime)
+        } catch (_: Throwable) {
+            try {
+                target.delete()
+                bucket.delete()
+            } catch (_: Throwable) {
+            }
             null
         }
     }
@@ -468,16 +534,18 @@ class MainActivity : FlutterActivity() {
 
     private fun cleanupStalePickedCache() {
         Thread {
-            try {
-                val root = File(cacheDir, "picked")
-                if (!root.exists()) return@Thread
-                val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
-                root.listFiles()?.forEach { child ->
-                    if (child.lastModified() < cutoff) {
-                        child.deleteRecursively()
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            for (folder in arrayOf("picked", "shared")) {
+                try {
+                    val root = File(cacheDir, folder)
+                    if (!root.exists()) continue
+                    root.listFiles()?.forEach { child ->
+                        if (child.lastModified() < cutoff) {
+                            child.deleteRecursively()
+                        }
                     }
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
             }
         }.start()
     }

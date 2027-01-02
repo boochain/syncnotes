@@ -23,25 +23,45 @@ impl RateLimiter {
     }
 
     fn prune(times: &mut Vec<Instant>, window: Duration) {
-        let cutoff = Instant::now() - window;
-        times.retain(|t| *t > cutoff);
+        if let Some(cutoff) = Instant::now().checked_sub(window) {
+            times.retain(|t| *t > cutoff);
+        }
     }
 
     pub fn check(&self, key: &str) -> bool {
-        let mut map = self.inner.lock().expect("rate mutex");
-        let times = map.entry(key.to_string()).or_default();
+        let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(times) = map.get_mut(key) else {
+            return true;
+        };
         Self::prune(times, self.window);
+        if times.is_empty() {
+            map.remove(key);
+            return true;
+        }
         times.len() < self.max
     }
 
     pub fn fail(&self, key: &str) {
-        let mut map = self.inner.lock().expect("rate mutex");
+        let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= 10_000 {
+            let window = self.window;
+            map.retain(|_, v| {
+                Self::prune(v, window);
+                !v.is_empty()
+            });
+            if map.len() >= 10_000 {
+                map.clear();
+            }
+        }
         let times = map.entry(key.to_string()).or_default();
         Self::prune(times, self.window);
         times.push(Instant::now());
     }
 
     pub fn clear(&self, key: &str) {
-        self.inner.lock().expect("rate mutex").remove(key);
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
     }
 }

@@ -218,11 +218,14 @@ class UpdateService extends ChangeNotifier {
             final match = _pickServerAsset(assets, plat, ver);
             if (match != null) {
               final relPath = (match['path'] ?? '').toString();
+              final joinedPath = relPath.startsWith('/')
+                  ? '${root.path}$relPath'
+                  : '${root.path}/$relPath';
               return AvailableUpdate(
                 version: ver,
                 source: 'server',
                 isWebReload: false,
-                downloadUrl: root.resolve(relPath),
+                downloadUrl: root.replace(path: joinedPath),
                 filename: (match['name'] ?? 'update').toString(),
                 sizeBytes: (match['size'] as num?)?.toInt(),
                 sha256: match['sha256'] as String?,
@@ -333,6 +336,12 @@ class UpdateService extends ChangeNotifier {
   }
 
   Future<PlatformApplyResult> applyUpdate() async {
+    if (phase == UpdatePhase.downloading) {
+      return PlatformApplyResult(
+        ok: false,
+        message: tr('更新包正在下载中，请稍候', 'Update is already downloading'),
+      );
+    }
     final target = available;
     if (kIsWeb || (target?.isWebReload ?? false)) {
       return applyWebHotReload();
@@ -342,6 +351,17 @@ class UpdateService extends ChangeNotifier {
         ok: false,
         message: tr('当前没有可安装的更新包', 'No update package ready'),
       );
+    }
+    final sha = target.sha256?.trim() ?? '';
+    if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha)) {
+      phase = UpdatePhase.error;
+      final err = tr(
+        '更新元数据缺少有效的 SHA-256 校验值，已拒绝下载安装。',
+        'Update metadata is missing a valid SHA-256 checksum; refused for safety.',
+      );
+      message = err;
+      _notify();
+      return PlatformApplyResult(ok: false, message: err);
     }
     phase = UpdatePhase.downloading;
     progress = 0;

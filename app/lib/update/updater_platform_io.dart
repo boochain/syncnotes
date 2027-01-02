@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -6,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../l10n/strings.dart';
+import '../platform/desktop.dart';
 import '../platform/open_path.dart';
 import 'updater_platform_stub.dart';
 
@@ -41,9 +44,21 @@ Future<PlatformApplyResult> downloadAndApplyNativeUpdate({
     await partFile.delete();
   }
 
+  final expectedHex = expectedSha256?.trim().toLowerCase() ?? '';
+  if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(expectedHex)) {
+    return PlatformApplyResult(
+      ok: false,
+      message: tr(
+        '更新包缺少有效的 SHA-256 校验值，已拒绝安装。',
+        'Update package is missing a valid SHA-256 checksum; installation refused.',
+      ),
+    );
+  }
+
   final req = http.Request('GET', url);
-  final res = await client.send(req);
+  final res = await client.send(req).timeout(const Duration(seconds: 20));
   if (res.statusCode < 200 || res.statusCode >= 300) {
+    unawaited(res.stream.listen((_) {}).cancel());
     return PlatformApplyResult(
       ok: false,
       message: tr(
@@ -58,36 +73,41 @@ Future<PlatformApplyResult> downloadAndApplyNativeUpdate({
   final sink = partFile.openWrite();
   final hasher = Sha256().newHashSink();
   try {
-    await for (final chunk in res.stream) {
+    await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
       sink.add(chunk);
       hasher.add(chunk);
       received += chunk.length;
       onProgress(received, total);
     }
     await sink.flush();
-  } finally {
-    await sink.close();
+  } catch (e) {
+    try {
+      await sink.close();
+    } catch (_) {}
+    try {
+      if (await partFile.exists()) await partFile.delete();
+    } catch (_) {}
+    rethrow;
   }
+  await sink.close();
   hasher.close();
 
-  if (expectedSha256 != null && expectedSha256.trim().length == 64) {
-    final digest = await hasher.hash();
-    final actualHex = digest.bytes
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join()
-        .toLowerCase();
-    if (actualHex != expectedSha256.trim().toLowerCase()) {
-      try {
-        await partFile.delete();
-      } catch (_) {}
-      return PlatformApplyResult(
-        ok: false,
-        message: tr(
-          '更新包 SHA-256 校验未通过，已拦截损坏文件，请重新下载。',
-          'SHA-256 checksum mismatch. Corrupted package discarded; please retry.',
-        ),
-      );
-    }
+  final digest = await hasher.hash();
+  final actualHex = digest.bytes
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join()
+      .toLowerCase();
+  if (actualHex != expectedHex) {
+    try {
+      await partFile.delete();
+    } catch (_) {}
+    return PlatformApplyResult(
+      ok: false,
+      message: tr(
+        '更新包 SHA-256 校验未通过，已拦截损坏文件，请重新下载。',
+        'SHA-256 checksum mismatch. Corrupted package discarded; please retry.',
+      ),
+    );
   }
 
   if (await destFile.exists()) {
@@ -171,26 +191,37 @@ Future<PlatformApplyResult> _applyWindowsUpdate(File pkg) async {
     if (writable) {
       final script = File('${pkg.parent.path}\\apply_syncnotes_update.ps1');
       final stageDir = '${pkg.parent.path}\\staged_update';
+      final exeName = exe.uri.pathSegments.isNotEmpty
+          ? exe.uri.pathSegments.last
+          : 'syncnotes.exe';
       final escapedZip = pkg.path.replaceAll("'", "''");
       final escapedStage = stageDir.replaceAll("'", "''");
       final escapedApp = appDir.path.replaceAll("'", "''");
       final escapedExe = exe.path.replaceAll("'", "''");
-      await script.writeAsString('''
-\$ErrorActionPreference = 'SilentlyContinue'
-for (\$i = 0; \$i -lt 60; \$i++) {
+      final escapedExeName = exeName.replaceAll("'", "''");
+      final ps1 = '''
+\$ErrorActionPreference = 'Stop'
+for (\$i = 0; \$i -lt 80; \$i++) {
   if (-not (Get-Process -Id $pid -ErrorAction SilentlyContinue)) { break }
   Start-Sleep -Milliseconds 250
 }
-if (Test-Path '$escapedStage') { Remove-Item -Recurse -Force '$escapedStage' }
+if (Test-Path -LiteralPath '$escapedStage') {
+  Remove-Item -LiteralPath '$escapedStage' -Recurse -Force
+}
 Expand-Archive -LiteralPath '$escapedZip' -DestinationPath '$escapedStage' -Force
 \$src = '$escapedStage'
-\$nested = Get-ChildItem -LiteralPath '$escapedStage' -Directory
-if (\$nested.Count -eq 1 -and (Test-Path (Join-Path \$nested[0].FullName 'syncnotes.exe'))) {
+\$nested = @(Get-ChildItem -LiteralPath '$escapedStage' -Directory)
+if (\$nested.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path \$nested[0].FullName '$escapedExeName'))) {
   \$src = \$nested[0].FullName
 }
-Copy-Item -Path (Join-Path \$src '*') -Destination '$escapedApp' -Recurse -Force
+Get-ChildItem -LiteralPath \$src -Force | ForEach-Object {
+  Copy-Item -LiteralPath \$_.FullName -Destination '$escapedApp' -Recurse -Force
+}
 Start-Process -FilePath '$escapedExe'
-''');
+''';
+      // Write UTF-8 with BOM so Windows PowerShell 5.1 decodes non-ASCII
+      // paths (e.g. Chinese user directories) cleanly instead of ANSI garbling.
+      await script.writeAsBytes(<int>[0xEF, 0xBB, 0xBF, ...utf8.encode(ps1)]);
       await Process.start(
         'powershell.exe',
         [
@@ -204,7 +235,12 @@ Start-Process -FilePath '$escapedExe'
         ],
         mode: ProcessStartMode.detached,
       );
-      Future<void>.delayed(const Duration(milliseconds: 400), () => exit(0));
+      Future<void>.delayed(const Duration(milliseconds: 300), () async {
+        try {
+          await DesktopShell.instance.quit();
+        } catch (_) {}
+        exit(0);
+      });
       return PlatformApplyResult(
         ok: true,
         message: tr(

@@ -33,7 +33,7 @@ class SyncApi {
         throw ApiError(
           status,
           (payload['error'] ?? '') as String,
-          (payload['message'] ?? '') as String,
+          (payload['message'] ?? payload['error'] ?? '') as String,
         );
       }
       throw ApiError(status, 'error', '$payload');

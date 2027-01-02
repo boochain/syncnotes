@@ -9,12 +9,20 @@ import 'file_pick.dart';
 import 'open_path.dart';
 import 'save_file.dart';
 
+final _winReservedFileNames = RegExp(
+  r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)',
+  caseSensitive: false,
+);
+
 String sanitizeFileName(String name) {
-  final cleaned = name
+  var cleaned = name
       .replaceAll(RegExp(r'[/\\:*?"<>|\x00-\x1F]'), '_')
       .trim()
-      .replaceAll(RegExp(r'^\.+'), '');
-  return cleaned.isEmpty ? 'file' : cleaned;
+      .replaceAll(RegExp(r'^\.+'), '')
+      .replaceAll(RegExp(r'[. ]+$'), '');
+  if (cleaned.isEmpty) return 'file';
+  if (_winReservedFileNames.hasMatch(cleaned)) cleaned = '_$cleaned';
+  return cleaned;
 }
 
 bool get isDesktopNative =>

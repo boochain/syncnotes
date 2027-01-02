@@ -80,6 +80,7 @@ fn open_state(data_dir: Option<PathBuf>) -> Result<AppState, String> {
     let data_dir = data_dir.unwrap_or_else(default_data_dir);
     let config = ServerConfig {
         data_dir: Some(data_dir),
+        auto_migrate_v08: false,
         ..ServerConfig::default()
     };
     AppState::open(config)

@@ -76,6 +76,19 @@ class Transport {
     _sessionKey = null;
   }
 
+  /// Re-handshakes only if [staleSessionId] is still the active session (or
+  /// none is open). Leaves the current session intact while handshaking so
+  /// concurrent requests never hit a null key or lose in-flight unsealing.
+  Future<void> reopenIfStale(String? staleSessionId) {
+    if (staleSessionId != null &&
+        sessionId != null &&
+        _sessionKey != null &&
+        sessionId != staleSessionId) {
+      return Future<void>.value();
+    }
+    return open(force: true);
+  }
+
   static final _x25519 = X25519();
   static final _aead = Chacha20.poly1305Aead();
   static final _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
@@ -133,9 +146,10 @@ class Transport {
     return info;
   }
 
-  Future<void> open({bool acceptNewPin = false}) {
+  Future<void> open({bool acceptNewPin = false, bool force = false}) {
     final active = _opening;
-    if (active != null && !acceptNewPin) return active;
+    if (active != null && !acceptNewPin && !force) return active;
+    if (active != null && force && !acceptNewPin) return active;
     late final Future<void> task;
     task = _openImpl(acceptNewPin: acceptNewPin, onDone: () {
       if (identical(_opening, task)) _opening = null;
@@ -153,10 +167,17 @@ class Transport {
       if (info.protocol != 'syncnotes-9') {
         throw StateError('服务器协议是 ${info.protocol}，需要 syncnotes-9');
       }
-      if (pinnedPin != null && pinnedPin!.isNotEmpty && pinnedPin != info.pin) {
-        if (!acceptNewPin) throw PinMismatch(pinnedPin!, info.pin);
+      final pubBytes = _serverPub;
+      if (pubBytes == null || pubBytes.length != 32) {
+        throw StateError('服务器公钥格式无效');
       }
-      pinnedPin = info.pin;
+      final derivedPin = await Transport.pinFor(pubBytes);
+      if (info.pin.isNotEmpty && info.pin != derivedPin) {
+        throw StateError('服务器公钥指纹校验不一致');
+      }
+      if (pinnedPin != null && pinnedPin!.isNotEmpty && pinnedPin != derivedPin) {
+        if (!acceptNewPin) throw PinMismatch(pinnedPin!, derivedPin);
+      }
 
       final kp = await _x25519.newKeyPair();
       final pub = await kp.extractPublicKey();
@@ -173,10 +194,13 @@ class Transport {
       final j = jsonDecode(res.body) as Map<String, dynamic>;
       final newSessionId = j['session_id'] as String;
       final serverEph = base64Decode(j['server_eph_pub'] as String);
+      if (serverEph.length != 32) {
+        throw StateError('服务器临时公钥格式无效');
+      }
       final nonce = base64Decode(j['nonce'] as String);
       final box = base64Decode(j['ciphertext'] as String);
 
-      final serverStatic = SimplePublicKey(_serverPub!, type: KeyPairType.x25519);
+      final serverStatic = SimplePublicKey(pubBytes, type: KeyPairType.x25519);
       final serverEphKey = SimplePublicKey(serverEph, type: KeyPairType.x25519);
       final dhStatic = await _x25519.sharedSecretKey(
         keyPair: kp,
@@ -200,11 +224,26 @@ class Transport {
       if (hello['ok'] != true) {
         throw StateError('握手确认失败');
       }
+      pinnedPin = derivedPin;
       sessionId = newSessionId;
       _sessionKey = newSessionKey;
     } finally {
       onDone();
     }
+  }
+
+  Future<({String sessionId, SecretKey key})> _snapshotSession() async {
+    var sid = sessionId;
+    var key = _sessionKey;
+    if (sid == null || key == null) {
+      await open();
+      sid = sessionId;
+      key = _sessionKey;
+    }
+    if (sid == null || key == null) {
+      throw StateError('传输会话尚未建立');
+    }
+    return (sessionId: sid, key: key);
   }
 
   Future<Map<String, dynamic>> call(
@@ -213,47 +252,47 @@ class Transport {
     String? authorization,
     Object? body,
   }) async {
-    if (_sessionKey == null || sessionId == null) {
-      await open();
-    }
-    Future<Map<String, dynamic>> once() async {
+    Future<Map<String, dynamic>> once(({String sessionId, SecretKey key}) snap) async {
       final inner = <String, dynamic>{
         'method': method,
         'path': path,
         'authorization': ?authorization,
         'body': ?body,
       };
-      final (nonce, ciphertext) = await _seal(utf8.encode(jsonEncode(inner)));
+      final (nonce, ciphertext) = await _sealWith(snap.key, utf8.encode(jsonEncode(inner)));
       final res = await _timed(
         _http.post(
           Uri.parse('$baseUrl/v1/call'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
-            'session_id': sessionId,
+            'session_id': snap.sessionId,
             'nonce': base64Encode(nonce),
             'ciphertext': base64Encode(ciphertext),
           }),
         ),
       );
       if (res.statusCode == 401) {
-        throw const _SessionExpired();
+        throw _SessionExpired(snap.sessionId);
       }
       if (res.statusCode != 200) {
         throw TransportError(res.statusCode, res.body);
       }
       final j = jsonDecode(res.body) as Map<String, dynamic>;
-      final opened = await _openBox(
+      final opened = await _openBoxWith(
+        snap.key,
         base64Decode(j['nonce'] as String),
         base64Decode(j['ciphertext'] as String),
       );
       return jsonDecode(utf8.decode(opened)) as Map<String, dynamic>;
     }
 
+    final firstSnap = await _snapshotSession();
     try {
-      return await once();
-    } on _SessionExpired {
-      await open();
-      return once();
+      return await once(firstSnap);
+    } on _SessionExpired catch (e) {
+      await reopenIfStale(e.sessionId);
+      final retrySnap = await _snapshotSession();
+      return once(retrySnap);
     }
   }
 
@@ -265,7 +304,13 @@ class Transport {
   /// onto a different path. Uses compact [Uint8List] to avoid 8× boxed `List<int>`
   /// heap spikes when sealing 4 MB upload chunks.
   Future<Uint8List> sealRaw(List<int> plaintext, List<int> aad) async {
-    final (nonce, box) = await _seal(plaintext, aad: aad);
+    final key = _sessionKey;
+    if (key == null) throw StateError('传输会话尚未建立');
+    return sealRawWith(key, plaintext, aad);
+  }
+
+  Future<Uint8List> sealRawWith(SecretKey key, List<int> plaintext, List<int> aad) async {
+    final (nonce, box) = await _sealWith(key, plaintext, aad: aad);
     final out = Uint8List(nonce.length + box.length);
     out.setRange(0, nonce.length, nonce);
     out.setRange(nonce.length, out.length, box);
@@ -273,13 +318,25 @@ class Transport {
   }
 
   Future<List<int>> openRaw(List<int> packed, List<int> aad) async {
+    final key = _sessionKey;
+    if (key == null) throw StateError('传输会话尚未建立');
+    return openRawWith(key, packed, aad);
+  }
+
+  Future<List<int>> openRawWith(SecretKey key, List<int> packed, List<int> aad) async {
     if (packed.length < 12 + 16) throw StateError('密文过短');
-    return _openBox(packed.sublist(0, 12), packed.sublist(12), aad: aad);
+    return _openBoxWith(key, packed.sublist(0, 12), packed.sublist(12), aad: aad);
   }
 
   /// Outer blob request. The body is sealed except for GET, which puts the
   /// seal in `X-SyncNotes-Seal` and leaves the body empty.
-  Future<({int status, Map<String, String> headers, List<int> body})> exchange({
+  Future<({
+    int status,
+    Map<String, String> headers,
+    List<int> body,
+    String sessionId,
+    SecretKey sessionKey,
+  })> exchange({
     required String method,
     required String path,
     required List<int> plaintext,
@@ -290,14 +347,12 @@ class Transport {
     bool Function()? isCancelled,
   }) async {
     if (isCancelled?.call() == true) throw const TransportCancelled();
-    if (_sessionKey == null || sessionId == null) {
-      await open();
-    }
+    final snap = await _snapshotSession();
     if (isCancelled?.call() == true) throw const TransportCancelled();
     final aad = utf8.encode('$method $path');
-    final sealed = await sealRaw(plaintext, aad);
+    final sealed = await sealRawWith(snap.key, plaintext, aad);
     final req = http.Request(method, Uri.parse('$baseUrl$path'));
-    req.headers['X-SyncNotes-Session'] = sessionId!;
+    req.headers['X-SyncNotes-Session'] = snap.sessionId;
     headers.forEach((k, v) => req.headers[k] = v);
     if (method == 'GET') {
       req.headers['X-SyncNotes-Seal'] = base64Encode(sealed);
@@ -306,36 +361,102 @@ class Transport {
     }
     final res = await _timed(_http.send(req), sendTimeout);
     if (isCancelled?.call() == true) {
-      // Drain cancellation immediately by subscribing and cancelling the stream.
       await res.stream.listen((_) {}).cancel();
       throw const TransportCancelled();
     }
     final contentLength = res.contentLength;
-    final bytes = await _timed(() async {
-      final out = BytesBuilder(copy: false);
-      var received = 0;
-      await for (final chunk in res.stream) {
-        if (isCancelled?.call() == true) {
-          throw const TransportCancelled();
-        }
-        out.add(chunk);
-        received += chunk.length;
-        onReceiveProgress?.call(received, contentLength);
-      }
-      return out.takeBytes();
-    }(), receiveTimeout);
+    final bytes = await _readStreamBounded(
+      res.stream,
+      timeout: receiveTimeout,
+      contentLength: contentLength,
+      onReceiveProgress: onReceiveProgress,
+      isCancelled: isCancelled,
+    );
     return (
       status: res.statusCode,
       headers: {for (final e in res.headers.entries) e.key.toLowerCase(): e.value},
       body: bytes,
+      sessionId: snap.sessionId,
+      sessionKey: snap.key,
     );
   }
 
-  Future<(Uint8List, Uint8List)> _seal(List<int> plaintext, {List<int> aad = const []}) async {
+  Future<Uint8List> _readStreamBounded(
+    Stream<List<int>> stream, {
+    required Duration timeout,
+    required int? contentLength,
+    void Function(int receivedBytes, int? totalBytes)? onReceiveProgress,
+    bool Function()? isCancelled,
+  }) {
+    final completer = Completer<Uint8List>();
+    final out = BytesBuilder(copy: false);
+    var received = 0;
+    StreamSubscription<List<int>>? sub;
+    Timer? timer;
+
+    void finishError(Object error, [StackTrace? stack]) {
+      timer?.cancel();
+      if (timer != null) _timers.remove(timer);
+      final s = sub;
+      sub = null;
+      if (s != null) unawaited(s.cancel());
+      if (!completer.isCompleted) {
+        completer.completeError(error, stack);
+      }
+    }
+
+    if (!inFlutterTest) {
+      timer = Timer(timeout, () {
+        finishError(TimeoutException('请求超时', timeout));
+      });
+      _timers.add(timer);
+    }
+
+    sub = stream.listen(
+      (chunk) {
+        if (completer.isCompleted) return;
+        if (isCancelled?.call() == true) {
+          finishError(const TransportCancelled());
+          return;
+        }
+        out.add(chunk);
+        received += chunk.length;
+        onReceiveProgress?.call(received, contentLength);
+      },
+      onError: (Object e, StackTrace st) => finishError(e, st),
+      onDone: () {
+        timer?.cancel();
+        if (timer != null) _timers.remove(timer);
+        sub = null;
+        if (!completer.isCompleted) {
+          if (isCancelled?.call() == true) {
+            completer.completeError(const TransportCancelled());
+          } else {
+            completer.complete(out.takeBytes());
+          }
+        }
+      },
+      cancelOnError: true,
+    );
+
+    return completer.future;
+  }
+
+  Future<(Uint8List, Uint8List)> _seal(List<int> plaintext, {List<int> aad = const []}) {
+    final key = _sessionKey;
+    if (key == null) throw StateError('传输会话尚未建立');
+    return _sealWith(key, plaintext, aad: aad);
+  }
+
+  Future<(Uint8List, Uint8List)> _sealWith(
+    SecretKey key,
+    List<int> plaintext, {
+    List<int> aad = const [],
+  }) async {
     final nonce = _randomBytes(12);
     final box = await _aead.encrypt(
       plaintext,
-      secretKey: _sessionKey!,
+      secretKey: key,
       nonce: nonce,
       aad: aad,
     );
@@ -347,8 +468,11 @@ class Transport {
     return (nonce, packed);
   }
 
-  Future<List<int>> _openBox(List<int> nonce, List<int> box, {List<int> aad = const []}) =>
-      _openBoxWith(_sessionKey!, nonce, box, aad: aad);
+  Future<List<int>> _openBox(List<int> nonce, List<int> box, {List<int> aad = const []}) {
+    final key = _sessionKey;
+    if (key == null) throw StateError('传输会话尚未建立');
+    return _openBoxWith(key, nonce, box, aad: aad);
+  }
 
   Future<List<int>> _openBoxWith(
     SecretKey key,
@@ -391,6 +515,7 @@ class Transport {
 }
 
 class _SessionExpired implements Exception {
-  const _SessionExpired();
+  const _SessionExpired(this.sessionId);
+  final String sessionId;
 }
 

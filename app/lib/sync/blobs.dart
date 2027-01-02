@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' show SecretKey;
+
 import 'transport.dart';
 
 /// Chunk size agreed with the server (`docs/v0.9-protocol.md` §4).
@@ -10,9 +12,10 @@ const int blobChunkSize = 4 * 1024 * 1024;
 const int maxFileBytes = 4 * 1024 * 1024 * 1024;
 
 class BlobException implements Exception {
-  BlobException(this.status, this.message);
+  BlobException(this.status, this.message, {this.sessionId});
   final int status;
   final String message;
+  final String? sessionId;
   @override
   String toString() => message.isEmpty ? '文件传输失败 ($status)' : message;
 }
@@ -66,7 +69,7 @@ class BlobApi {
   }) async {
     final path = '/v1/blobs/$id/complete';
     final plain = utf8.encode(jsonEncode({'authorization': 'Bearer $access'}));
-    return _json('POST', path, plain, sendTimeout: _metaTimeout);
+    return _json('POST', path, plain, sendTimeout: _chunkTimeout, receiveTimeout: _chunkTimeout);
   }
 
   Future<BlobDownload> download({
@@ -95,18 +98,29 @@ class BlobApi {
       isCancelled: isCancelled,
     );
     if (res.status >= 400) {
-      throw BlobException(res.status, _errorText(res.body));
+      throw BlobException(res.status, _errorText(res.body), sessionId: res.sessionId);
     }
-    final total = int.tryParse(res.headers['x-syncnotes-total'] ?? '') ?? 0;
-    final rangeStart = int.tryParse(res.headers['x-syncnotes-start'] ?? '') ?? 0;
-    final rangeEnd = int.tryParse(res.headers['x-syncnotes-end'] ?? '') ?? 0;
+    final total = int.tryParse(res.headers['x-syncnotes-total'] ?? '');
+    if (total == null || total < 0) {
+      throw BlobException(res.status, '服务器响应缺少有效文件长度头（可能被代理拦截）');
+    }
     if (total == 0) {
       return BlobDownload(bytes: const [], total: 0, start: 0, end: 0);
+    }
+    final rangeStart = int.tryParse(res.headers['x-syncnotes-start'] ?? '');
+    final rangeEnd = int.tryParse(res.headers['x-syncnotes-end'] ?? '');
+    if (rangeStart == null ||
+        rangeEnd == null ||
+        rangeStart < 0 ||
+        rangeEnd < rangeStart ||
+        rangeEnd >= total) {
+      throw BlobException(res.status, '服务器返回了无效的文件分片范围头');
     }
     final bytes = await openFrames(
       transport,
       res.body,
       'GET $path $rangeStart-$rangeEnd',
+      sessionKey: res.sessionKey,
     );
     return BlobDownload(bytes: bytes, total: total, start: rangeStart, end: rangeEnd);
   }
@@ -116,17 +130,23 @@ class BlobApi {
     String path,
     List<int> plain, {
     Duration sendTimeout = _metaTimeout,
+    Duration receiveTimeout = const Duration(seconds: 60),
   }) async {
     final res = await transport.exchange(
       method: method,
       path: path,
       plaintext: plain,
       sendTimeout: sendTimeout,
+      receiveTimeout: receiveTimeout,
     );
     if (res.status >= 400) {
-      throw BlobException(res.status, _errorText(res.body));
+      throw BlobException(res.status, _errorText(res.body), sessionId: res.sessionId);
     }
-    final opened = await transport.openRaw(res.body, utf8.encode('$method $path'));
+    final opened = await transport.openRawWith(
+      res.sessionKey,
+      res.body,
+      utf8.encode('$method $path'),
+    );
     final decoded = jsonDecode(utf8.decode(opened));
     if (decoded is Map<String, dynamic>) return decoded;
     if (decoded is Map) return Map<String, dynamic>.from(decoded);
@@ -145,7 +165,12 @@ List<int> chunkPlaintext(String access, List<int> bytes) {
   return out.takeBytes();
 }
 
-Future<List<int>> openFrames(Transport transport, List<int> body, String prefix) async {
+Future<List<int>> openFrames(
+  Transport transport,
+  List<int> body,
+  String prefix, {
+  SecretKey? sessionKey,
+}) async {
   final data = Uint8List.fromList(body);
   final out = BytesBuilder(copy: false);
   var i = 0;
@@ -158,7 +183,11 @@ Future<List<int>> openFrames(Transport transport, List<int> body, String prefix)
     }
     final sealed = data.sublist(i, i + len);
     i += len;
-    out.add(await transport.openRaw(sealed, utf8.encode('$prefix frame $frame')));
+    final aad = utf8.encode('$prefix frame $frame');
+    final plain = sessionKey != null
+        ? await transport.openRawWith(sessionKey, sealed, aad)
+        : await transport.openRaw(sealed, aad);
+    out.add(plain);
     frame++;
   }
   if (i != data.length) throw BlobException(200, '下载分片损坏');

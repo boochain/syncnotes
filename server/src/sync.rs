@@ -13,7 +13,7 @@ use crate::protocol::{
     revision_from_cursor, Change, ClientMessage, Item, ServerMessage,
 };
 use crate::state::AppState;
-use crate::storage::{AccessRow, ApplyOutcome};
+use crate::storage::ApplyOutcome;
 use crate::transport::{self, Sealed};
 
 fn sealed_frame(msg: &ServerMessage, key: &[u8; 32]) -> Message {
@@ -78,7 +78,7 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
         }
     };
 
-    let mut user: Option<AccessRow> = None;
+    let mut access_token: Option<String> = None;
     let mut user_rx: Option<tokio::sync::broadcast::Receiver<ServerMessage>> = None;
 
     // If the opener already contains a sealed payload, treat it as the first message.
@@ -125,6 +125,17 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
                 }
                 fanout = recv_fanout(&mut user_rx) => {
                     if let Some(msg) = fanout {
+                        let valid = access_token
+                            .as_deref()
+                            .and_then(|t| state.db().lookup_access(t).ok().flatten())
+                            .is_some();
+                        if !valid {
+                            let err = ServerMessage::HelloError {
+                                message: "登录已过期，请重新登录".into(),
+                            };
+                            let _ = sink.send(sealed_frame(&err, &key)).await;
+                            break;
+                        }
                         if sink.send(sealed_frame(&msg, &key)).await.is_err() {
                             break;
                         }
@@ -177,16 +188,23 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
             }
         };
 
-        let replies = match handle_message(&state, &mut user, &mut user_rx, msg).await {
-            Ok(v) => v,
-            Err(err) => vec![ServerMessage::Error {
-                message: err.body()["error"].as_str().unwrap_or("错误").to_string(),
-            }],
-        };
+        let (replies, close_after) =
+            match handle_message(&state, &mut access_token, &mut user_rx, msg).await {
+                Ok(v) => v,
+                Err(err) => (
+                    vec![ServerMessage::Error {
+                        message: err.body()["error"].as_str().unwrap_or("错误").to_string(),
+                    }],
+                    false,
+                ),
+            };
         for r in replies {
             if sink.send(sealed_frame(&r, &key)).await.is_err() {
                 return;
             }
+        }
+        if close_after {
+            break;
         }
     }
 }
@@ -216,18 +234,18 @@ async fn recv_fanout(
 
 async fn handle_message(
     state: &AppState,
-    user: &mut Option<AccessRow>,
+    access_token: &mut Option<String>,
     user_rx: &mut Option<tokio::sync::broadcast::Receiver<ServerMessage>>,
     msg: ClientMessage,
-) -> Result<Vec<ServerMessage>, ApiError> {
+) -> Result<(Vec<ServerMessage>, bool), ApiError> {
     match msg {
         ClientMessage::Hello {
-            access_token,
+            access_token: token,
             device_id: _,
         } => {
             let access = state
                 .db()
-                .lookup_access(&access_token)?
+                .lookup_access(&token)?
                 .ok_or_else(|| ApiError::unauthorized("登录已过期，请重新登录"))?;
             let hello = ServerMessage::HelloOk {
                 user_id: access.user_id.clone(),
@@ -235,23 +253,38 @@ async fn handle_message(
                 must_change_password: access.must_change_password,
             };
             *user_rx = Some(state.hub().subscribe(&access.user_id).await);
-            *user = Some(access);
-            Ok(vec![hello])
+            *access_token = Some(token);
+            Ok((vec![hello], false))
         }
-        ClientMessage::Ping => Ok(vec![ServerMessage::Pong]),
-        ClientMessage::Ack { .. } => Ok(vec![]),
+        ClientMessage::Ping => Ok((vec![ServerMessage::Pong], false)),
+        ClientMessage::Ack { .. } => Ok((vec![], false)),
         other => {
-            let Some(access) = user.as_ref() else {
-                return Ok(vec![ServerMessage::HelloError {
-                    message: "请先完成 hello".into(),
-                }]);
+            let Some(tok) = access_token.as_deref() else {
+                return Ok((
+                    vec![ServerMessage::HelloError {
+                        message: "请先完成 hello".into(),
+                    }],
+                    false,
+                ));
+            };
+            let Some(access) = state.db().lookup_access(tok)? else {
+                *access_token = None;
+                *user_rx = None;
+                return Ok((
+                    vec![ServerMessage::HelloError {
+                        message: "登录已过期，请重新登录".into(),
+                    }],
+                    true,
+                ));
             };
             match other {
-                ClientMessage::Pull { cursor } => pull(state, &access.user_id, cursor.as_deref()),
-                ClientMessage::Push { changes } => {
-                    push(state, &access.user_id, changes).await
+                ClientMessage::Pull { cursor } => {
+                    Ok((pull(state, &access.user_id, cursor.as_deref())?, false))
                 }
-                _ => Ok(vec![]),
+                ClientMessage::Push { changes } => {
+                    Ok((push(state, &access.user_id, changes).await?, false))
+                }
+                _ => Ok((vec![], false)),
             }
         }
     }
@@ -259,13 +292,13 @@ async fn handle_message(
 
 fn pull(state: &AppState, user_id: &str, cursor: Option<&str>) -> Result<Vec<ServerMessage>, ApiError> {
     let after = revision_from_cursor(cursor).map_err(ApiError::bad)?;
-    let items = state.db().items_after(user_id, after)?;
+    let (items, next_cursor) = state.db().items_after_with_cursor(user_id, after)?;
     let mut out: Vec<ServerMessage> = items
         .into_iter()
         .map(|item| ServerMessage::Apply { item })
         .collect();
     out.push(ServerMessage::PullComplete {
-        cursor: state.db().cursor_now(user_id)?,
+        cursor: next_cursor,
     });
     Ok(out)
 }

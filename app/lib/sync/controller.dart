@@ -102,6 +102,8 @@ class SyncController extends ChangeNotifier {
   DateTime? _transferPaint;
   final Map<String, int> _verifiedBlobSizes = {};
   final Map<String, Completer<bool>> _downloadWaiters = {};
+  final Map<String, String> _downloadOwners = {};
+  final Map<String, Future<void>> _activeDownloadFutures = {};
   final Map<String, String> _lastDownloadErrors = {};
   final Set<String> _cancelledDownloads = {};
 
@@ -148,7 +150,9 @@ class SyncController extends ChangeNotifier {
   Timer? _poll;
   Timer? _wsPingTimer;
   Timer? _reconnectTimer;
+  Timer? _wsReconnectTimer;
   int _wsGen = 0;
+  int _wsReconnectAttempt = 0;
   bool _wsReady = false;
   bool _wsConnecting = false;
   bool _awaitingPong = false;
@@ -158,6 +162,7 @@ class SyncController extends ChangeNotifier {
   bool _hasConnectedOnce = false;
   Future<void>? _refreshing;
   Future<SyncNowResult>? _reconnecting;
+  Future<SyncNowResult>? _syncInFlight;
 
   bool get isWsConnected => _wsReady;
 
@@ -344,8 +349,10 @@ class SyncController extends ChangeNotifier {
       }
       _hasConnectedOnce = true;
       _cancelReconnectTimer();
+      _cancelWsReconnectTimer();
       if (manual || acceptNewPin) {
         reconnectAttempt = 0;
+        _wsReconnectAttempt = 0;
         authExpired = false;
         if (acceptNewPin) pinChallenge = null;
         status = SyncStatus.connecting;
@@ -370,6 +377,15 @@ class SyncController extends ChangeNotifier {
         }
         if (!session!.accessValid) {
           await refreshTokens();
+        }
+        if (_closed || session == null) {
+          return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+        }
+        final activeSync = _syncInFlight;
+        if (activeSync != null) {
+          try {
+            await activeSync;
+          } catch (_) {}
         }
         if (_closed || session == null) {
           return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
@@ -524,9 +540,37 @@ class SyncController extends ChangeNotifier {
       if (s == null || api == null) {
         throw StateError('未登录');
       }
+      // On Android, the foreground service isolate can rotate tokens in the
+      // same SharedPreferences file. Reload before sending refresh so we adopt
+      // any newer token instead of reusing an already-rotated one.
+      Future<bool> adoptDiskTokensIfNewer(String previousRefresh) async {
+        try {
+          await prefs.reload();
+        } catch (_) {}
+        final disk = store.load();
+        if (disk == null ||
+            disk.userId != s.userId ||
+            disk.serverUrl != s.serverUrl ||
+            disk.refreshToken.isEmpty ||
+            disk.refreshToken == previousRefresh) {
+          return false;
+        }
+        s.accessToken = disk.accessToken;
+        s.refreshToken = disk.refreshToken;
+        s.accessExpiresAt = disk.accessExpiresAt;
+        return true;
+      }
+
+      if (await adoptDiskTokensIfNewer(s.refreshToken) && s.accessValid) {
+        authExpired = false;
+        notifyListeners();
+        return;
+      }
+
+      final attemptedRefresh = s.refreshToken;
       try {
         final tokens = await api!.refresh(
-          refreshToken: s.refreshToken,
+          refreshToken: attemptedRefresh,
           deviceId: s.deviceId,
         );
         s.applyTokens(tokens);
@@ -535,6 +579,22 @@ class SyncController extends ChangeNotifier {
         notifyListeners();
       } on ApiError catch (e) {
         if (e.status == 401) {
+          if (await adoptDiskTokensIfNewer(attemptedRefresh)) {
+            if (s.accessValid) {
+              authExpired = false;
+              notifyListeners();
+              return;
+            }
+            final retryTokens = await api!.refresh(
+              refreshToken: s.refreshToken,
+              deviceId: s.deviceId,
+            );
+            s.applyTokens(retryTokens);
+            authExpired = false;
+            await store.save(s);
+            notifyListeners();
+            return;
+          }
           authExpired = true;
         }
         rethrow;
@@ -1334,8 +1394,10 @@ class SyncController extends ChangeNotifier {
         unawaited(_fileStore().then((s) => s.delete(cancelled.blobId)));
       }
       if (cancelled.direction == TransferDirection.download) {
-        _cancelledDownloads.add(cancelled.blobId);
-        _resolveDownloadWaiter(cancelled.blobId, false);
+        if (_downloadOwners[cancelled.blobId] == cancelled.id) {
+          _cancelledDownloads.add(cancelled.blobId);
+          _resolveDownloadWaiter(cancelled.blobId, false, ownerId: cancelled.id);
+        }
       }
       unawaited(_saveUploads());
       notifyListeners();
@@ -1343,7 +1405,11 @@ class SyncController extends ChangeNotifier {
     }
   }
 
-  void _resolveDownloadWaiter(String blobId, bool ok) {
+  void _resolveDownloadWaiter(String blobId, bool ok, {String? ownerId}) {
+    if (ownerId != null && _downloadOwners[blobId] != ownerId) {
+      return;
+    }
+    _downloadOwners.remove(blobId);
     final waiter = _downloadWaiters.remove(blobId);
     if (waiter != null && !waiter.isCompleted) {
       waiter.complete(ok);
@@ -1431,7 +1497,7 @@ class SyncController extends ChangeNotifier {
     final waiter = _downloadWaiters[blobId] ??= Completer<bool>();
     _cancelledDownloads.remove(blobId);
     _lastDownloadErrors.remove(blobId);
-    transfers.add(TransferJob(
+    final job = transfers.add(TransferJob(
       id: _uuid.v4(),
       direction: TransferDirection.download,
       name: name,
@@ -1440,6 +1506,7 @@ class SyncController extends ChangeNotifier {
       mime: mime,
       total: expectedSize ?? 0,
     ));
+    _downloadOwners[blobId] = job.id;
     _paintTransfers(force: true);
     _kickTransfers();
     return waiter.future;
@@ -1492,7 +1559,13 @@ class SyncController extends ChangeNotifier {
 
     for (final item in rows) {
       final id = item.payload['blob_id'];
-      if (id is String && id.isNotEmpty) await take(id, item.fileSize ?? 0);
+      if (id is String && id.isNotEmpty) {
+        var size = item.fileSize ?? 0;
+        if (size <= 0) {
+          size = await store.lengthOf(id);
+        }
+        if (size > 0) await take(id, size);
+      }
     }
     for (final job in transfers.jobs) {
       if (job.direction == TransferDirection.upload) await take(job.blobId, job.total);
@@ -1510,12 +1583,25 @@ class SyncController extends ChangeNotifier {
 
   Future<void> _runTransfer(TransferJob job) async {
     var succeeded = false;
+    Completer<void>? slotDone;
     try {
       final store = await _fileStore();
       if (job.direction == TransferDirection.upload) {
         await _upload(job, store);
       } else {
-        await _download(job, store);
+        // Serialize disk writes for the same blobId when a user cancels a
+        // download and immediately retries it before the old stream winds down.
+        final prev = _activeDownloadFutures[job.blobId];
+        slotDone = Completer<void>();
+        _activeDownloadFutures[job.blobId] = slotDone.future;
+        if (prev != null) {
+          try {
+            await prev;
+          } catch (_) {}
+        }
+        if (!job.cancelled && !_closed) {
+          await _download(job, store);
+        }
       }
       if (!job.cancelled) {
         transfers.succeed(job);
@@ -1536,9 +1622,16 @@ class SyncController extends ChangeNotifier {
           _lastDownloadErrors[job.blobId] = diagnosed;
         }
       }
+    } finally {
+      if (slotDone != null) {
+        if (identical(_activeDownloadFutures[job.blobId], slotDone.future)) {
+          _activeDownloadFutures.remove(job.blobId);
+        }
+        if (!slotDone.isCompleted) slotDone.complete();
+      }
     }
     if (job.direction == TransferDirection.download) {
-      _resolveDownloadWaiter(job.blobId, succeeded);
+      _resolveDownloadWaiter(job.blobId, succeeded, ownerId: job.id);
     }
     if (job.direction == TransferDirection.upload && transfers.jobs.contains(job)) {
       await _saveUploads();
@@ -1774,28 +1867,30 @@ class SyncController extends ChangeNotifier {
   }
 
   Future<T> _blobAuthed<T>(Future<T> Function(String access) fn) async {
-    await _ensureAccess();
-    final cur = session;
-    if (cur == null) throw StateError('未登录');
-    try {
-      return await fn(cur.accessToken);
-    } on BlobException catch (e) {
-      if (e.status == 401 &&
-          (e.message.contains('会话') || e.message.contains('握手')) &&
-          transport != null) {
-        transport!.invalidateSession();
-        await transport!.open();
-        final next = session;
-        if (next == null) throw StateError('未登录');
-        return fn(next.accessToken);
+    var refreshedSession = false;
+    var refreshedAccess = false;
+    while (true) {
+      await _ensureAccess();
+      final cur = session;
+      if (cur == null) throw StateError('未登录');
+      try {
+        return await fn(cur.accessToken);
+      } on BlobException catch (e) {
+        if (e.status != 401) rethrow;
+        final isTransportSessionErr =
+            e.message.contains('会话') || e.message.contains('握手');
+        if (isTransportSessionErr && !refreshedSession && transport != null) {
+          refreshedSession = true;
+          await transport!.reopenIfStale(e.sessionId);
+          continue;
+        }
+        if (!isTransportSessionErr && !refreshedAccess) {
+          refreshedAccess = true;
+          await refreshTokens();
+          continue;
+        }
+        rethrow;
       }
-      if (e.status == 401) {
-        await refreshTokens();
-        final next = session;
-        if (next == null) throw StateError('未登录');
-        return fn(next.accessToken);
-      }
-      rethrow;
     }
   }
 
@@ -1828,23 +1923,28 @@ class SyncController extends ChangeNotifier {
       }
       if (isNoteType(copy.type)) {
         // Page bodies are separate block items: bring the copy's blocks over
-        // and retire the original's.
-        for (final b in blockIdsBelongingTo(originalId, items).toList()) {
-          await enqueueUpdate(b, lifecycle: Lifecycle.trashed, flush: false);
-        }
-        final remap = <String, String>{
-          for (final b in blockIdsBelongingTo(copyId, items)) b: _uuid.v4(),
-        };
-        for (final e in remap.entries) {
-          final block = items[e.key]!;
-          final parent = block.parentId;
-          await enqueueRecord(
-            id: e.value,
-            type: 'block',
-            parentId: parent == copyId ? originalId : (remap[parent] ?? originalId),
-            payload: Map<String, dynamic>.from(block.payload),
-            flush: false,
-          );
+        // only when the conflict copy actually carries blocks (a title/meta
+        // conflict copy has no child blocks, so wiping the original's blocks
+        // would delete the entire note body).
+        final copyBlocks = blockIdsBelongingTo(copyId, items);
+        if (copyBlocks.isNotEmpty) {
+          for (final b in blockIdsBelongingTo(originalId, items).toList()) {
+            await enqueueUpdate(b, lifecycle: Lifecycle.trashed, flush: false);
+          }
+          final remap = <String, String>{
+            for (final b in copyBlocks) b: _uuid.v4(),
+          };
+          for (final e in remap.entries) {
+            final block = items[e.key]!;
+            final parent = block.parentId;
+            await enqueueRecord(
+              id: e.value,
+              type: 'block',
+              parentId: parent == copyId ? originalId : (remap[parent] ?? originalId),
+              payload: Map<String, dynamic>.from(block.payload),
+              flush: false,
+            );
+          }
         }
       }
       await enqueueUpdate(originalId, payload: payload, mergePayload: false, flush: false);
@@ -1977,24 +2077,33 @@ class SyncController extends ChangeNotifier {
       ..sort((a, b) => a.displayTitle.compareTo(b.displayTitle));
   }
 
-  Future<SyncNowResult> syncNow() async {
+  Future<SyncNowResult> syncNow() {
     if (session == null || _closed) {
-      return const SyncNowResult(ok: false, uploaded: 0, message: '未登录');
+      return Future.value(const SyncNowResult(ok: false, uploaded: 0, message: '未登录'));
     }
     if ((transport == null || api == null) && !_hasConnectedOnce && !_autoReconnect) {
-      return const SyncNowResult(ok: false, uploaded: 0, message: '未连接');
+      return Future.value(const SyncNowResult(ok: false, uploaded: 0, message: '未连接'));
     }
     if (pinChallenge != null) {
-      return SyncNowResult(
+      return Future.value(SyncNowResult(
         ok: false,
         uploaded: 0,
         message: statusDetail ?? pinChallenge.toString(),
-      );
+      ));
     }
     if (_flushing) {
       _flushAgain = true;
-      return const SyncNowResult(ok: true, uploaded: 0, message: '正在同步');
+      return Future.value(const SyncNowResult(ok: true, uploaded: 0, message: '正在同步'));
     }
+    late final Future<SyncNowResult> task;
+    task = _syncNowImpl().whenComplete(() {
+      if (identical(_syncInFlight, task)) _syncInFlight = null;
+    });
+    _syncInFlight = task;
+    return task;
+  }
+
+  Future<SyncNowResult> _syncNowImpl() async {
     _flushing = true;
     final wasOffline = status == SyncStatus.offline;
     status = SyncStatus.syncing;
@@ -2012,22 +2121,40 @@ class SyncController extends ChangeNotifier {
       await _ensureAccess();
       if (outbox.isNotEmpty) {
         _coalesceOutbox();
-        final batch = List.of(outbox);
-        _inFlight.addAll(batch.map((c) => c.clientMutationId));
-        try {
-          final result = await _authed(
-            (access) => api!.push(access: access, changes: batch),
-          );
-          _applyPushResult(result);
-          await _persist();
-        } on ApiError catch (e) {
-          // The server refused the batch (4xx). Keep the queue, but still
-          // pull: otherwise one bad change stops this device from receiving
-          // anything until it is fixed.
-          if (e.status < 400 || e.status >= 500) rethrow;
-          rejected = e;
-        } finally {
-          _inFlight.removeAll(batch.map((c) => c.clientMutationId));
+        final remaining = List.of(outbox);
+        const maxChunkItems = 50;
+        const maxChunkBytes = 512 * 1024;
+        var offset = 0;
+        while (offset < remaining.length && !_closed && session != null) {
+          final batch = <Change>[];
+          var approxBytes = 0;
+          while (offset < remaining.length && batch.length < maxChunkItems) {
+            final candidate = remaining[offset];
+            final candidateBytes = utf8.encode(jsonEncode(candidate.toJson())).length;
+            if (batch.isNotEmpty && approxBytes + candidateBytes > maxChunkBytes) {
+              break;
+            }
+            batch.add(candidate);
+            approxBytes += candidateBytes;
+            offset++;
+          }
+          _inFlight.addAll(batch.map((c) => c.clientMutationId));
+          try {
+            final result = await _authed(
+              (access) => api!.push(access: access, changes: batch),
+            );
+            _applyPushResult(result);
+            await _persist();
+          } on ApiError catch (e) {
+            // The server refused the batch (4xx). Keep the queue, but still
+            // pull: otherwise one bad change stops this device from receiving
+            // anything until it is fixed.
+            if (e.status < 400 || e.status >= 500) rethrow;
+            rejected = e;
+            break;
+          } finally {
+            _inFlight.removeAll(batch.map((c) => c.clientMutationId));
+          }
         }
       }
       final pulled = await _authed(
@@ -2049,8 +2176,12 @@ class SyncController extends ChangeNotifier {
       authExpired = false;
       reconnectAttempt = 0;
       _cancelReconnectTimer();
-      if (liveUpdates && !_wsReady && !_wsConnecting) {
-        unawaited(_openWs());
+      if (liveUpdates && !_wsReady && !_wsConnecting && _wsReconnectTimer == null) {
+        if (_wsReconnectAttempt == 0) {
+          unawaited(_openWs());
+        } else {
+          _scheduleWsReconnect();
+        }
       }
       if (wasOffline) {
         transfers.retryAllFailed();
@@ -2127,9 +2258,9 @@ class SyncController extends ChangeNotifier {
     final all = <String>{};
     for (final id in ids) {
       all.add(id);
-      for (final child in descendantIds(id, items)) {
-        if (items[child]?.lifecycle == Lifecycle.trashed) all.add(child);
-      }
+      all.addAll(
+        descendantIds(id, items, lifecycles: const {Lifecycle.trashed}),
+      );
     }
     final list = all.toList();
     for (var i = 0; i < list.length; i++) {
@@ -2147,7 +2278,13 @@ class SyncController extends ChangeNotifier {
     final all = <String>{};
     for (final id in ids) {
       all.add(id);
-      all.addAll(descendantIds(id, items));
+      all.addAll(
+        descendantIds(
+          id,
+          items,
+          lifecycles: const {Lifecycle.active, Lifecycle.trashed},
+        ),
+      );
     }
     final list = all.where((id) {
       final item = items[id];
@@ -2190,6 +2327,7 @@ class SyncController extends ChangeNotifier {
     if (!keepOutbox) outbox.clear();
     if (session != null) {
       session!.cursor = 'r:0';
+      await store.save(session!);
     }
     await _persist();
     notifyListeners();
@@ -2274,6 +2412,13 @@ class SyncController extends ChangeNotifier {
   Change takeConflict(Change rejected, Item server) {
     items[server.id] = server;
     outbox.removeWhere((c) => c.clientMutationId == rejected.clientMutationId);
+    // Rebase any remaining queued mutations on this item to the server revision.
+    for (var i = 0; i < outbox.length; i++) {
+      final c = outbox[i];
+      if (c.id == server.id && c.baseRevision < server.revision) {
+        outbox[i] = c.copyWith(baseRevision: server.revision);
+      }
+    }
     final copy = conflictCopy(
       rejected,
       server,
@@ -2293,6 +2438,7 @@ class SyncController extends ChangeNotifier {
       conflict: true,
     );
     outbox.add(copy);
+    if (_flushing) _flushAgain = true;
     return copy;
   }
 
@@ -2301,6 +2447,10 @@ class SyncController extends ChangeNotifier {
     _poll?.cancel();
     _poll = null;
     _cancelReconnectTimer();
+    _cancelWsReconnectTimer();
+    for (final id in _downloadWaiters.keys.toList()) {
+      _resolveDownloadWaiter(id, false);
+    }
     await _closeWs();
     transport?.close();
     if (_ownsHttp) _http.close();
@@ -2323,9 +2473,10 @@ class SyncController extends ChangeNotifier {
     final base = normalizeServer(server);
     if (base.isEmpty) throw ArgumentError('请填写服务器地址');
     transport?.close();
+    final stored = store.load();
     final pin = session?.serverUrl == base
         ? session?.transportPin
-        : store.load()?.transportPin;
+        : (stored?.serverUrl == base ? stored?.transportPin : null);
     // Prefer a pin previously saved for this exact server, even if logged out.
     final savedPin = prefs.getString('syncnotes9.pin.$base') ?? pin;
     transport = Transport(
@@ -2419,6 +2570,7 @@ class SyncController extends ChangeNotifier {
     _poll?.cancel();
     _poll = null;
     _cancelReconnectTimer();
+    _cancelWsReconnectTimer();
     await _closeWs();
     transport?.close();
     transport = null;
@@ -2653,6 +2805,35 @@ class SyncController extends ChangeNotifier {
     nextReconnectDelay = null;
   }
 
+  void _cancelWsReconnectTimer() {
+    _wsReconnectTimer?.cancel();
+    _wsReconnectTimer = null;
+  }
+
+  void _scheduleWsReconnect() {
+    if (_closed ||
+        !signedIn ||
+        !liveUpdates ||
+        !_autoReconnect ||
+        pinChallenge != null ||
+        authExpired) {
+      return;
+    }
+    if (_wsReconnectTimer != null) return;
+    final delay = _reconnectBackoff[
+        _wsReconnectAttempt.clamp(0, _reconnectBackoff.length - 1)];
+    _wsReconnectAttempt++;
+    _wsReconnectTimer = Timer(delay, () {
+      _wsReconnectTimer = null;
+      if (_closed || !signedIn || !liveUpdates || pinChallenge != null || authExpired) {
+        return;
+      }
+      if (!_wsReady && !_wsConnecting) {
+        unawaited(_openWs());
+      }
+    });
+  }
+
   String _offlineDetail() {
     if (outbox.isNotEmpty) {
       return '离线：已保留本地队列（${outbox.length}）';
@@ -2749,6 +2930,7 @@ class SyncController extends ChangeNotifier {
     if (_closed || session == null) return;
     final gen = _wsGen;
     _wsConnecting = true;
+    WebSocketChannel? ch;
     try {
       if (t.sessionId == null) {
         await t.open();
@@ -2763,27 +2945,28 @@ class SyncController extends ChangeNotifier {
       });
       final (nonce, box) = await t.sealBytes(utf8.encode(hello));
       if (_closed || gen != _wsGen) return;
-      final ch = WebSocketChannel.connect(Uri.parse(syncWsUrl(cur.serverUrl)));
-      _ws = ch;
+      final channel = WebSocketChannel.connect(Uri.parse(syncWsUrl(cur.serverUrl)));
+      ch = channel;
+      _ws = channel;
       if (!inFlutterTest) {
-        await ch.ready.timeout(const Duration(seconds: 10));
+        await channel.ready.timeout(const Duration(seconds: 10));
       } else {
-        await ch.ready;
+        await channel.ready;
       }
-      if (_closed || gen != _wsGen || !identical(_ws, ch)) {
+      if (_closed || gen != _wsGen || !identical(_ws, channel)) {
         try {
-          await ch.sink.close();
+          await channel.sink.close();
         } catch (_) {}
         return;
       }
-      ch.sink.add(
+      channel.sink.add(
         jsonEncode({
           'session_id': t.sessionId,
           'nonce': base64Encode(nonce),
           'ciphertext': base64Encode(box),
         }),
       );
-      _wsSub = ch.stream.listen(
+      _wsSub = channel.stream.listen(
         (raw) {
           if (gen != _wsGen || _closed) return;
           unawaited(_onWsFrame(raw, gen));
@@ -2813,6 +2996,12 @@ class SyncController extends ChangeNotifier {
         },
       );
     } catch (e) {
+      if (ch != null) {
+        try {
+          await ch.sink.close();
+        } catch (_) {}
+        if (identical(_ws, ch)) _ws = null;
+      }
       if (gen != _wsGen || _closed) return;
       _wsReady = false;
       _wsConnecting = false;
@@ -2823,9 +3012,9 @@ class SyncController extends ChangeNotifier {
         statusDetail = _offlineDetail();
         notifyListeners();
       } else {
-        // HTTP sync succeeded but WS upgrade failed (e.g. transient proxy hiccup):
-        // retry WS reconnect aggressively without flashing offline unnecessarily.
-        _scheduleReconnect();
+        // HTTP sync succeeded but WS upgrade failed (e.g. proxy blocks WS):
+        // retry WS with its own exponential backoff instead of hammering every 1s.
+        _scheduleWsReconnect();
       }
     } finally {
       if (gen == _wsGen) _wsConnecting = false;
@@ -2871,7 +3060,9 @@ class SyncController extends ChangeNotifier {
           _wsReady = true;
           _wsConnecting = false;
           reconnectAttempt = 0;
+          _wsReconnectAttempt = 0;
           _cancelReconnectTimer();
+          _cancelWsReconnectTimer();
           status = SyncStatus.online;
           lastError = null;
           _startWsPing(gen);
@@ -2933,6 +3124,7 @@ class SyncController extends ChangeNotifier {
           final cursor = msg['cursor'] as String?;
           if (cursor != null && session != null) {
             session!.cursor = cursor;
+            await store.save(session!);
             await _persist();
           }
         case 'resync':

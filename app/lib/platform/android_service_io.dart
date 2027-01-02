@@ -167,16 +167,31 @@ class _BackgroundSession {
 
   Future<void> tick({required bool first}) async {
     try {
-      // Pick up refreshed tokens rotated by the foreground UI isolate so the
-      // background isolate never tries to reuse a spent refresh token.
+      // Reload SharedPreferences from disk so the background isolate always
+      // sees tokens rotated (or sign-out performed) by the foreground UI isolate.
       final prefs = await SharedPreferences.getInstance();
+      try {
+        await prefs.reload();
+      } catch (_) {}
       final latest = SessionStore(prefs).load();
-      if (latest != null && latest.userId == session.userId && latest.serverUrl == session.serverUrl) {
-        final keepCursor = session.cursor;
-        session = latest;
-        if (keepCursor != null && keepCursor.isNotEmpty) {
-          session.cursor = keepCursor;
-        }
+      if (latest == null) {
+        status = '未登录';
+        await FlutterForegroundTask.updateService(notificationText: status);
+        await FlutterForegroundTask.stopService();
+        return;
+      }
+      if (latest.userId != session.userId || latest.serverUrl != session.serverUrl) {
+        return;
+      }
+      final keepCursor = session.cursor;
+      session = latest;
+      if (keepCursor != null && keepCursor.isNotEmpty) {
+        session.cursor = keepCursor;
+      }
+      if (latest.transportPin != null &&
+          latest.transportPin!.isNotEmpty &&
+          latest.transportPin != _transport.pinnedPin) {
+        _transport.pinnedPin = latest.transportPin;
       }
       if (_transport.sessionId == null) {
         await _transport.open();
@@ -184,9 +199,33 @@ class _BackgroundSession {
         await FlutterForegroundTask.updateService(notificationText: status);
       }
       Future<void> refreshAndSave() async {
-        final tokens = await _api.refresh(refreshToken: session.refreshToken, deviceId: session.deviceId);
-        session.applyTokens(tokens);
-        await SessionStore(prefs).save(session);
+        final attempted = session.refreshToken;
+        try {
+          final tokens = await _api.refresh(refreshToken: attempted, deviceId: session.deviceId);
+          session.applyTokens(tokens);
+          await SessionStore(prefs).save(session);
+        } on ApiError catch (e) {
+          if (e.status != 401) rethrow;
+          try {
+            await prefs.reload();
+          } catch (_) {}
+          final disk = SessionStore(prefs).load();
+          if (disk != null &&
+              disk.userId == session.userId &&
+              disk.serverUrl == session.serverUrl &&
+              disk.refreshToken.isNotEmpty &&
+              disk.refreshToken != attempted) {
+            final keep = session.cursor;
+            session = disk;
+            if (keep != null && keep.isNotEmpty) session.cursor = keep;
+            if (session.accessValid) return;
+            final tokens = await _api.refresh(refreshToken: session.refreshToken, deviceId: session.deviceId);
+            session.applyTokens(tokens);
+            await SessionStore(prefs).save(session);
+            return;
+          }
+          rethrow;
+        }
       }
       if (!session.accessValid) {
         await refreshAndSave();
