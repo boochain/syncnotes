@@ -289,7 +289,9 @@ String? _optionalStringFromMap(Map<String, ArchiveFile> files, String name) {
 
 List<Item> selectTrashItems({required Iterable<Item> items, String query = ''}) {
   final q = query.trim().toLowerCase();
-  final list = items.where((i) => i.lifecycle == Lifecycle.trashed && i.type != 'profile').toList();
+  final list = items
+      .where((i) => i.lifecycle == Lifecycle.trashed && i.type != 'profile' && i.type != 'block')
+      .toList();
   final filtered = q.isEmpty
       ? list
       : list.where((i) {

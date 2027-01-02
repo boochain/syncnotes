@@ -1150,12 +1150,22 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
       );
     }
 
-    Widget shell = Scaffold(
-      key: const Key('m3WorkspaceShell'),
-      body: WallpaperLayer(
-        path: wallPath,
-        color: Theme.of(context).colorScheme.surface,
-        child: body,
+    final screenW = MediaQuery.sizeOf(context).width;
+    final snackSide = compact ? 16.0 : ((screenW - 420) / 2).clamp(16.0, 600.0);
+    final baseTheme = Theme.of(context);
+    Widget shell = Theme(
+      data: baseTheme.copyWith(
+        snackBarTheme: baseTheme.snackBarTheme.copyWith(
+          insetPadding: EdgeInsets.fromLTRB(snackSide, 0, snackSide, 100),
+        ),
+      ),
+      child: Scaffold(
+        key: const Key('m3WorkspaceShell'),
+        body: WallpaperLayer(
+          path: wallPath,
+          color: baseTheme.colorScheme.surface,
+          child: body,
+        ),
       ),
     );
 

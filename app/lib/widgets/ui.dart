@@ -1290,7 +1290,8 @@ class CenteredHeader extends StatelessWidget {
                           Expanded(child: titleBlock),
                           if (inlineToolbar) ...[
                             const SizedBox(width: Space.m),
-                            Flexible(
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: (constraints.maxWidth * 0.65).clamp(240.0, double.infinity)),
                               child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: controlRow),
                             ),
                           ],

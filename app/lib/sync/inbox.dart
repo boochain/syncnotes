@@ -75,6 +75,7 @@ String typeLabel(String type) => switch (type) {
   'file' => tr('文件', 'File'),
   'folder' => tr('文件夹', 'Folder'),
   'task' => tr('任务', 'Task'),
+  'calendar' || 'event' => tr('日程', 'Schedule'),
   _ => type,
 };
 
@@ -86,6 +87,7 @@ IconData typeIcon(String type) => switch (type) {
   'file' => AppIcons.file,
   'folder' => AppIcons.folder,
   'task' => AppIcons.task,
+  'calendar' || 'event' => AppIcons.calendar(),
   _ => AppIcons.box,
 };
 
