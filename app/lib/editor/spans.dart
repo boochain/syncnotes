@@ -90,43 +90,50 @@ List<InlineSpanMark> toggleMarks(
   String? href,
 }) {
   if (end <= start) return marks;
-  final allHave = marks.any((m) => m.start <= start && m.end >= end && m.marks.contains(mark)) &&
-      _coverage(marks, start, end, mark);
-  final next = <InlineSpanMark>[];
-  // Subtract the range from existing marks, then add the toggled range if turning on.
+  final allHave = _coverage(marks, start, end, mark);
+  final points = <int>{start, end};
   for (final m in marks) {
-    if (m.end <= start || m.start >= end) {
-      next.add(m.copy());
-      continue;
-    }
-    if (m.start < start) {
-      next.add(InlineSpanMark(start: m.start, end: start, marks: {...m.marks}, href: m.href));
-    }
-    if (m.end > end) {
-      next.add(InlineSpanMark(start: end, end: m.end, marks: {...m.marks}, href: m.href));
-    }
-    final midStart = m.start < start ? start : m.start;
-    final midEnd = m.end > end ? end : m.end;
-    if (midEnd > midStart) {
-      final midMarks = {...m.marks};
-      if (allHave) {
-        midMarks.remove(mark);
-      } else {
-        midMarks.add(mark);
-      }
-      final midHref = mark == 'link' ? (allHave ? null : (href ?? m.href)) : m.href;
-      if (midMarks.isNotEmpty) {
-        next.add(InlineSpanMark(start: midStart, end: midEnd, marks: midMarks, href: midHref));
-      }
+    if (!m.isEmpty) {
+      points.add(m.start);
+      points.add(m.end);
     }
   }
-  if (!allHave) {
-    next.add(InlineSpanMark(
-      start: start,
-      end: end,
-      marks: {mark},
-      href: mark == 'link' ? href : null,
-    ));
+  final sorted = points.toList()..sort();
+  final next = <InlineSpanMark>[];
+  for (var i = 0; i < sorted.length - 1; i++) {
+    final a = sorted[i];
+    final b = sorted[i + 1];
+    if (b <= a) continue;
+    final segMarks = <String>{};
+    String? segHref;
+    for (final m in marks) {
+      if (m.start <= a && m.end >= b) {
+        segMarks.addAll(m.marks);
+        if (m.href != null && m.href!.isNotEmpty) segHref = m.href;
+      }
+    }
+    final inRange = a >= start && b <= end;
+    if (inRange) {
+      if (allHave) {
+        segMarks.remove(mark);
+        if (mark == 'link') segHref = null;
+      } else {
+        segMarks.add(mark);
+        if (mark == 'link') segHref = href ?? segHref;
+      }
+    }
+    if (segMarks.isEmpty) continue;
+    if (next.isNotEmpty) {
+      final prev = next.last;
+      if (prev.end == a &&
+          prev.href == segHref &&
+          prev.marks.length == segMarks.length &&
+          prev.marks.containsAll(segMarks)) {
+        prev.end = b;
+        continue;
+      }
+    }
+    next.add(InlineSpanMark(start: a, end: b, marks: segMarks, href: segHref));
   }
   return _coalesce(next);
 }
@@ -146,9 +153,25 @@ bool _coverage(List<InlineSpanMark> marks, int start, int end, String mark) {
 
 List<InlineSpanMark> _coalesce(List<InlineSpanMark> marks) {
   final clean = marks.where((m) => !m.isEmpty).toList()
-    ..sort((a, b) => a.start.compareTo(b.start));
-  // Do not merge different href/marks; split is fine for rendering.
-  return clean;
+    ..sort((a, b) {
+      final c = a.start.compareTo(b.start);
+      return c != 0 ? c : a.end.compareTo(b.end);
+    });
+  final merged = <InlineSpanMark>[];
+  for (final m in clean) {
+    if (merged.isNotEmpty) {
+      final prev = merged.last;
+      if (prev.end == m.start &&
+          prev.href == m.href &&
+          prev.marks.length == m.marks.length &&
+          prev.marks.containsAll(m.marks)) {
+        prev.end = m.end;
+        continue;
+      }
+    }
+    merged.add(m.copy());
+  }
+  return merged;
 }
 
 Set<String> marksAt(List<InlineSpanMark> marks, int offset) {

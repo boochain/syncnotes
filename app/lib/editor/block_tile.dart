@@ -67,13 +67,16 @@ class BlockTile extends StatefulWidget {
     this.onCalloutEmojiTap,
     this.onInsertBelow,
     this.imageData,
+    this.imageFailed = false,
     this.onPickImage,
+    this.onRetryImage,
     this.onRemoveImage,
     this.onMenu,
     this.readOnly = false,
     required this.reorderIndex,
     this.below,
     this.caret,
+    this.caretToken = 0,
   });
 
   final EditorBlock block;
@@ -97,18 +100,21 @@ class BlockTile extends StatefulWidget {
   final VoidCallback? onOpenChild;
   final ValueChanged<String>? onUrl;
   final ValueChanged<String>? onLanguageChanged;
-  final VoidCallback? onCalloutEmojiTap;
+  final void Function(Rect? anchor)? onCalloutEmojiTap;
   final VoidCallback? onInsertBelow;
 
   /// Bytes of the image block's attachment (null while loading).
   final Uint8List? imageData;
+  final bool imageFailed;
   final VoidCallback? onPickImage;
+  final VoidCallback? onRetryImage;
   final VoidCallback? onRemoveImage;
   final void Function(Rect? anchor)? onMenu;
   final bool readOnly;
   final int reorderIndex;
   final Widget? below;
   final int? caret;
+  final int caretToken;
 
   @override
   State<BlockTile> createState() => _BlockTileState();
@@ -131,6 +137,10 @@ class _BlockTileState extends State<BlockTile> {
     _url = TextEditingController(text: block.url);
     _hasFocus = widget.focusNode.hasFocus;
     _attachFocus(widget.focusNode);
+    if (widget.caret != null && widget.caretToken > 0) {
+      final off = widget.caret!.clamp(0, _ctl.text.length);
+      _ctl.selection = TextSelection.collapsed(offset: off);
+    }
   }
 
   @override
@@ -141,10 +151,13 @@ class _BlockTileState extends State<BlockTile> {
       _hasFocus = widget.focusNode.hasFocus;
       _attachFocus(widget.focusNode);
     }
+    _ctl.syncTextFromBlock(block);
     if (_url.text != block.url && !_url.selection.isValid) {
       _url.text = block.url;
     }
-    if (widget.caret != null && widget.caret != old.caret) {
+    if (widget.caret != null &&
+        (widget.caretToken != old.caretToken ||
+            (widget.caretToken == 0 && widget.caret != old.caret && !widget.focusNode.hasFocus))) {
       final off = widget.caret!.clamp(0, _ctl.text.length);
       _ctl.selection = TextSelection.collapsed(offset: off);
     }
@@ -203,6 +216,11 @@ class _BlockTileState extends State<BlockTile> {
 
   KeyEventResult _onKey(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    // Never hijack Enter, Backspace, Tab, or Arrow keys while an IME
+    // (Chinese Pinyin / Shuangpin / Japanese) is actively composing text.
+    if (_ctl.value.composing.isValid && !_ctl.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
     final extra = widget.onKeyExtra(event, block, _ctl);
@@ -285,8 +303,9 @@ class _BlockTileState extends State<BlockTile> {
     final colors = AppColors.ofContext(context);
     final m = Metrics.of(context);
     final desktop = m == Metrics.desktop;
-    _ctl.bind(block, baseStyle: _base(colors), colors: colors);
-    final indentPx = (desktop ? 24.0 : 20.0) * (widget.depth + block.indent);
+    _ctl.setPaintConfig(block, baseStyle: _base(colors), colors: colors);
+    final effectiveIndent = widget.depth > block.indent ? widget.depth : block.indent;
+    final indentPx = (desktop ? 24.0 : 20.0) * effectiveIndent;
     final sidePad = desktop ? EditorType.gutterWidth : EditorType.mobileGutterWidth;
     final showControls = widget.readOnly
         ? false
@@ -313,26 +332,29 @@ class _BlockTileState extends State<BlockTile> {
               width: sidePad,
               child: Padding(
                 padding: EdgeInsets.only(top: _handleTopOffset()),
-                child: AnimatedOpacity(
-                  opacity: showControls ? 1.0 : 0.0,
-                  duration: Motion.hover,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (desktop && widget.onInsertBelow != null)
-                        _GutterIconButton(
-                          tooltip: context.t('点击在下方插入块', 'Click to add below'),
-                          icon: AppIcons.add,
-                          onTap: widget.onInsertBelow,
+                child: IgnorePointer(
+                  ignoring: !showControls,
+                  child: AnimatedOpacity(
+                    opacity: showControls ? 1.0 : 0.0,
+                    duration: Motion.hover,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (desktop && widget.onInsertBelow != null)
+                          _GutterIconButton(
+                            tooltip: context.t('点击在下方插入块', 'Click to add below'),
+                            icon: AppIcons.add,
+                            onTap: widget.onInsertBelow,
+                          ),
+                        _Handle(
+                          blockId: block.id,
+                          index: widget.reorderIndex,
+                          compact: !desktop,
+                          onMenu: widget.onMenu,
                         ),
-                      _Handle(
-                        blockId: block.id,
-                        index: widget.reorderIndex,
-                        compact: !desktop,
-                        onMenu: widget.onMenu,
-                      ),
-                      SizedBox(width: desktop ? 6 : 4),
-                    ],
+                        SizedBox(width: desktop ? 6 : 4),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -586,11 +608,12 @@ class _BlockTileState extends State<BlockTile> {
       );
     }
     // Numbered marker uses the EXACT same typography & vertical padding as
-    // _field() so the digits share a mathematically identical baseline with text.
+    // _field() so the digits share a mathematically identical baseline with text,
+    // while minWidth allows 3-digit numbers (100.) to grow without overlapping.
     return Padding(
       padding: const EdgeInsets.only(right: 6),
-      child: SizedBox(
-        width: 24,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 24),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Text(
@@ -781,18 +804,20 @@ class _BlockTileState extends State<BlockTile> {
     final bg = tone.withValues(alpha: colors.isDark ? 0.11 : 0.07);
     final border = tone.withValues(alpha: colors.isDark ? 0.28 : 0.18);
     final emojiText = block.emoji.trim().isEmpty ? '💡' : block.emoji.trim();
-    final vectorIcon = switch (emojiText) {
-      '💡' => Icons.lightbulb_outline_rounded,
-      'ℹ️' || 'ℹ' => Icons.info_outline_rounded,
-      '⚠️' || '⚠' => Icons.warning_amber_rounded,
-      '✅' => Icons.check_circle_outline_rounded,
-      '🔥' => Icons.local_fire_department_outlined,
-      '📌' => Icons.push_pin_outlined,
-      '🎯' => Icons.track_changes_rounded,
-      '⭐' => Icons.star_border_rounded,
-      '📝' || '📄' => Icons.sticky_note_2_outlined,
-      _ => null,
-    };
+    final vectorIcon =
+        AppIcons.resolvePageIcon(emojiText) ??
+        switch (emojiText) {
+          '💡' => Icons.lightbulb_outline_rounded,
+          'ℹ️' || 'ℹ' => Icons.info_outline_rounded,
+          '⚠️' || '⚠' => Icons.warning_amber_rounded,
+          '✅' => Icons.check_circle_outline_rounded,
+          '🔥' => Icons.local_fire_department_outlined,
+          '📌' => Icons.push_pin_outlined,
+          '🎯' => Icons.track_changes_rounded,
+          '⭐' => Icons.star_border_rounded,
+          '📝' || '📄' => Icons.sticky_note_2_outlined,
+          _ => null,
+        };
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bg,
@@ -810,24 +835,30 @@ class _BlockTileState extends State<BlockTile> {
               child: Center(
                 child: Transform.translate(
                   offset: Offset(0, _bodySymbolShift),
-                  child: InkWell(
-                    key: Key('calloutIcon-${block.id}'),
-                    onTap: widget.readOnly ? null : widget.onCalloutEmojiTap,
-                    borderRadius: BorderRadius.circular(6),
-                    child: SizedBox(
-                      width: 26,
-                      height: 26,
-                      child: Center(
-                        child: vectorIcon != null
-                            ? Icon(vectorIcon, size: 19, color: tone)
-                            : Text(
-                                emojiText,
-                                style: AppText.body.style.copyWith(
-                                  fontSize: 17,
-                                  height: 1.2,
-                                  color: tone,
+                  child: Builder(
+                    builder: (iconCtx) => InkWell(
+                      key: Key('calloutIcon-${block.id}'),
+                      onTap: widget.readOnly || widget.onCalloutEmojiTap == null
+                          ? null
+                          : () => widget.onCalloutEmojiTap!(globalRectOf(iconCtx)),
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: Center(
+                          child: vectorIcon != null
+                              ? Icon(vectorIcon, size: 19, color: tone)
+                              : Text(
+                                  emojiText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.clip,
+                                  style: AppText.body.style.copyWith(
+                                    fontSize: 17,
+                                    height: 1.2,
+                                    color: tone,
+                                  ),
                                 ),
-                              ),
+                        ),
                       ),
                     ),
                   ),
@@ -864,11 +895,24 @@ class _BlockTileState extends State<BlockTile> {
                     height: 96,
                     alignment: Alignment.center,
                     color: colors.fill,
-                    child: Text(
-                      data == null
-                          ? context.t('正在载入图片…', 'Loading image…')
-                          : context.t('图片暂时无法载入', 'Image unavailable'),
-                      style: AppText.caption.style.copyWith(color: colors.text3),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.imageFailed || (data != null && data.isEmpty)
+                              ? context.t('图片暂时无法载入', 'Image unavailable')
+                              : context.t('正在载入图片…', 'Loading image…'),
+                          style: AppText.caption.style.copyWith(color: colors.text3),
+                        ),
+                        if ((widget.imageFailed || (data != null && data.isEmpty)) &&
+                            widget.onRetryImage != null) ...[
+                          const SizedBox(height: Space.xs),
+                          TextButton(
+                            onPressed: widget.onRetryImage,
+                            child: Text(context.t('重试加载', 'Retry')),
+                          ),
+                        ],
+                      ],
                     ),
                   )
                 : Image.memory(
@@ -966,6 +1010,7 @@ class _BlockTileState extends State<BlockTile> {
                     child: TextField(
                       key: Key('imageUrl-${block.id}'),
                       controller: _url,
+                      readOnly: widget.readOnly,
                       style: caption,
                       textAlignVertical: TextAlignVertical.center,
                       decoration: InputDecoration(

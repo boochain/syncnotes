@@ -69,8 +69,10 @@ String exportPageMarkdown(EditorDocument doc) {
 
 List<EditorBlock> _allInOrder(EditorDocument doc) {
   final out = <EditorBlock>[];
+  final visited = <String>{};
   void walk(String? parent) {
     for (final b in doc.childrenOf(parent)) {
+      if (!visited.add(b.id)) continue;
       out.add(b);
       walk(b.id);
     }
@@ -97,31 +99,56 @@ Map<String, int> _depths(EditorDocument doc) {
 
 String _inline(EditorBlock b) {
   if (b.spans.isEmpty) return _escapeMd(b.text);
-  final spans = [...b.spans]..sort((a, c) => a.start.compareTo(c.start));
-  final buf = StringBuffer();
-  var cursor = 0;
-  for (final span in spans) {
-    final start = span.start.clamp(0, b.text.length);
-    final end = span.end.clamp(start, b.text.length);
-    if (start < cursor) continue;
-    if (start > cursor) buf.write(_escapeMd(b.text.substring(cursor, start)));
-    var piece = _escapeMd(b.text.substring(start, end));
-    final marks = span.marks;
-    if (piece.trim().isNotEmpty) {
-      final lead = piece.substring(0, piece.length - piece.trimLeft().length);
-      final trail = piece.substring(piece.trimRight().length);
-      var core = piece.trim();
-      if (marks.contains('code')) core = '`$core`';
-      if (marks.contains('bold')) core = '**$core**';
-      if (marks.contains('italic')) core = '*$core*';
-      if (marks.contains('strikethrough')) core = '~~$core~~';
-      if (marks.contains('link') && span.href != null) core = '[$core](${span.href})';
-      piece = '$lead$core$trail';
-    }
-    buf.write(piece);
-    cursor = end;
+  final pts = <int>{0, b.text.length};
+  for (final s in b.spans) {
+    pts.add(s.start.clamp(0, b.text.length));
+    pts.add(s.end.clamp(0, b.text.length));
   }
-  if (cursor < b.text.length) buf.write(_escapeMd(b.text.substring(cursor)));
+  final sorted = pts.toList()..sort();
+  final buf = StringBuffer();
+  for (var i = 0; i < sorted.length - 1; i++) {
+    final start = sorted[i];
+    final end = sorted[i + 1];
+    if (end <= start) continue;
+    final marks = <String>{};
+    String? href;
+    for (final s in b.spans) {
+      if (s.start <= start && s.end >= end) {
+        marks.addAll(s.marks);
+        if (s.href != null && s.href!.isNotEmpty) href = s.href;
+      }
+    }
+    final rawSlice = b.text.substring(start, end);
+    if (marks.isEmpty) {
+      buf.write(_escapeMd(rawSlice));
+      continue;
+    }
+    if (rawSlice.trim().isEmpty) {
+      buf.write(_escapeMd(rawSlice));
+      continue;
+    }
+    final lead = rawSlice.substring(0, rawSlice.length - rawSlice.trimLeft().length);
+    final trail = rawSlice.substring(rawSlice.trimRight().length);
+    final rawCore = rawSlice.trim();
+    String core;
+    if (marks.contains('code')) {
+      var longestTicks = 0;
+      for (final m in RegExp(r'`+').allMatches(rawCore)) {
+        final len = m.end - m.start;
+        if (len > longestTicks) longestTicks = len;
+      }
+      final fence = '`' * (longestTicks + 1);
+      final needsSpace = rawCore.startsWith('`') || rawCore.endsWith('`');
+      core = needsSpace ? '$fence $rawCore $fence' : '$fence$rawCore$fence';
+    } else {
+      core = _escapeMd(rawCore);
+    }
+    if (marks.contains('bold')) core = '**$core**';
+    if (marks.contains('italic')) core = '*$core*';
+    if (marks.contains('strikethrough')) core = '~~$core~~';
+    if (marks.contains('link') && href != null) core = '[$core]($href)';
+    buf.write('$lead$core$trail');
+  }
   return buf.toString();
 }
 

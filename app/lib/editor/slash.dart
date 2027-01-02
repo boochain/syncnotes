@@ -204,7 +204,7 @@ const slashCatalog = <SlashCommand>[
     glyph: Icons.article_outlined,
     groupZh: '排版与媒体',
     groupEn: 'Callouts & media',
-    needles: ['子页面', '页面', 'zimianye', 'zym', 'yemian', 'ym', 'page', 'subpage', 'child'],
+    needles: ['子页面', '页面', 'ziyemian', 'zimianye', 'zym', 'yemian', 'ym', 'page', 'subpage', 'child'],
   ),
 ];
 

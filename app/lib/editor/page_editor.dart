@@ -74,31 +74,51 @@ class PageEditorState extends State<PageEditor> {
   int _bootSeq = 0;
   final _title = TextEditingController();
   final _titleFocus = FocusNode();
+  final _scroll = ScrollController();
   final _nodes = <String, FocusNode>{};
   bool _ready = false;
+  bool _closing = false;
+  String? _loadError;
   bool _headerHovered = false;
   String? _focusId;
   int _focusOffset = 0;
+  int _caretToken = 0;
   String? _slashId;
   int _slashIndex = 0;
   final _known = <String>{};
 
   PageSession get session => _session;
 
+  void _jumpFocus(String? id, [int offset = 0]) {
+    _focusId = id;
+    _focusOffset = offset;
+    _caretToken++;
+  }
+
   @override
   void initState() {
     super.initState();
     _title.addListener(_onTitle);
     _titleFocus.onKeyEvent = (_, event) {
+      if (_title.value.composing.isValid && !_title.value.composing.isCollapsed) {
+        return KeyEventResult.ignored;
+      }
       if (event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.enter &&
           !HardwareKeyboard.instance.isShiftPressed) {
         final vis = _ready ? _session.doc.visibleBlocks() : const <EditorBlock>[];
         if (vis.isNotEmpty) {
-          _focusId = vis.first.id;
-          _focusOffset = 0;
-          _applyFocus();
+          _jumpFocus(vis.first.id, 0);
+          setState(() {});
+          WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
         }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+    _findFocus.onKeyEvent = (_, event) {
+      if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+        _closeFind();
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
@@ -120,11 +140,14 @@ class PageEditorState extends State<PageEditor> {
     _title.removeListener(_onTitle);
     _title.dispose();
     _titleFocus.dispose();
+    _scroll.dispose();
     for (final n in _nodes.values) {
       n.dispose();
     }
-    _sessionOrNull?.removeListener(_onSession);
-    _sessionOrNull?.dispose();
+    final s = _sessionOrNull;
+    _sessionOrNull = null;
+    s?.removeListener(_onSession);
+    s?.dispose();
     _find.dispose();
     _replace.dispose();
     _findFocus.dispose();
@@ -133,12 +156,12 @@ class PageEditorState extends State<PageEditor> {
 
   Future<void> _swap() async {
     final prev = _sessionOrNull;
+    _sessionOrNull = null;
     _bootSeq++;
     if (prev != null) {
       prev.removeListener(_onSession);
       await prev.flush(awaitSync: false);
       prev.dispose();
-      if (identical(_sessionOrNull, prev)) _sessionOrNull = null;
     }
     if (!mounted) return;
     for (final n in _nodes.values) {
@@ -147,12 +170,15 @@ class PageEditorState extends State<PageEditor> {
     _nodes.clear();
     _imageCache.clear();
     _imageLoading.clear();
+    _imageFailed.clear();
     _focusId = null;
     _focusOffset = 0;
+    _caretToken = 0;
     _slashId = null;
     _slashIndex = 0;
     _findOpen = false;
     _replaceOpen = false;
+    _loadError = null;
     _find.clear();
     _replace.clear();
     setState(() => _ready = false);
@@ -161,13 +187,17 @@ class PageEditorState extends State<PageEditor> {
 
   Future<void> _boot() async {
     final seq = ++_bootSeq;
+    _loadError = null;
     final next = PageSession(sync: widget.sync, pageId: widget.item.id);
     try {
       await next.load();
-    } catch (_) {
+    } catch (e) {
       next.dispose();
       if (mounted && seq == _bootSeq) {
-        setState(() => _ready = true);
+        setState(() {
+          _ready = false;
+          _loadError = e.toString();
+        });
       }
       return;
     }
@@ -185,20 +215,25 @@ class PageEditorState extends State<PageEditor> {
     _title.text = next.doc.title;
     _ready = true;
     final vis = next.doc.visibleBlocks();
-    _focusId ??= vis.isEmpty ? null : vis.first.id;
+    if (_focusId == null && vis.isNotEmpty) {
+      _jumpFocus(vis.first.id, 0);
+    }
     _loadImageBlocks();
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
   }
 
   void _onSession() {
-    if (!mounted) return;
+    if (!mounted || !_ready || _sessionOrNull == null) return;
+    if (widget.sync.status == SyncStatus.online && _imageFailed.isNotEmpty) {
+      _imageFailed.clear();
+    }
     _loadImageBlocks();
     setState(() {});
   }
 
   void _onTitle() {
-    if (!_ready) return;
+    if (!_ready || _sessionOrNull == null) return;
     if (_session.doc.title == _title.text) return;
     _session.doc.title = _title.text;
     _session.markPageDirty();
@@ -228,8 +263,14 @@ class PageEditorState extends State<PageEditor> {
   Future<void> flush() => _sessionOrNull?.flush() ?? Future<void>.value();
 
   Future<void> close() async {
-    await _sessionOrNull?.close();
-    if (mounted) widget.onClose();
+    if (_closing) return;
+    _closing = true;
+    try {
+      await _sessionOrNull?.close();
+      if (mounted) widget.onClose();
+    } finally {
+      _closing = false;
+    }
   }
 
   void _structure({bool immediate = true}) {
@@ -263,22 +304,17 @@ class PageEditorState extends State<PageEditor> {
     if (vis.isNotEmpty) {
       final last = vis.last;
       if (last.type == BlockType.paragraph && last.text.isEmpty) {
-        setState(() {
-          _focusId = last.id;
-          _focusOffset = 0;
-        });
+        setState(() => _jumpFocus(last.id, 0));
         WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
         return;
       }
       final created = _session.doc.insert(afterId: last.id);
-      _focusId = created.id;
-      _focusOffset = 0;
+      _jumpFocus(created.id, 0);
       _structure();
       return;
     }
     final created = _session.doc.insert();
-    _focusId = created.id;
-    _focusOffset = 0;
+    _jumpFocus(created.id, 0);
     _structure();
   }
 
@@ -290,8 +326,7 @@ class PageEditorState extends State<PageEditor> {
         openSlash) {
       _session.doc.setText(afterId, '/');
       _session.markBlockDirty(afterId);
-      _focusId = afterId;
-      _focusOffset = 1;
+      _jumpFocus(afterId, 1);
       _slashId = afterId;
       _slashIndex = 0;
       setState(() {});
@@ -302,8 +337,7 @@ class PageEditorState extends State<PageEditor> {
       afterId: afterId,
       text: openSlash ? '/' : '',
     );
-    _focusId = created.id;
-    _focusOffset = openSlash ? 1 : 0;
+    _jumpFocus(created.id, openSlash ? 1 : 0);
     if (openSlash) {
       _slashId = created.id;
       _slashIndex = 0;
@@ -314,14 +348,20 @@ class PageEditorState extends State<PageEditor> {
   List<SlashCommand> get _slashHits {
     final id = _slashId;
     if (id == null) return const [];
-    final text = _session.doc.byId(id)?.text ?? '';
-    final q = slashQuery(text);
+    final block = _session.doc.byId(id);
+    if (block == null || block.type == BlockType.code) return const [];
+    final q = slashQuery(block.text);
     if (q == null) return const [];
     return filterSlash(q);
   }
 
   void _updateSlash(String blockId) {
-    final q = slashQuery(_session.doc.byId(blockId)?.text ?? '');
+    final block = _session.doc.byId(blockId);
+    if (block == null || block.type == BlockType.code) {
+      if (_slashId != null) setState(() => _slashId = null);
+      return;
+    }
+    final q = slashQuery(block.text);
     final nextId = q == null ? null : blockId;
     if (nextId == _slashId && q == null) return;
     setState(() {
@@ -332,25 +372,44 @@ class PageEditorState extends State<PageEditor> {
 
   final _imageCache = <String, Uint8List>{};
   final _imageLoading = <String>{};
+  final _imageFailed = <String>{};
+
+  String _imageCacheKey(EditorBlock block) => '${block.id}:${block.imageBlobId ?? ''}';
 
   void _loadImageBlocks() {
+    final seq = _bootSeq;
     for (final block in _session.doc.blocks) {
       final blobId = block.imageBlobId;
       if (block.type != BlockType.image || blobId == null) continue;
       final key = '${block.id}:$blobId';
-      if (_imageCache.containsKey(block.id) || _imageLoading.contains(key)) {
+      if (_imageCache.containsKey(key) ||
+          _imageLoading.contains(key) ||
+          _imageFailed.contains(key)) {
         continue;
       }
       _imageLoading.add(key);
       unawaited(
         _session.imageBytes(block.id).then((bytes) {
           _imageLoading.remove(key);
-          if (!mounted) return;
-          _imageCache[block.id] = bytes ?? Uint8List(0);
+          if (!mounted || seq != _bootSeq) return;
+          if (bytes != null && bytes.isNotEmpty) {
+            _imageCache[key] = bytes;
+            _imageFailed.remove(key);
+          } else {
+            _imageFailed.add(key);
+          }
           setState(() {});
         }),
       );
     }
+  }
+
+  void _retryImageBlock(EditorBlock block) {
+    final key = _imageCacheKey(block);
+    _imageFailed.remove(key);
+    _imageCache.remove(key);
+    _loadImageBlocks();
+    setState(() {});
   }
 
   Future<void> _pickImage(String blockId) async {
@@ -413,7 +472,12 @@ class PageEditorState extends State<PageEditor> {
         _say(tr('图片没能存下来', 'Could not save image'));
         return;
       }
-      _imageCache[blockId] = Uint8List.fromList(bytes);
+      final updatedBlock = _session.doc.byId(blockId);
+      if (updatedBlock != null && updatedBlock.imageBlobId != null) {
+        final key = _imageCacheKey(updatedBlock);
+        _imageFailed.remove(key);
+        _imageCache[key] = Uint8List.fromList(bytes);
+      }
       if (mounted) setState(() {});
     } catch (e) {
       _say('${tr('选择图片失败', 'Failed to pick image')}: $e');
@@ -512,11 +576,9 @@ class PageEditorState extends State<PageEditor> {
       );
     }
     if (cmd.type == BlockType.divider) {
-      _focusId = _session.doc.insert(afterId: id).id;
-      _focusOffset = 0;
+      _jumpFocus(_session.doc.insert(afterId: id).id, 0);
     } else if (blockHasText(cmd.type)) {
-      _focusId = id;
-      _focusOffset = leftover.length;
+      _jumpFocus(id, leftover.length);
     } else {
       _focusId = null;
       _focusOffset = 0;
@@ -524,19 +586,26 @@ class PageEditorState extends State<PageEditor> {
     _structure();
   }
 
+  bool _isBlockComposing(String id) {
+    final ctx = _nodes[id]?.context;
+    if (ctx == null) return false;
+    final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
+    final c = editable?.controller.value.composing;
+    return c != null && c.isValid && !c.isCollapsed;
+  }
+
   void _onText(String id, String text, int start, int deleted, int inserted) {
+    final composing = _isBlockComposing(id);
     final atomic = text == '---' || text == '***' || text == '```';
-    final completed = atomic || text.endsWith(' ');
+    final completed = !composing && (atomic || text.endsWith(' '));
     final shortcut = completed
         ? _session.doc.applyMarkdownShortcut(id, text)
         : null;
     if (shortcut != null) {
       _slashId = null;
-      _focusId = id;
-      _focusOffset = shortcut.text.length;
+      _jumpFocus(id, shortcut.text.length);
       if (shortcut.type == BlockType.divider) {
-        _focusId = _session.doc.insert(afterId: id).id;
-        _focusOffset = 0;
+        _jumpFocus(_session.doc.insert(afterId: id).id, 0);
       }
       _structure();
       return;
@@ -550,14 +619,15 @@ class PageEditorState extends State<PageEditor> {
     );
     _session.markBlockDirty(id);
     _session.markPageDirty();
-    _updateSlash(id);
+    if (!composing) {
+      _updateSlash(id);
+    }
   }
 
   void _split(String id, int caret) {
     final created = _session.doc.split(id, caret);
     _slashId = null;
-    _focusId = created.id;
-    _focusOffset = 0;
+    _jumpFocus(created.id, 0);
     _structure();
   }
 
@@ -565,8 +635,7 @@ class PageEditorState extends State<PageEditor> {
     final result = _session.doc.mergeWithPrevious(id);
     _slashId = null;
     if (result == null) return;
-    _focusId = result.$1.id;
-    _focusOffset = result.$2;
+    _jumpFocus(result.$1.id, result.$2);
     _structure();
   }
 
@@ -624,6 +693,9 @@ class PageEditorState extends State<PageEditor> {
     TextEditingController ctl,
   ) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (ctl.value.composing.isValid && !ctl.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
     if (_slashId == block.id) {
@@ -691,9 +763,9 @@ class PageEditorState extends State<PageEditor> {
           j += step;
         }
         if (i >= 0 && j >= 0 && j < vis.length && blockHasText(vis[j].type)) {
-          _focusId = vis[j].id;
-          _focusOffset = down ? 0 : vis[j].text.length;
-          _applyFocus();
+          _jumpFocus(vis[j].id, down ? 0 : vis[j].text.length);
+          setState(() {});
+          WidgetsBinding.instance.addPostFrameCallback((_) => _applyFocus());
           return KeyEventResult.handled;
         }
       }
@@ -701,8 +773,11 @@ class PageEditorState extends State<PageEditor> {
     return KeyEventResult.ignored;
   }
 
-  Future<void> _pickCalloutEmoji(String blockId) async {
-    final picked = await _showEmojiOverlay();
+  Future<void> _pickCalloutEmoji(String blockId, {Rect? anchor}) async {
+    final picked = await _showEmojiOverlay(
+      anchor: anchor,
+      title: context.t('选择提示图标', 'Choose callout icon'),
+    );
     if (picked == null) return;
     final block = _session.doc.byId(blockId);
     if (block == null) return;
@@ -860,17 +935,20 @@ class PageEditorState extends State<PageEditor> {
         FocusManager.instance.primaryFocus?.unfocus();
         _focusId = null;
       }
+      final prevText = currentBlock?.text.trim() ?? '';
       _session.doc.setType(id, type);
       if (type == BlockType.childPage) {
-        await _session.createChildPage(blockId: id);
+        await _session.createChildPage(
+          blockId: id,
+          title: prevText.isEmpty ? tr('未命名页面', 'Untitled') : prevText,
+        );
       }
       _structure();
       return;
     }
     if (action == 'insert') {
       final created = _session.doc.insert(afterId: id);
-      _focusId = created.id;
-      _focusOffset = 0;
+      _jumpFocus(created.id, 0);
       _structure();
       return;
     }
@@ -884,12 +962,15 @@ class PageEditorState extends State<PageEditor> {
           text: src.text,
           indent: src.indent,
         );
+        dup.spans = [for (final s in src.spans) s.copy()];
         dup.language = src.language;
         dup.emoji = src.emoji;
         dup.tone = src.tone;
         dup.checked = src.checked;
-        _focusId = dup.id;
-        _focusOffset = dup.text.length;
+        dup.collapsed = src.collapsed;
+        dup.url = src.url;
+        dup.extra = Map<String, dynamic>.from(src.extra);
+        _jumpFocus(dup.id, dup.text.length);
         _structure();
       }
       return;
@@ -912,8 +993,7 @@ class PageEditorState extends State<PageEditor> {
     if (action == 'delete') {
       _session.doc.deleteBlock(id);
       final vis = _session.doc.visibleBlocks();
-      _focusId = vis.isEmpty ? null : vis.first.id;
-      _focusOffset = 0;
+      _jumpFocus(vis.isEmpty ? null : vis.first.id, 0);
       _structure();
     }
   }
@@ -932,7 +1012,52 @@ class PageEditorState extends State<PageEditor> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.ofContext(context);
-    if (!_ready) {
+    if (_loadError != null) {
+      return Material(
+        color: WallpaperScope.of(context) ? colors.elevated : colors.background,
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(Space.xl),
+              child: Column(
+                key: const Key('pageNoteEditorError'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.error_outline_rounded, size: 32, color: colors.danger),
+                  const SizedBox(height: Space.m),
+                  Text(
+                    context.t('无法加载此笔记', 'Could not load this note'),
+                    style: AppText.title.style.copyWith(color: colors.text),
+                  ),
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    _loadError!,
+                    textAlign: TextAlign.center,
+                    style: AppText.caption.style.copyWith(color: colors.text3),
+                  ),
+                  const SizedBox(height: Space.l),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OutlinedButton(
+                        onPressed: widget.onClose,
+                        child: Text(context.t('返回', 'Back')),
+                      ),
+                      const SizedBox(width: Space.s),
+                      FilledButton(
+                        onPressed: () => unawaited(_boot()),
+                        child: Text(context.t('重试', 'Retry')),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (!_ready || _sessionOrNull == null) {
       return Material(
         color: WallpaperScope.of(context) ? colors.elevated : colors.background,
         child: const SafeArea(
@@ -990,6 +1115,7 @@ class PageEditorState extends State<PageEditor> {
                           maxWidth: EditorType.maxWidth,
                         ),
                         child: ReorderableListView.builder(
+                          scrollController: _scroll,
                           buildDefaultDragHandles: false,
                           padding: const EdgeInsets.only(bottom: 120),
                           header: _header(context, colors),
@@ -1012,6 +1138,7 @@ class PageEditorState extends State<PageEditor> {
                             final hits = showSlash
                                 ? _slashHits
                                 : const <SlashCommand>[];
+                            final imgKey = _imageCacheKey(block);
                             return BlockTile(
                               key: ValueKey(
                                 '${block.id}:${block.type == BlockType.image ? 'img' : 'blk'}',
@@ -1023,6 +1150,7 @@ class PageEditorState extends State<PageEditor> {
                               isFocused: _focusId == block.id,
                               isSoleEmptyBlock: soleEmpty,
                               caret: _focusId == block.id ? _focusOffset : null,
+                              caretToken: _focusId == block.id ? _caretToken : 0,
                               focusNode: _node(block.id),
                               showNoteBodyKey: firstText?.id == block.id,
                               childTitle:
@@ -1063,8 +1191,8 @@ class PageEditorState extends State<PageEditor> {
                                 _session.markBlockDirty(block.id);
                                 setState(() {});
                               },
-                              onCalloutEmojiTap: () =>
-                                  unawaited(_pickCalloutEmoji(block.id)),
+                              onCalloutEmojiTap: (anchor) =>
+                                  unawaited(_pickCalloutEmoji(block.id, anchor: anchor)),
                               onChecked: (v) {
                                 _session.doc.setChecked(block.id, v);
                                 _structure();
@@ -1087,14 +1215,19 @@ class PageEditorState extends State<PageEditor> {
                               onUrl: (u) {
                                 block.url = u;
                                 _session.markBlockDirty(block.id);
+                                setState(() {});
                               },
                               imageData: block.imageBlobId == null
                                   ? null
-                                  : _imageCache[block.id],
+                                  : _imageCache[imgKey],
+                              imageFailed: block.imageBlobId != null &&
+                                  _imageFailed.contains(imgKey),
                               onPickImage: () => unawaited(_pickImage(block.id)),
+                              onRetryImage: () => _retryImageBlock(block),
                               onRemoveImage: () {
                                 _session.clearImageBlob(block.id);
-                                _imageCache.remove(block.id);
+                                _imageCache.remove(imgKey);
+                                _imageFailed.remove(imgKey);
                                 _session.markBlockDirty(block.id);
                                 setState(() {});
                               },
@@ -1160,7 +1293,8 @@ class PageEditorState extends State<PageEditor> {
 
   void _showHit(FindHit hit) {
     setState(() => _focusId = hit.blockId);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void focusAndSelect() {
+      if (!mounted) return;
       final ctx = _nodes[hit.blockId]?.context;
       if (ctx == null || !ctx.mounted) return;
       Scrollable.ensureVisible(
@@ -1169,10 +1303,36 @@ class PageEditorState extends State<PageEditor> {
         duration: const Duration(milliseconds: 150),
       );
       final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
-      editable?.controller.selection = TextSelection(
-        baseOffset: hit.start,
-        extentOffset: hit.end,
-      );
+      final ctl = editable?.controller;
+      if (ctl != null) {
+        final len = ctl.text.length;
+        ctl.selection = TextSelection(
+          baseOffset: hit.start.clamp(0, len),
+          extentOffset: hit.end.clamp(0, len),
+        );
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_nodes[hit.blockId]?.context != null) {
+        focusAndSelect();
+        return;
+      }
+      // Target block is outside the viewport cache of ReorderableListView:
+      // scroll proportionally to materialize it, then refine with ensureVisible.
+      if (_scroll.hasClients) {
+        final vis = _session.doc.visibleBlocks();
+        final idx = vis.indexWhere((b) => b.id == hit.blockId);
+        if (idx >= 0 && vis.isNotEmpty) {
+          final frac = idx / vis.length;
+          _scroll.jumpTo(
+            (frac * _scroll.position.maxScrollExtent)
+                .clamp(0.0, _scroll.position.maxScrollExtent),
+          );
+          WidgetsBinding.instance.addPostFrameCallback((_) => focusAndSelect());
+        }
+      }
     });
   }
 
@@ -1186,6 +1346,7 @@ class PageEditorState extends State<PageEditor> {
       replaceStart: hit.start,
       deleted: hit.end - hit.start,
       inserted: _replace.text.length,
+      recordUndo: false,
     );
     _session.markBlockDirty(hit.blockId);
   }
@@ -1193,13 +1354,31 @@ class PageEditorState extends State<PageEditor> {
   void _replaceCurrent() {
     final hits = _hits;
     if (hits.isEmpty) return;
+    final cur = hits[_findIndex % hits.length];
+    final vis = _session.doc.visibleBlocks();
+    final curBlockOrder = vis.indexWhere((b) => b.id == cur.blockId);
+    final afterOffset = cur.start + _replace.text.length;
     _session.doc.recordImportUndo();
-    _replaceHit(hits[_findIndex % hits.length]);
+    _replaceHit(cur);
     _session.markPageDirty();
     final after = _hits;
     if (after.isNotEmpty) {
-      _findIndex = _findIndex % after.length;
+      // Advance strictly past the replaced span so replacing "foo" with
+      // "foobar" moves to the next match instead of looping on index 0 forever.
+      var nextIdx = 0;
+      for (var i = 0; i < after.length; i++) {
+        final h = after[i];
+        final order = vis.indexWhere((b) => b.id == h.blockId);
+        if (order > curBlockOrder ||
+            (order == curBlockOrder && h.start >= afterOffset)) {
+          nextIdx = i;
+          break;
+        }
+      }
+      _findIndex = nextIdx;
       _showHit(after[_findIndex]);
+    } else {
+      _findIndex = 0;
     }
     setState(() {});
   }
@@ -1756,28 +1935,30 @@ class PageEditorState extends State<PageEditor> {
                 widget.onQuickSwitch,
                 key: const Key('noteQuickSwitch'),
               ),
-              cmd(
-                context.t('撤销（Ctrl Z）', 'Undo (Ctrl+Z)'),
-                AppIcons.undo,
-                _session.doc.canUndo
-                    ? () {
-                        _session.doc.undo();
-                        _title.text = _session.doc.title;
-                        _structure();
-                      }
-                    : null,
-              ),
-              cmd(
-                context.t('重做（Ctrl Shift Z）', 'Redo (Ctrl+Shift+Z)'),
-                AppIcons.redo,
-                _session.doc.canRedo
-                    ? () {
-                        _session.doc.redo();
-                        _title.text = _session.doc.title;
-                        _structure();
-                      }
-                    : null,
-              ),
+              if (MediaQuery.sizeOf(context).width >= 480) ...[
+                cmd(
+                  context.t('撤销（Ctrl Z）', 'Undo (Ctrl+Z)'),
+                  AppIcons.undo,
+                  _session.doc.canUndo
+                      ? () {
+                          _session.doc.undo();
+                          _title.text = _session.doc.title;
+                          _structure();
+                        }
+                      : null,
+                ),
+                cmd(
+                  context.t('重做（Ctrl Shift Z）', 'Redo (Ctrl+Shift+Z)'),
+                  AppIcons.redo,
+                  _session.doc.canRedo
+                      ? () {
+                          _session.doc.redo();
+                          _title.text = _session.doc.title;
+                          _structure();
+                        }
+                      : null,
+                ),
+              ],
               PopupMenuButton<String>(
                 key: const Key('noteMore'),
                 tooltip: context.t('更多', 'More'),
@@ -1789,6 +1970,16 @@ class PageEditorState extends State<PageEditor> {
                   color: colors.text2,
                 ),
                 onSelected: (value) {
+                  if (value == 'undo' && _session.doc.canUndo) {
+                    _session.doc.undo();
+                    _title.text = _session.doc.title;
+                    _structure();
+                  }
+                  if (value == 'redo' && _session.doc.canRedo) {
+                    _session.doc.redo();
+                    _title.text = _session.doc.title;
+                    _structure();
+                  }
                   if (value == 'markdown') unawaited(_exportMarkdown());
                   if (value == 'copy') unawaited(_copyMarkdown());
                   if (value == 'find') _openFind();
@@ -1796,6 +1987,20 @@ class PageEditorState extends State<PageEditor> {
                   if (value == 'template') unawaited(_saveTemplate());
                 },
                 itemBuilder: (context) => [
+                  if (MediaQuery.sizeOf(context).width < 480) ...[
+                    PopupMenuItem(
+                      value: 'undo',
+                      enabled: _session.doc.canUndo,
+                      height: m.rowOneLine,
+                      child: Text(context.t('撤销', 'Undo')),
+                    ),
+                    PopupMenuItem(
+                      value: 'redo',
+                      enabled: _session.doc.canRedo,
+                      height: m.rowOneLine,
+                      child: Text(context.t('重做', 'Redo')),
+                    ),
+                  ],
                   PopupMenuItem(
                     value: 'find',
                     height: m.rowOneLine,
@@ -2028,7 +2233,7 @@ class PageEditorState extends State<PageEditor> {
     );
   }
 
-  Future<String?> _showEmojiOverlay({Rect? anchor}) {
+  Future<String?> _showEmojiOverlay({Rect? anchor, String? title}) {
     return showAnchoredOverlayCard<String>(
       context: context,
       anchor: anchor,
@@ -2041,7 +2246,7 @@ class PageEditorState extends State<PageEditor> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                context.t('选择页面图标', 'Choose page icon'),
+                title ?? context.t('选择页面图标', 'Choose page icon'),
                 style: AppText.bodyStrong.style.copyWith(color: colors.text),
               ),
               const SizedBox(height: Space.m),
@@ -2088,28 +2293,32 @@ class PageEditorState extends State<PageEditor> {
     final picked = await showAnchoredOverlayCard<String>(
       context: context,
       anchor: anchor,
-      builder: (context) => OverlayCard(
-        child: Wrap(
-          key: const Key('coverPicker'),
-          spacing: Space.s,
-          runSpacing: Space.s,
-          children: [
-            for (final hex in _coverPalette)
-              InkWell(
-                borderRadius: BorderRadius.circular(Radii.extraSmall),
-                onTap: () => Navigator.pop(context, hex),
-                child: Container(
-                  width: 44,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: Color(0xFF000000 | int.parse(hex, radix: 16)),
-                    borderRadius: BorderRadius.circular(Radii.extraSmall),
+      builder: (context) {
+        final colors = AppColors.ofContext(context);
+        return OverlayCard(
+          child: Wrap(
+            key: const Key('coverPicker'),
+            spacing: Space.s,
+            runSpacing: Space.s,
+            children: [
+              for (final hex in _coverPalette)
+                InkWell(
+                  borderRadius: BorderRadius.circular(Radii.extraSmall),
+                  onTap: () => Navigator.pop(context, hex),
+                  child: Container(
+                    width: 44,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: Color(0xFF000000 | int.parse(hex, radix: 16)),
+                      borderRadius: BorderRadius.circular(Radii.extraSmall),
+                      border: Border.all(color: colors.separator),
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
     if (picked == null) return;
     _session.doc.coverColor = picked;

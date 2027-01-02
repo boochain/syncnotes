@@ -90,6 +90,7 @@ List<Item> pageAncestors(String id, Map<String, Item> all) {
   while (seen.add(cur)) {
     final item = all[cur];
     if (item == null) break;
+    if (out.isNotEmpty && item.lifecycle != Lifecycle.active) break;
     out.add(item);
     final pid = item.parentId;
     if (pid == null || pid.isEmpty) break;

@@ -30,13 +30,27 @@ class LiveCountdownTicker extends StatefulWidget {
   State<LiveCountdownTicker> createState() => _LiveCountdownTickerState();
 }
 
-class _LiveCountdownTickerState extends State<LiveCountdownTicker> {
+class _LiveCountdownTickerState extends State<LiveCountdownTicker>
+    with WidgetsBindingObserver {
   Timer? _timer;
   DateTime _now = DateTime.now();
+  bool _foreground = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncTimer();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final next = state == AppLifecycleState.resumed;
+    if (next == _foreground) return;
+    _foreground = next;
+    if (next && mounted) {
+      setState(() => _now = DateTime.now());
+    }
     _syncTimer();
   }
 
@@ -49,7 +63,7 @@ class _LiveCountdownTickerState extends State<LiveCountdownTicker> {
   void _syncTimer() {
     _timer?.cancel();
     _timer = null;
-    if (!widget.active) return;
+    if (!widget.active || !_foreground) return;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _now = DateTime.now());
@@ -58,6 +72,7 @@ class _LiveCountdownTickerState extends State<LiveCountdownTicker> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -364,8 +379,26 @@ class _CountdownFullPageState extends State<CountdownFullPage> {
               visible = List.of(visible);
             }
             if (_descending) {
-              visible = visible.reversed.toList();
+              visible.sort((a, b) {
+                final ca = liveCountdown(a, now);
+                final cb = liveCountdown(b, now);
+                if (ca == null && cb == null) return a.title.compareTo(b.title);
+                if (ca == null) return 1;
+                if (cb == null) return -1;
+                // Keep upcoming entries ahead of elapsed entries even when
+                // sorting farthest-first so active targets stay on top.
+                if (ca.isPast != cb.isPast) return ca.isPast ? 1 : -1;
+                final sa = ca.isPast ? -ca.totalSeconds : ca.totalSeconds;
+                final sb = cb.isPast ? -cb.totalSeconds : cb.totalSeconds;
+                final cmp = sb.compareTo(sa);
+                return cmp != 0 ? cmp : a.title.compareTo(b.title);
+              });
             }
+
+            final visibleUpcoming = visible
+                .where((e) => !(liveCountdown(e, now)?.isPast ?? false))
+                .length;
+            final visiblePast = visible.length - visibleUpcoming;
 
             String statusTitle(_CountdownStatusFilter s) => switch (s) {
               _CountdownStatusFilter.all => tr('全部', 'All'),
@@ -382,8 +415,8 @@ class _CountdownFullPageState extends State<CountdownFullPage> {
             };
 
             final statusSummary = tr(
-              '共 ${visible.length} 项 · 进行中 ${upcomingList.length} · 已过 ${pastList.length}',
-              '${visible.length} shown · ${upcomingList.length} upcoming · ${pastList.length} elapsed',
+              '共 ${visible.length} 项 · 进行中 $visibleUpcoming · 已过 $visiblePast',
+              '${visible.length} shown · $visibleUpcoming upcoming · $visiblePast elapsed',
             );
 
             final sortBtn = Tooltip(

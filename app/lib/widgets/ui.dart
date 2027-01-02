@@ -88,10 +88,10 @@ class AlignedSwitch extends StatelessWidget {
     return Semantics(
       toggled: value,
       enabled: enabled,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Radii.pill),
           onTap: enabled ? () => onChanged!(!value) : null,
           child: Opacity(
             opacity: enabled ? 1.0 : 0.48,
@@ -453,11 +453,14 @@ class PillSegmented<T> extends StatelessWidget {
       selected: on,
       label: semanticLabel,
       excludeSemantics: true,
-      child: InkWell(
-        key: s.key,
-        onTap: () => onChanged(s.value),
-        borderRadius: BorderRadius.circular(innerR),
-        child: content,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: s.key,
+          onTap: () => onChanged(s.value),
+          borderRadius: BorderRadius.circular(innerR),
+          child: content,
+        ),
       ),
     );
     return iconOnly ? Tooltip(message: s.tooltip ?? s.label, child: tap) : tap;
@@ -923,7 +926,7 @@ String relativeTime(DateTime t, {DateTime? now}) {
   final n = now ?? DateTime.now();
   final diff = n.difference(t);
   String two(int v) => v.toString().padLeft(2, '0');
-  if (diff.inSeconds < 60 && !diff.isNegative) return tr('刚刚', 'Just now');
+  if (diff.inSeconds.abs() < 60) return tr('刚刚', 'Just now');
   if (diff.inMinutes < 60 && !diff.isNegative) {
     return tr('${diff.inMinutes} 分钟前', '${diff.inMinutes}m ago');
   }
@@ -1288,7 +1291,6 @@ class CenteredHeader extends StatelessWidget {
                           if (inlineToolbar) ...[
                             const SizedBox(width: Space.m),
                             Flexible(
-                              flex: 0,
                               child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: controlRow),
                             ),
                           ],

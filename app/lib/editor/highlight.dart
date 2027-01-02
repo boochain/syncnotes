@@ -65,7 +65,10 @@ TextSpan highlightCode(String source, TextStyle base, AppColors colors) {
 
 TextStyle markStyle(TextStyle base, Set<String> marks, AppColors colors) {
   var s = base;
-  if (marks.contains('bold')) s = s.copyWith(fontWeight: FontWeight.w600);
+  if (marks.contains('bold')) {
+    final w = base.fontWeight?.value ?? 400;
+    s = s.copyWith(fontWeight: w >= 600 ? FontWeight.w800 : FontWeight.w600);
+  }
   if (marks.contains('italic')) s = s.copyWith(fontStyle: FontStyle.italic);
   if (marks.contains('strikethrough')) {
     final existing = s.decoration;

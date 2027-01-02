@@ -10,18 +10,15 @@ class FindHit {
 /// Case-insensitive, non-overlapping matches across text blocks, in reading
 /// order. The page title is not searched.
 List<FindHit> findInBlocks(List<EditorBlock> blocks, String query) {
-  final q = query.toLowerCase();
-  if (q.isEmpty) return const [];
+  if (query.isEmpty) return const [];
+  final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
   final out = <FindHit>[];
   for (final b in blocks) {
     if (!blockHasText(b.type)) continue;
-    final text = b.text.toLowerCase();
-    var from = 0;
-    while (true) {
-      final at = text.indexOf(q, from);
-      if (at < 0) break;
-      out.add(FindHit(b.id, at, at + q.length));
-      from = at + q.length;
+    for (final m in pattern.allMatches(b.text)) {
+      if (m.end > m.start) {
+        out.add(FindHit(b.id, m.start, m.end));
+      }
     }
   }
   return out;

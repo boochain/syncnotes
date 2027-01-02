@@ -211,16 +211,23 @@ class _Inline {
         continue;
       }
       if (c == '`') {
-        final k = _lastOpen('`');
-        if (k != null) {
-          _close('`', 1, source, i);
-          i++;
-          continue;
+        var tickLen = 1;
+        while (i + tickLen < source.length && source[i + tickLen] == '`') {
+          tickLen++;
         }
-        final close = source.indexOf('`', i + 1);
-        if (close > i + 1) {
-          open.add(('`', 'code', text.length));
-          i++;
+        final fence = '`' * tickLen;
+        final close = source.indexOf(fence, i + tickLen);
+        if (close > i + tickLen) {
+          var codeText = source.substring(i + tickLen, close);
+          if (codeText.length >= 2 && codeText.startsWith(' ') && codeText.endsWith(' ') && codeText.trim().isNotEmpty) {
+            codeText = codeText.substring(1, codeText.length - 1);
+          }
+          final start = text.length;
+          text.write(codeText);
+          if (text.length > start) {
+            spans.add(InlineSpanMark(start: start, end: text.length, marks: {'code'}));
+          }
+          i = close + tickLen;
           continue;
         }
       }

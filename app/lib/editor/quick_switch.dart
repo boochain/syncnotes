@@ -56,7 +56,46 @@ class _QuickSwitchBody extends StatefulWidget {
 class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
   final _query = TextEditingController();
   final _scroll = ScrollController();
+  late final Map<String, String> _blockIndex;
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _blockIndex = _buildBlockTextIndex(widget.all);
+  }
+
+  static Map<String, String> _buildBlockTextIndex(Map<String, Item> items) {
+    final children = <String, List<Item>>{};
+    for (final item in items.values) {
+      if (item.type != 'block' || item.lifecycle != Lifecycle.active) continue;
+      final pid = item.parentId;
+      if (pid != null) children.putIfAbsent(pid, () => []).add(item);
+    }
+    final out = <String, String>{};
+    for (final item in items.values) {
+      if (!isNoteType(item.type) || item.lifecycle != Lifecycle.active) continue;
+      final buf = StringBuffer();
+      final stack = <String>[item.id];
+      final seen = <String>{item.id};
+      while (stack.isNotEmpty) {
+        final id = stack.removeLast();
+        for (final b in children[id] ?? const <Item>[]) {
+          if (!seen.add(b.id)) continue;
+          final t = b.payload['text'];
+          if (t is String && t.isNotEmpty) buf..write(t.toLowerCase())..write('\n');
+          final u = b.payload['url'];
+          if (u is String && u.isNotEmpty) buf..write(u.toLowerCase())..write('\n');
+          stack.add(b.id);
+        }
+      }
+      if (buf.isNotEmpty) out[item.id] = buf.toString();
+    }
+    return out;
+  }
+
+  bool get _isComposing =>
+      _query.value.composing.isValid && !_query.value.composing.isCollapsed;
 
   @override
   void dispose() {
@@ -72,7 +111,8 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
     if (title.contains(q)) return 60;
     if (itemTags(item).any((t) => t.toLowerCase().contains(q))) return 45;
     if (matchesQuery(item, q)) return 30;
-    if (blockTextMatches(item, widget.all, q)) return 20;
+    final indexed = _blockIndex[item.id];
+    if (indexed != null && indexed.contains(q)) return 20;
     return 0;
   }
 
@@ -134,15 +174,28 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
     final colors = AppColors.ofContext(context);
     final hits = _hits;
     if (_index >= hits.length) _index = 0;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _step(1, hits.length),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _step(-1, hits.length),
-        const SingleActivator(LogicalKeyboardKey.enter): _confirm,
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (_isComposing) return KeyEventResult.ignored;
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          _step(1, hits.length);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          _step(-1, hits.length);
+          return KeyEventResult.handled;
+        }
+        if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.enter) {
+          _confirm();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
       },
-      child: Focus(
-        autofocus: true,
-        child: Column(
+      child: Column(
           key: const Key('quickSwitch'),
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -306,7 +359,6 @@ class _QuickSwitchBodyState extends State<_QuickSwitchBody> {
               const SizedBox(height: Space.xs),
           ],
         ),
-      ),
-    );
+      );
   }
 }

@@ -57,13 +57,14 @@ Future<bool> showConfirmCard({
 
 /// A non-dismissible progress card. [work] reports status text and returns
 /// the success message; thrown errors are shown as the failure state.
-Future<void> showWorkCard({
+/// Returns `true` when [work] completed without throwing.
+Future<bool> showWorkCard({
   required BuildContext context,
   required String title,
   required Future<String> Function(void Function(String status) report) work,
   String? closeLabel,
-}) {
-  return showOverlayCard<void>(
+}) async {
+  final ok = await showOverlayCard<bool>(
     context: context,
     barrierDismissible: false,
     builder: (context) => _WorkCard(
@@ -72,6 +73,7 @@ Future<void> showWorkCard({
       closeLabel: closeLabel ?? tr('完成', 'Done'),
     ),
   );
+  return ok == true;
 }
 
 class _WorkCard extends StatefulWidget {
@@ -144,7 +146,7 @@ class _WorkCardState extends State<_WorkCard> {
               alignment: Alignment.centerRight,
               child: FilledButton(
                 key: const Key('workClose'),
-                onPressed: _busy ? null : () => Navigator.pop(context),
+                onPressed: _busy ? null : () => Navigator.pop(context, _error == null),
                 child: Text(widget.closeLabel),
               ),
             ),

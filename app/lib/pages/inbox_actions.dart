@@ -224,8 +224,9 @@ List<ItemMenuEntry> itemMenuEntries({
       danger: true,
       group: 4,
       onSelected: () async {
+        final messenger = context.mounted ? ScaffoldMessenger.maybeOf(context) : null;
         await sync.trashItem(item.id);
-        if (context.mounted) showTrashUndoBar(context, sync, [item.id]);
+        showTrashUndoBarWithMessenger(messenger, sync, [item.id]);
       },
     ),
   ];
@@ -560,10 +561,12 @@ class _TagEditor extends StatefulWidget {
 class _TagEditorState extends State<_TagEditor> {
   late List<String> _tags = normalizeTags(widget.current);
   final _field = TextEditingController();
+  final _fieldFocus = FocusNode();
 
   @override
   void dispose() {
     _field.dispose();
+    _fieldFocus.dispose();
     super.dispose();
   }
 
@@ -572,6 +575,7 @@ class _TagEditorState extends State<_TagEditor> {
       _tags = normalizeTags([..._tags, text]);
       _field.clear();
     });
+    _fieldFocus.requestFocus();
   }
 
   bool _has(String tag) => _tags.any((t) => t.toLowerCase() == tag.toLowerCase());
@@ -611,6 +615,7 @@ class _TagEditorState extends State<_TagEditor> {
         TextField(
           key: const Key('tagField'),
           controller: _field,
+          focusNode: _fieldFocus,
           autofocus: true,
           decoration: InputDecoration(
             hintText: context.t('输入标签，回车或点 + 添加', 'Type tags separated by spaces or commas'),

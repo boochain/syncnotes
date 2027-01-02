@@ -26,6 +26,7 @@ class PageSession extends ChangeNotifier {
   Timer? _debounce;
   bool _closed = false;
   bool _disposed = false;
+  Future<void>? _activeFlush;
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -65,7 +66,7 @@ class PageSession extends ChangeNotifier {
     _lastUpload = _uploadSignature();
     _notify();
     if (_dirty.isNotEmpty || _pageDirty) {
-      await flush();
+      await flush(awaitSync: false);
     }
   }
 
@@ -99,89 +100,109 @@ class PageSession extends ChangeNotifier {
   Future<void> flush({bool awaitSync = true}) async {
     _debounce?.cancel();
     if (_closed) return;
-    if (!_pageDirty && _dirty.isEmpty && _removed.isEmpty) return;
-    if (saving) {
-      _flushAgain = true;
+    if (!_pageDirty && _dirty.isEmpty && _removed.isEmpty) {
+      if (_activeFlush != null) await _activeFlush;
       return;
     }
+    if (_activeFlush != null) {
+      _flushAgain = true;
+      await _activeFlush;
+      if (!_closed && (_pageDirty || _dirty.isNotEmpty || _removed.isNotEmpty)) {
+        await flush(awaitSync: awaitSync);
+      }
+      return;
+    }
+    final completer = Completer<void>();
+    _activeFlush = completer.future;
     saving = true;
     lastError = null;
     _notify();
+    var enqueuedAny = false;
     try {
-      final page = sync.items[pageId];
-      if (page != null && _pageDirty) {
-        await sync.enqueueUpdate(
-          pageId,
-          payload: {
-            'title': doc.title,
-            'text': doc.title.isNotEmpty ? doc.title : doc.plainExcerpt(),
-            'icon': doc.icon,
-            'cover_color': doc.coverColor,
-            'body': doc.plainExcerpt(),
-          },
-          flush: false,
-        );
-        _pageDirty = false;
-      }
-      final removed = _removed.toList();
-      for (final id in removed) {
-        if (sync.items[id] != null) {
-          await sync.enqueueUpdate(id, lifecycle: Lifecycle.trashed, flush: false);
+      while (!_closed && (_pageDirty || _dirty.isNotEmpty || _removed.isNotEmpty)) {
+        final page = sync.items[pageId];
+        if (page != null && _pageDirty) {
+          _pageDirty = false;
+          enqueuedAny = true;
+          await sync.enqueueUpdate(
+            pageId,
+            payload: {
+              'title': doc.title,
+              'text': doc.title.isNotEmpty ? doc.title : doc.plainExcerpt(),
+              'icon': doc.icon,
+              'cover_color': doc.coverColor,
+              'body': doc.plainExcerpt(),
+            },
+            flush: false,
+          );
         }
-        _removed.remove(id);
-      }
-      final dirty = _dirty.toList();
-      for (final id in dirty) {
-        final block = doc.byId(id);
-        if (block == null) {
-          _dirty.remove(id);
-          continue;
-        }
-        final parentId = block.parentBlockId ?? pageId;
-        final existing = sync.items[id];
-        final payload = block.toPayload();
-        if (block.type == BlockType.image && block.imageBlobId == null && existing != null) {
-          // Removed images: drop the stored reference explicitly, because the
-          // save merges into the item and would otherwise keep the old one.
-          for (final key in const ['blob_id', 'size', 'mime', 'filename']) {
-            if (existing.payload.containsKey(key)) payload.remove(key);
+        final removed = _removed.toList();
+        for (final id in removed) {
+          _removed.remove(id);
+          if (sync.items[id] != null) {
+            enqueuedAny = true;
+            await sync.enqueueUpdate(id, lifecycle: Lifecycle.trashed, flush: false);
           }
         }
-        if (existing == null) {
-          payload.removeWhere((_, v) => v == null);
-          await sync.enqueueRecord(
-            id: block.id,
-            type: 'block',
-            parentId: parentId,
-            payload: payload,
-            flush: false,
-          );
-        } else {
-          await sync.enqueueUpdate(
-            id,
-            lifecycle: existing.lifecycle != Lifecycle.active ? Lifecycle.active : null,
-            payload: payload,
-            mergePayload: false,
-            parentId: parentId,
-            flush: false,
-          );
-          block.revision = sync.items[id]?.revision ?? block.revision;
+        final dirty = _dirty.toList();
+        for (final id in dirty) {
+          _dirty.remove(id);
+          final block = doc.byId(id);
+          if (block == null) continue;
+          final parentId = block.parentBlockId ?? pageId;
+          final existing = sync.items[id];
+          final payload = block.toPayload();
+          if (block.type == BlockType.image && block.imageBlobId == null && existing != null) {
+            // Removed images: drop the stored reference explicitly, because the
+            // save merges into the item and would otherwise keep the old one.
+            for (final key in const ['blob_id', 'size', 'mime', 'filename']) {
+              if (existing.payload.containsKey(key)) payload.remove(key);
+            }
+          }
+          enqueuedAny = true;
+          if (existing == null) {
+            payload.removeWhere((_, v) => v == null);
+            await sync.enqueueRecord(
+              id: block.id,
+              type: 'block',
+              parentId: parentId,
+              payload: payload,
+              flush: false,
+            );
+          } else {
+            await sync.enqueueUpdate(
+              id,
+              lifecycle: existing.lifecycle != Lifecycle.active ? Lifecycle.active : null,
+              payload: payload,
+              mergePayload: false,
+              parentId: parentId,
+              flush: false,
+            );
+            block.revision = sync.items[id]?.revision ?? block.revision;
+          }
         }
-        _dirty.remove(id);
-      }
-      if (awaitSync) {
-        await sync.syncNow();
-      } else {
-        unawaited(sync.syncNow());
       }
     } catch (e) {
       lastError = e.toString();
     } finally {
       saving = false;
+      if (identical(_activeFlush, completer.future)) {
+        _activeFlush = null;
+      }
+      if (!completer.isCompleted) completer.complete();
       _notify();
-      if (_flushAgain && !_closed) {
-        _flushAgain = false;
-        unawaited(flush());
+    }
+    if (enqueuedAny) {
+      if (awaitSync) {
+        await sync.syncNow();
+      } else {
+        unawaited(sync.syncNow());
+      }
+    }
+    if (_flushAgain && !_closed) {
+      _flushAgain = false;
+      if (_pageDirty || _dirty.isNotEmpty || _removed.isNotEmpty) {
+        await flush(awaitSync: awaitSync);
       }
     }
   }
@@ -263,11 +284,46 @@ class PageSession extends ChangeNotifier {
           if (b.imageBlobId != null) '${b.id}:${b.imageBlobId}',
       ].join(',');
 
+  bool _syncRemoteNonDirtyBlocks() {
+    var changed = false;
+    for (final block in doc.blocks) {
+      if (_dirty.contains(block.id) || _removed.contains(block.id)) continue;
+      final remote = sync.items[block.id];
+      if (remote == null || remote.lifecycle != Lifecycle.active) continue;
+      if (remote.revision <= block.revision) continue;
+      final parsed = EditorBlock.fromPayload(
+        remote.id,
+        remote.payload,
+        parentBlockId: remote.parentId == pageId ? null : remote.parentId,
+        revision: remote.revision,
+      );
+      block.type = parsed.type;
+      block.wireType = parsed.wireType;
+      block.text = parsed.text;
+      block.spans = parsed.spans;
+      block.order = parsed.order;
+      block.indent = parsed.indent;
+      block.checked = parsed.checked;
+      block.language = parsed.language;
+      block.collapsed = parsed.collapsed;
+      block.emoji = parsed.emoji;
+      block.tone = parsed.tone;
+      block.url = parsed.url;
+      block.childPageId = parsed.childPageId;
+      block.parentBlockId = parsed.parentBlockId;
+      block.revision = parsed.revision;
+      block.extra = parsed.extra;
+      changed = true;
+    }
+    return changed;
+  }
+
   void _onSyncChanged() {
     if (_closed) return;
+    final remoteChanged = _syncRemoteNonDirtyBlocks();
     _refreshImageBlobs();
     final sig = _uploadSignature();
-    if (sig != _lastUpload) {
+    if (remoteChanged || sig != _lastUpload) {
       _lastUpload = sig;
       _notify();
     }
@@ -301,7 +357,10 @@ class PageSession extends ChangeNotifier {
 
   Future<void> close() async {
     _debounce?.cancel();
-    await flush(awaitSync: false);
+    if (_closed) return;
+    if (_activeFlush != null) {
+      await _activeFlush;
+    }
     var guard = 0;
     while (guard++ < 5 && (_dirty.isNotEmpty || _pageDirty || _removed.isNotEmpty)) {
       await flush(awaitSync: false);

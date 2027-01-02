@@ -171,11 +171,14 @@ class OverlayCardRoute<T> extends PopupRoute<T> {
     // Reversing the route traces the curve backwards for an exact spatial reverse.
     final curved = animation.drive(CurveTween(curve: MotionCurves.emphasizedDecelerate));
     final card = capturedThemes?.wrap(builder(context)) ?? builder(context);
-    return _OverlayScaffold(
-      animation: curved,
-      anchor: anchor,
-      onDismiss: barrierDismissible ? () => navigator?.maybePop() : () {},
-      child: card,
+    return PopScope(
+      canPop: barrierDismissible,
+      child: _OverlayScaffold(
+        animation: curved,
+        anchor: anchor,
+        onDismiss: barrierDismissible ? () => navigator?.maybePop() : () {},
+        child: card,
+      ),
     );
   }
 }
@@ -263,7 +266,7 @@ class _OverlayScaffold extends StatelessWidget {
       mq.padding.left + margin,
       mq.padding.top + margin,
       mq.padding.right + margin,
-      mq.padding.bottom + margin,
+      mq.padding.bottom + mq.viewInsets.bottom + margin,
     );
   }
 }

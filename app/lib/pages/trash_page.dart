@@ -19,28 +19,41 @@ import '../widgets/shell_shortcuts.dart';
 import '../widgets/stage.dart';
 import '../widgets/ui.dart';
 
-void showTrashUndoBar(BuildContext context, SyncController sync, Iterable<String> ids) {
+void showTrashUndoBarWithMessenger(
+  ScaffoldMessengerState? messenger,
+  SyncController sync,
+  Iterable<String> ids,
+) {
   final list = ids.toList();
-  if (list.isEmpty) return;
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  messenger?.hideCurrentSnackBar();
-  messenger?.showSnackBar(
+  if (list.isEmpty || messenger == null) return;
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
     SnackBar(
       key: const Key('trashUndoBar'),
       persist: false,
       duration: const Duration(seconds: 4),
       content: Text(
         list.length == 1
-            ? context.t('已移入回收站', 'Moved to Trash')
-            : context.t('已将 ${list.length} 项移入回收站', 'Moved ${list.length} items to Trash'),
+            ? tr('已移入回收站', 'Moved to Trash')
+            : tr('已将 ${list.length} 项移入回收站', 'Moved ${list.length} items to Trash'),
       ),
       action: SnackBarAction(
         key: const Key('trashUndoAction'),
-        label: context.t('撤销', 'Undo'),
+        label: tr('撤销', 'Undo'),
         onPressed: () => sync.restoreItems(list),
       ),
     ),
   );
+}
+
+void showTrashUndoBar(
+  BuildContext context,
+  SyncController sync,
+  Iterable<String> ids, {
+  ScaffoldMessengerState? messenger,
+}) {
+  final bar = messenger ?? (context.mounted ? ScaffoldMessenger.maybeOf(context) : null);
+  showTrashUndoBarWithMessenger(bar, sync, ids);
 }
 
 class TrashPage extends StatefulWidget {

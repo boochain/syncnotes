@@ -14,9 +14,22 @@ class AttributedController extends TextEditingController {
   late TextStyle baseStyle;
   late AppColors colors;
 
-  void bind(EditorBlock block, {required TextStyle baseStyle, required AppColors colors}) {
+  /// Updates styling metadata for `buildTextSpan` without mutating [value]
+  /// (safe to call inside `build()`).
+  void setPaintConfig(
+    EditorBlock block, {
+    required TextStyle baseStyle,
+    required AppColors colors,
+  }) {
     this.baseStyle = baseStyle;
     this.colors = colors;
+    isCode = block.type == BlockType.code;
+    spans = block.spans;
+  }
+
+  /// Syncs external model text changes into the controller outside `build()`,
+  /// while preserving active IME composing runs (e.g. Pinyin / Shuangpin).
+  void syncTextFromBlock(EditorBlock block) {
     isCode = block.type == BlockType.code;
     spans = block.spans;
     final composingActive = value.composing.isValid && !value.composing.isCollapsed;
@@ -27,6 +40,11 @@ class AttributedController extends TextEditingController {
         selection: TextSelection.collapsed(offset: caret),
       );
     }
+  }
+
+  void bind(EditorBlock block, {required TextStyle baseStyle, required AppColors colors}) {
+    setPaintConfig(block, baseStyle: baseStyle, colors: colors);
+    syncTextFromBlock(block);
   }
 
   @override

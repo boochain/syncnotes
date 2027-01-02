@@ -484,7 +484,7 @@ class SettingsPageState extends State<SettingsPage> {
                       await sync.appSettings.setCloseToTray(v);
                       if (v) await DesktopShell.instance.ensureTray();
                       await DesktopShell.instance.applyClosePolicy();
-                      setState(() {});
+                      if (mounted) setState(() {});
                     },
             ),
             toggle(
@@ -501,7 +501,7 @@ class SettingsPageState extends State<SettingsPage> {
                   ? null
                   : (v) async {
                       await sync.appSettings.setStartMinimized(v);
-                      setState(() {});
+                      if (mounted) setState(() {});
                     },
             ),
             toggle(
@@ -520,7 +520,7 @@ class SettingsPageState extends State<SettingsPage> {
                       final ok = await DesktopShell.setAutoStart(v);
                       if (!ok) {
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                             SnackBar(
                               content: Text(context.t('开机自启没有写成功', 'Failed to update startup setting')),
                             ),
@@ -529,7 +529,7 @@ class SettingsPageState extends State<SettingsPage> {
                         return;
                       }
                       await sync.appSettings.setAutoStart(v);
-                      setState(() {});
+                      if (mounted) setState(() {});
                     },
             ),
             _SettingRow(
@@ -1024,7 +1024,7 @@ class SettingsPageState extends State<SettingsPage> {
     );
     if (!context.mounted) return;
     if (saveFirst) {
-      await showWorkCard(
+      final backedUp = await showWorkCard(
         context: context,
         title: context.t('恢复前备份', 'Pre-restore backup'),
         work: (report) async {
@@ -1037,6 +1037,7 @@ class SettingsPageState extends State<SettingsPage> {
           return '${tr('备份已保存', 'Backup saved')}：$path';
         },
       );
+      if (!backedUp) return;
     }
     if (!context.mounted) return;
     final picked = await sync.backupIo.pickZip();

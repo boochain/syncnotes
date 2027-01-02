@@ -100,41 +100,47 @@ class _AppLockFormState extends State<_AppLockForm> {
       AppLockAction.change => tr('修改应用锁 PIN', 'Change App Lock PIN'),
       AppLockAction.remove => tr('关闭应用锁', 'Disable App Lock'),
     };
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(title, style: AppText.title.style.copyWith(color: colors.text)),
-        const SizedBox(height: Space.xs + 2),
-        Text(
-          tr(
-            '只锁住这台设备上的界面，不加密本地数据。忘了 PIN 只能清除本应用数据后重新登录。',
-            'Locks the UI on this device only. If you forget the PIN, clear app data and sign in again.',
-          ),
-          style: AppText.caption.style.copyWith(color: colors.text3),
-        ),
-        const SizedBox(height: Space.m),
-        if (_needsCurrent) _field('appLockCurrent', _current, tr('当前 PIN', 'Current PIN'), submit: widget.action == AppLockAction.remove),
-        if (widget.action != AppLockAction.remove) ...[
-          _field('appLockNew', _pin, tr('新 PIN（4–12 位数字）', 'New PIN (4–12 digits)')),
-          _field('appLockAgain', _again, tr('再输入一次', 'Confirm new PIN'), submit: true),
-        ],
-        if (_error != null)
-          Text(_error!, key: const Key('appLockError'), style: AppText.caption.style.copyWith(color: colors.danger)),
-        const SizedBox(height: Space.m),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('取消', 'Cancel'))),
-            const SizedBox(width: Space.s),
-            FilledButton(
-              key: const Key('appLockSave'),
-              onPressed: _busy ? null : _submit,
-              child: Text(widget.action == AppLockAction.remove ? tr('关闭', 'Disable') : tr('保存', 'Save')),
+    return PopScope(
+      canPop: !_busy,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: AppText.title.style.copyWith(color: colors.text)),
+          const SizedBox(height: Space.xs + 2),
+          Text(
+            tr(
+              '只锁住这台设备上的界面，不加密本地数据。忘了 PIN 只能清除本应用数据后重新登录。',
+              'Locks the UI on this device only. If you forget the PIN, clear app data and sign in again.',
             ),
+            style: AppText.caption.style.copyWith(color: colors.text3),
+          ),
+          const SizedBox(height: Space.m),
+          if (_needsCurrent) _field('appLockCurrent', _current, tr('当前 PIN', 'Current PIN'), submit: widget.action == AppLockAction.remove),
+          if (widget.action != AppLockAction.remove) ...[
+            _field('appLockNew', _pin, tr('新 PIN（4–12 位数字）', 'New PIN (4–12 digits)')),
+            _field('appLockAgain', _again, tr('再输入一次', 'Confirm new PIN'), submit: true),
           ],
-        ),
-      ],
+          if (_error != null)
+            Text(_error!, key: const Key('appLockError'), style: AppText.caption.style.copyWith(color: colors.danger)),
+          const SizedBox(height: Space.m),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+                child: Text(tr('取消', 'Cancel')),
+              ),
+              const SizedBox(width: Space.s),
+              FilledButton(
+                key: const Key('appLockSave'),
+                onPressed: _busy ? null : _submit,
+                child: Text(widget.action == AppLockAction.remove ? tr('关闭', 'Disable') : tr('保存', 'Save')),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

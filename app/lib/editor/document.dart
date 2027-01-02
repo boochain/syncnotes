@@ -32,6 +32,8 @@ class EditorDocument {
   final _undo = <_Snap>[];
   final _redo = <_Snap>[];
   final _uuid = const Uuid();
+  String? _lastTextUndoBlockId;
+  int _lastTextUndoMs = 0;
 
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
@@ -80,12 +82,16 @@ class EditorDocument {
     return null;
   }
 
-  void _pushUndo() {
+  void _pushUndo({bool clearTypingCoalesce = true}) {
     _undo.add(
       _Snap(title, icon, coverColor, [for (final b in blocks) b.copy()]),
     );
     if (_undo.length > 80) _undo.removeAt(0);
     _redo.clear();
+    if (clearTypingCoalesce) {
+      _lastTextUndoBlockId = null;
+      _lastTextUndoMs = 0;
+    }
   }
 
   /// Records an undo point for a bulk change such as a Markdown import.
@@ -126,7 +132,9 @@ class EditorDocument {
     bool recordUndo = true,
   }) {
     if (recordUndo) _pushUndo();
-    final siblings = childrenOf(parentId);
+    final after = afterId == null ? null : byId(afterId);
+    final effectiveParent = parentId ?? after?.parentBlockId;
+    final siblings = childrenOf(effectiveParent);
     var index = siblings.indexWhere((b) => b.id == afterId);
     if (afterId == null) index = siblings.length - 1;
     final prevOrder = index >= 0 ? siblings[index].order : 0;
@@ -136,24 +144,23 @@ class EditorDocument {
     var order = prevOrder + ((nextOrder - prevOrder) ~/ 2);
     if (order <= prevOrder ||
         (index + 1 < siblings.length && order >= nextOrder)) {
-      _reindex(parentId);
+      _reindex(effectiveParent);
       return insert(
         afterId: afterId,
-        parentId: parentId,
+        parentId: effectiveParent,
         type: type,
         text: text,
         indent: indent,
         recordUndo: false,
       );
     }
-    final after = afterId == null ? null : byId(afterId);
     final block = EditorBlock(
       id: _uuid.v4(),
       type: type,
       text: text,
       order: order,
       indent: indent ?? after?.indent ?? 0,
-      parentBlockId: parentId,
+      parentBlockId: effectiveParent,
     );
     blocks.add(block);
     return block;
@@ -177,7 +184,9 @@ class EditorDocument {
   EditorBlock split(String id, int caret) {
     _pushUndo();
     final block = byId(id)!;
-    final cut = caret.clamp(0, block.text.length);
+    final originalLength = block.text.length;
+    final cut = caret.clamp(0, originalLength);
+    final wasAtEnd = cut >= originalLength;
     final right = block.text.substring(cut);
     final left = block.text.substring(0, cut);
     final rightSpans = <InlineSpanMark>[];
@@ -226,20 +235,21 @@ class EditorDocument {
     }
     String? parent = block.parentBlockId;
     String? after = block.id;
-    if (block.type == BlockType.toggle &&
-        cut >= block.text.length &&
-        !block.collapsed) {
+    var childIndent = block.indent;
+    if (block.type == BlockType.toggle && wasAtEnd && !block.collapsed) {
       parent = block.id;
       after = childrenOf(block.id).isEmpty
           ? null
           : childrenOf(block.id).last.id;
+      newType = BlockType.paragraph;
+      childIndent = 0;
     }
     final created = insert(
       afterId: after,
       parentId: parent,
       type: newType,
       text: right,
-      indent: block.indent,
+      indent: childIndent,
       recordUndo: false,
     );
     created.spans = rightSpans;
@@ -267,13 +277,27 @@ class EditorDocument {
     final block = visible[index];
     final prev = visible[index - 1];
     if (!blockHasText(prev.type)) {
-      // Previous is divider/image: just delete this if empty, else delete previous.
       if (block.text.isEmpty) {
         _remove(block);
-        return (prev, prev.text.length);
+        for (var k = index - 2; k >= 0; k--) {
+          if (blockHasText(visible[k].type)) {
+            return (visible[k], visible[k].text.length);
+          }
+        }
+        final remaining = visibleBlocks();
+        final fallback = remaining.cast<EditorBlock?>().firstWhere(
+          (b) => b != null && blockHasText(b.type),
+          orElse: () => null,
+        );
+        return fallback == null ? null : (fallback, 0);
       }
-      _remove(prev);
-      return (block, 0);
+      // Never silently destroy an image or child-page block on Backspace;
+      // only remove a pure divider line.
+      if (prev.type == BlockType.divider) {
+        _remove(prev);
+        return (block, 0);
+      }
+      return null;
     }
     final caret = prev.text.length;
     prev.spans = [
@@ -288,19 +312,34 @@ class EditorDocument {
     ];
     prev.text = '${prev.text}${block.text}';
     // Adopt children of the merged block.
-    for (final child in childrenOf(block.id)) {
-      child.parentBlockId = prev.type == BlockType.toggle
+    final adopted = childrenOf(block.id);
+    if (adopted.isNotEmpty) {
+      final targetParent = prev.type == BlockType.toggle
           ? prev.id
           : block.parentBlockId;
+      for (final child in adopted) {
+        child.parentBlockId = targetParent;
+      }
+      _reindex(targetParent);
     }
     _remove(block);
     return (prev, caret);
   }
 
   void _remove(EditorBlock block) {
+    final parent = block.parentBlockId;
     final kids = childrenOf(block.id);
-    for (final k in kids) {
-      k.parentBlockId = block.parentBlockId;
+    if (kids.isNotEmpty) {
+      final siblings = childrenOf(parent);
+      final idx = siblings.indexWhere((b) => b.id == block.id);
+      siblings.removeWhere((b) => b.id == block.id);
+      for (final k in kids) {
+        k.parentBlockId = parent;
+      }
+      siblings.insertAll(idx < 0 ? siblings.length : idx, kids);
+      for (var i = 0; i < siblings.length; i++) {
+        siblings[i].order = (i + 1) * 1000;
+      }
     }
     blocks.removeWhere((b) => b.id == block.id);
     ensureMinimum();
@@ -330,9 +369,22 @@ class EditorDocument {
     int? replaceStart,
     int? deleted,
     int? inserted,
+    bool recordUndo = true,
   }) {
     final block = byId(id);
     if (block == null) return;
+    if (recordUndo && text != block.text) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final boundary = (inserted ?? 0) > 1 ||
+          (deleted ?? 0) > 1 ||
+          text.endsWith(' ') ||
+          text.endsWith('\n');
+      if (_lastTextUndoBlockId != id || nowMs - _lastTextUndoMs > 1200 || boundary) {
+        _pushUndo(clearTypingCoalesce: false);
+        _lastTextUndoBlockId = id;
+        _lastTextUndoMs = nowMs;
+      }
+    }
     if (replaceStart != null && deleted != null && inserted != null) {
       block.spans = transformMarks(
         block.spans,
@@ -348,7 +400,7 @@ class EditorDocument {
   EditorBlock? applyMarkdownShortcut(String id, String text) {
     final block = byId(id);
     if (block == null) return null;
-    if (block.type == BlockType.code) return null;
+    if (block.type != BlockType.paragraph) return null;
     final hit = markdownShortcut(text);
     if (hit == null) return null;
     final (type, rest) = hit;
@@ -376,28 +428,40 @@ class EditorDocument {
   void setIndent(String id, int delta) {
     final block = byId(id);
     if (block == null) return;
-    final next = (block.indent + delta).clamp(0, 8);
-    if (next == block.indent) {
-      // Tab after a toggle: nest as a child.
-      if (delta > 0) {
-        final visible = visibleBlocks();
-        final i = visible.indexWhere((b) => b.id == id);
-        if (i > 0 &&
-            visible[i - 1].type == BlockType.toggle &&
-            block.parentBlockId != visible[i - 1].id) {
-          _pushUndo();
-          block.parentBlockId = visible[i - 1].id;
-          block.indent = 0;
-          _reindex(visible[i - 1].id);
-        }
-      } else if (delta < 0 && block.parentBlockId != null) {
+    // Tab immediately after a toggle nests this block inside that toggle first.
+    if (delta > 0) {
+      final visible = visibleBlocks();
+      final i = visible.indexWhere((b) => b.id == id);
+      if (i > 0 &&
+          visible[i - 1].type == BlockType.toggle &&
+          block.parentBlockId != visible[i - 1].id &&
+          !_isDescendant(visible[i - 1].id, block.id)) {
         _pushUndo();
-        final parent = byId(block.parentBlockId!);
-        block.parentBlockId = parent?.parentBlockId;
-        _reindex(block.parentBlockId);
+        final toggle = visible[i - 1];
+        final kids = childrenOf(toggle.id);
+        block.parentBlockId = toggle.id;
+        block.indent = 0;
+        block.order = kids.isEmpty ? 1000 : kids.last.order + 1000;
+        return;
+      }
+    }
+    // Shift+Tab when indent == 0 lifts a nested child right below its old parent.
+    if (delta < 0 && block.indent == 0 && block.parentBlockId != null) {
+      _pushUndo();
+      final oldParentId = block.parentBlockId!;
+      final oldParent = byId(oldParentId);
+      final grandParent = oldParent?.parentBlockId;
+      final siblings = childrenOf(grandParent);
+      final parentIdx = siblings.indexWhere((b) => b.id == oldParentId);
+      block.parentBlockId = grandParent;
+      siblings.insert(parentIdx < 0 ? siblings.length : parentIdx + 1, block);
+      for (var k = 0; k < siblings.length; k++) {
+        siblings[k].order = (k + 1) * 1000;
       }
       return;
     }
+    final next = (block.indent + delta).clamp(0, 8);
+    if (next == block.indent) return;
     _pushUndo();
     block.indent = next;
   }

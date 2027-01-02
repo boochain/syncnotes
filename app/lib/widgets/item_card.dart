@@ -123,27 +123,6 @@ Future<void> showItemMenu(
     return;
   }
 
-  final rows = <Widget>[];
-  int? prevGroup;
-  for (final e in visible) {
-    if (prevGroup != null && e.group != prevGroup) {
-      rows.add(Divider(height: 9, indent: Space.xxl, endIndent: Space.xxl, color: colors.separator));
-    }
-    prevGroup = e.group;
-    rows.add(
-      InkWell(
-        key: Key(e.key),
-        onTap: () => Navigator.pop(context, e),
-        child: SizedBox(
-          height: Metrics.mobile.rowOneLine,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
-            child: _MenuRow(entry: e, colors: colors, iconSize: 24, submenu: identical(e, moreEntry)),
-          ),
-        ),
-      ),
-    );
-  }
   final chosen = await showModalBottomSheet<ItemMenuEntry>(
     context: context,
     isScrollControlled: true,
@@ -154,6 +133,27 @@ Future<void> showItemMenu(
       reverseDuration: Motion.of(context, Motion.dialogExit),
     ),
     builder: (sheetCtx) {
+      final rows = <Widget>[];
+      int? prevGroup;
+      for (final e in visible) {
+        if (prevGroup != null && e.group != prevGroup) {
+          rows.add(Divider(height: 9, indent: Space.xxl, endIndent: Space.xxl, color: colors.separator));
+        }
+        prevGroup = e.group;
+        rows.add(
+          InkWell(
+            key: Key(e.key),
+            onTap: () => Navigator.pop(sheetCtx, e),
+            child: SizedBox(
+              height: Metrics.mobile.rowOneLine,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
+                child: _MenuRow(entry: e, colors: colors, iconSize: 24, submenu: identical(e, moreEntry)),
+              ),
+            ),
+          ),
+        );
+      }
       final screenH = MediaQuery.sizeOf(sheetCtx).height;
       final bottomInset = MediaQuery.paddingOf(sheetCtx).bottom;
       final estH = (title != null ? 44.0 : 12.0) + rows.length * Metrics.mobile.rowOneLine + bottomInset + 64.0;

@@ -137,9 +137,9 @@ class UserAvatar extends StatelessWidget {
               height: size,
               fit: BoxFit.cover,
               gaplessPlayback: true,
-              errorBuilder: (context, error, stack) => _initialText(colors, initial),
+              errorBuilder: (context, error, stack) => _initialText(bg, initial),
             )
-          : _initialText(colors, initial),
+          : _initialText(bg, initial),
     );
 
     if (statusColor != null || showEditBadge) {
@@ -196,11 +196,12 @@ class UserAvatar extends StatelessWidget {
     );
   }
 
-  Widget _initialText(AppColors colors, String initial) {
+  Widget _initialText(Color bg, String initial) {
+    final fg = bg.computeLuminance() > 0.45 ? const Color(0xFF1A1C22) : Colors.white;
     return Text(
       initial,
       style: AppText.title.style.copyWith(
-        color: Colors.white,
+        color: fg,
         height: 1,
         fontSize: size * 0.44,
         fontWeight: FontWeight.w600,
@@ -267,6 +268,16 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
           return;
         }
         try {
+          final len = await file.length();
+          if (len > 20 * 1024 * 1024) {
+            if (mounted) {
+              setState(() {
+                _busy = false;
+                _error = tr('图片不能超过 20 MB', 'Image must be under 20 MB');
+              });
+            }
+            return;
+          }
           raw = await file.readAsBytes();
         } finally {
           await file.cleanupTemporary();
@@ -299,12 +310,23 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
   }
 
   Future<void> _save() async {
-    setState(() => _busy = true);
-    await widget.sync.setUserAvatar(
-      pngBase64: _bytes == null || _bytes!.isEmpty ? null : base64Encode(_bytes!),
-      colorHex: _colorHex,
-    );
-    if (mounted) Navigator.of(context).pop();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.sync.setUserAvatar(
+        pngBase64: _bytes == null || _bytes!.isEmpty ? null : base64Encode(_bytes!),
+        colorHex: _colorHex,
+      );
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = '${tr('保存头像失败', 'Failed to save avatar')}: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override

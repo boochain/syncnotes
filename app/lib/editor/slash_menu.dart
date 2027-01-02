@@ -45,15 +45,20 @@ class _SlashMenuState extends State<SlashMenu> {
 
   void _ensureSelectedVisible() {
     if (!mounted || !_scroll.hasClients || widget.commands.isEmpty) return;
-    // Approximate offset accounting for rows (~48px) and group headers (~24px).
+    // Approximate offset accounting for rows (~48px) and group headers (~26px),
+    // including the selected item's own group header when it begins a section.
     var top = 6.0;
-    for (var i = 0; i < widget.selected && i < widget.commands.length; i++) {
+    final idx = widget.selected.clamp(0, widget.commands.length - 1);
+    for (var i = 0; i <= idx; i++) {
       if (i == 0 || widget.commands[i - 1].group != widget.commands[i].group) {
-        top += 26.0;
+        if (i < idx) {
+          top += 26.0;
+        }
       }
-      top += 46.0;
+      if (i < idx) top += 46.0;
     }
-    final bottom = top + 52.0;
+    final hasOwnHeader = idx == 0 || widget.commands[idx - 1].group != widget.commands[idx].group;
+    final bottom = top + (hasOwnHeader ? 26.0 : 0.0) + 52.0;
     final pos = _scroll.position;
     if (top < pos.pixels) {
       _scroll.jumpTo(top.clamp(0.0, pos.maxScrollExtent));

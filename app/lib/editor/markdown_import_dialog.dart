@@ -63,6 +63,11 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
         ]);
         if (file == null) return;
         try {
+          final len = await file.length();
+          if (len > 5 * 1024 * 1024) {
+            if (mounted) setState(() => _error = tr('文件超过 5 MB', 'File exceeds 5 MB'));
+            return;
+          }
           bytes = await file.readAsBytes();
         } finally {
           await file.cleanupTemporary();
@@ -121,7 +126,11 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
           Text(_error!, style: AppText.caption.style.copyWith(color: colors.danger)),
         ],
         const SizedBox(height: Space.m),
-        Row(
+        Wrap(
+          spacing: Space.s,
+          runSpacing: Space.s,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             OutlinedButton.icon(
               key: const Key('markdownImportFile'),
@@ -129,16 +138,20 @@ class _MarkdownImportFormState extends State<_MarkdownImportForm> {
               icon: Icon(AppIcons.upload, size: 15),
               label: Text(context.t('选择文件', 'Choose file')),
             ),
-            const Spacer(),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.t('取消', 'Cancel')),
-            ),
-            const SizedBox(width: Space.s),
-            FilledButton(
-              key: const Key('markdownImportConfirm'),
-              onPressed: _text.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_text.text),
-              child: Text(context.t('导入', 'Import')),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(context.t('取消', 'Cancel')),
+                ),
+                const SizedBox(width: Space.s),
+                FilledButton(
+                  key: const Key('markdownImportConfirm'),
+                  onPressed: _text.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_text.text),
+                  child: Text(context.t('导入', 'Import')),
+                ),
+              ],
             ),
           ],
         ),
