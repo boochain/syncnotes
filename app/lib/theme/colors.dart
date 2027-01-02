@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../m3/m3_theme.dart';
 import '../widgets/wallpaper.dart';
 
 /// Color roles for light and dark, modeled on the v0.8.5 Apple HIG palette
@@ -170,6 +171,35 @@ class AppColors {
   );
 
   static AppColors ofContext(BuildContext context) {
+    if (M3ConfigScope.maybeOf(context) != null) {
+      final scheme = Theme.of(context).colorScheme;
+      final isDark = scheme.brightness == Brightness.dark;
+      final mapped = AppColors(
+        background: scheme.surface,
+        canvas: scheme.surfaceContainerLow,
+        sidebar: scheme.surfaceContainer,
+        elevated: isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest,
+        fill: scheme.surfaceContainer,
+        separator: scheme.outlineVariant.withValues(alpha: isDark ? 0.36 : 0.48),
+        stroke: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.55),
+        text: scheme.onSurface,
+        text2: scheme.onSurfaceVariant,
+        text3: scheme.onSurfaceVariant.withValues(alpha: 0.78),
+        accent: scheme.primary,
+        accentFill: scheme.primary,
+        onAccent: scheme.onPrimary,
+        accentContainer: scheme.primaryContainer,
+        onAccentContainer: scheme.onPrimaryContainer,
+        danger: scheme.error,
+        success: isDark ? const Color(0xFF4ADE80) : const Color(0xFF1B6E43),
+        warning: isDark ? const Color(0xFFFBBF24) : const Color(0xFF8F4E00),
+        hover: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.05),
+        pressed: scheme.onSurface.withValues(alpha: isDark ? 0.14 : 0.10),
+        selected: scheme.secondaryContainer.withValues(alpha: isDark ? 0.65 : 0.85),
+        scrim: Colors.black.withValues(alpha: isDark ? 0.52 : 0.26),
+      );
+      return WallpaperScope.of(context) ? mapped.overWallpaper : mapped;
+    }
     final base = of(Theme.of(context).brightness);
     return WallpaperScope.of(context) ? base.overWallpaper : base;
   }

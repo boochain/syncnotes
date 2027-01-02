@@ -352,19 +352,27 @@ class _BlockTileState extends State<BlockTile> {
     );
   }
 
-  /// Centers the 24px gutter controls (`[+][⋮⋮]`) against the visual glyph
-  /// centerline of each block's first line.
-  double _handleTopOffset() => switch (block.type) {
-    BlockType.heading1 => 5.5,
-    BlockType.heading2 => 3.0,
-    BlockType.heading3 => 1.5,
-    BlockType.callout => 11.0,
-    BlockType.code => 6.0,
-    BlockType.image => 14.0,
-    BlockType.childPage => 8.0,
-    BlockType.divider => 0.0,
-    _ => 0.5,
-  };
+  /// Visual centerline offset (from top of first line box = lineHeight + 6px
+  /// TextField padding, compensated by font glyph optical center) so the 24px
+  /// gutter controls (`[+][⋮⋮]`) align dead-center with every block type.
+  double _handleTopOffset() {
+    double centerFor(TypeStyle t) => (t.lineHeight + 6) / 2 - FontTokens.opticalCenterDy(t.size) - 12.0;
+    return switch (block.type) {
+      BlockType.heading1 => centerFor(EditorType.h1),
+      BlockType.heading2 => centerFor(EditorType.h2),
+      BlockType.heading3 => centerFor(EditorType.h3),
+      BlockType.callout => 10.0 + centerFor(EditorType.body),
+      BlockType.code => 8.0,
+      BlockType.image => 14.0,
+      BlockType.childPage => 8.0,
+      BlockType.divider => 0.0,
+      _ => centerFor(EditorType.body),
+    };
+  }
+
+  /// Vertical offset bringing leading symbols (bullet, checkbox, toggle, callout
+  /// icon) into exact visual alignment with the first line of [EditorType.body].
+  double get _bodySymbolShift => -FontTokens.opticalCenterDy(EditorType.body.size);
 
   double _topGap() => switch (block.type) {
     BlockType.heading1 => Space.l + 2,
@@ -417,20 +425,23 @@ class _BlockTileState extends State<BlockTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 22,
-              height: 28,
+              width: 24,
+              height: EditorType.body.lineHeight + 6,
               child: Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: Checkbox(
-                    key: Key('blockTodo-${block.id}'),
-                    value: block.checked,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onChanged: widget.onChecked == null
-                        ? null
-                        : (v) => widget.onChecked!(v == true),
+                child: Transform.translate(
+                  offset: Offset(0, _bodySymbolShift),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: Checkbox(
+                      key: Key('blockTodo-${block.id}'),
+                      value: block.checked,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: widget.onChecked == null
+                          ? null
+                          : (v) => widget.onChecked!(v == true),
+                    ),
                   ),
                 ),
               ),
@@ -449,30 +460,33 @@ class _BlockTileState extends State<BlockTile> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 22,
-              height: 28,
+              width: 24,
+              height: EditorType.body.lineHeight + 6,
               child: Center(
-                child: Tooltip(
-                  message: block.collapsed
-                      ? context.t('展开', 'Expand')
-                      : context.t('折叠', 'Collapse'),
-                  child: InkWell(
-                    key: Key('blockToggle-${block.id}'),
-                    borderRadius: BorderRadius.circular(5),
-                    hoverColor: colors.hover,
-                    onTap: widget.onCollapsed == null
-                        ? null
-                        : () => widget.onCollapsed!(!block.collapsed),
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: Center(
-                        child: Icon(
-                          block.collapsed
-                              ? Icons.arrow_right_rounded
-                              : Icons.arrow_drop_down_rounded,
-                          size: 22,
-                          color: colors.text2,
+                child: Transform.translate(
+                  offset: Offset(0, _bodySymbolShift),
+                  child: Tooltip(
+                    message: block.collapsed
+                        ? context.t('展开', 'Expand')
+                        : context.t('折叠', 'Collapse'),
+                    child: InkWell(
+                      key: Key('blockToggle-${block.id}'),
+                      borderRadius: BorderRadius.circular(5),
+                      hoverColor: colors.hover,
+                      onTap: widget.onCollapsed == null
+                          ? null
+                          : () => widget.onCollapsed!(!block.collapsed),
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: Center(
+                          child: Icon(
+                            block.collapsed
+                                ? Icons.arrow_right_rounded
+                                : Icons.arrow_drop_down_rounded,
+                            size: 22,
+                            color: colors.text2,
+                          ),
                         ),
                       ),
                     ),
@@ -496,7 +510,7 @@ class _BlockTileState extends State<BlockTile> {
             children: [
               Container(
                 width: 3,
-                margin: const EdgeInsets.symmetric(vertical: 3),
+                margin: const EdgeInsets.only(top: 5, bottom: 4),
                 decoration: BoxDecoration(
                   color: colors.isDark
                       ? colors.text2.withValues(alpha: 0.7)
@@ -515,9 +529,11 @@ class _BlockTileState extends State<BlockTile> {
           ),
         );
       case BlockType.divider:
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: Space.s + 2),
-          child: Divider(height: 1, thickness: 1, color: colors.separator),
+        return SizedBox(
+          height: 24,
+          child: Center(
+            child: Divider(height: 1, thickness: 1, color: colors.separator),
+          ),
         );
       case BlockType.image:
         return _image(context, colors);
@@ -547,30 +563,47 @@ class _BlockTileState extends State<BlockTile> {
 
   Widget _listMarker(AppColors colors, String label) {
     final isBullet = label == '•';
+    if (isBullet) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: SizedBox(
+          width: 24,
+          height: EditorType.body.lineHeight + 6,
+          child: Center(
+            child: Transform.translate(
+              offset: Offset(0, _bodySymbolShift),
+              child: Container(
+                width: 5.5,
+                height: 5.5,
+                decoration: BoxDecoration(
+                  color: colors.text2,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    // Numbered marker uses the EXACT same typography & vertical padding as
+    // _field() so the digits share a mathematically identical baseline with text.
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: SizedBox(
-        width: 22,
-        height: 28,
-        child: Center(
-          child: isBullet
-              ? Container(
-                  width: 5.5,
-                  height: 5.5,
-                  decoration: BoxDecoration(
-                    color: colors.text2,
-                    shape: BoxShape.circle,
-                  ),
-                )
-              : OpticalText(
-                  label,
-                  softWrap: false,
-                  overflow: TextOverflow.visible,
-                  style: EditorType.body.buttonStyle.copyWith(
-                    color: colors.text2,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+        width: 24,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Text(
+            label,
+            textAlign: TextAlign.right,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+            style: EditorType.body.style.copyWith(
+              color: colors.text2,
+              fontWeight: FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
       ),
     );
@@ -688,40 +721,37 @@ class _BlockTileState extends State<BlockTile> {
                     ),
                   ),
                 const Spacer(),
-                Transform.translate(
-                  offset: const Offset(6, 0),
-                  child: InkWell(
-                    key: Key('codeCopy-${block.id}'),
-                    borderRadius: BorderRadius.circular(6),
-                    onTap: _copyCode,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Icon(
-                            _copied ? AppIcons.check : AppIcons.copy,
-                            size: 13,
-                            color: _copied ? colors.success : colors.text3,
+                InkWell(
+                  key: Key('codeCopy-${block.id}'),
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: _copyCode,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _copied ? AppIcons.check : AppIcons.copy,
+                          size: 13,
+                          color: _copied ? colors.success : colors.text3,
+                        ),
+                        const SizedBox(width: 4),
+                        OpticalText(
+                          _copied
+                              ? context.t('已复制', 'Copied')
+                              : context.t('复制', 'Copy'),
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: AppText.caption.buttonStyle.copyWith(
+                            color: _copied ? colors.success : colors.text2,
+                            fontSize: 11.5,
                           ),
-                          const SizedBox(width: 4),
-                          OpticalText(
-                            _copied
-                                ? context.t('已复制', 'Copied')
-                                : context.t('复制', 'Copy'),
-                            softWrap: false,
-                            overflow: TextOverflow.visible,
-                            style: AppText.caption.buttonStyle.copyWith(
-                              color: _copied ? colors.success : colors.text2,
-                              fontSize: 11.5,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -776,26 +806,29 @@ class _BlockTileState extends State<BlockTile> {
           children: [
             SizedBox(
               width: 26,
-              height: 30,
+              height: EditorType.body.lineHeight + 6,
               child: Center(
-                child: InkWell(
-                  key: Key('calloutIcon-${block.id}'),
-                  onTap: widget.readOnly ? null : widget.onCalloutEmojiTap,
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                    width: 26,
-                    height: 26,
-                    child: Center(
-                      child: vectorIcon != null
-                          ? Icon(vectorIcon, size: 19, color: tone)
-                          : Text(
-                              emojiText,
-                              style: AppText.body.style.copyWith(
-                                fontSize: 17,
-                                height: 1.2,
-                                color: tone,
+                child: Transform.translate(
+                  offset: Offset(0, _bodySymbolShift),
+                  child: InkWell(
+                    key: Key('calloutIcon-${block.id}'),
+                    onTap: widget.readOnly ? null : widget.onCalloutEmojiTap,
+                    borderRadius: BorderRadius.circular(6),
+                    child: SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: Center(
+                        child: vectorIcon != null
+                            ? Icon(vectorIcon, size: 19, color: tone)
+                            : Text(
+                                emojiText,
+                                style: AppText.body.style.copyWith(
+                                  fontSize: 17,
+                                  height: 1.2,
+                                  color: tone,
+                                ),
                               ),
-                            ),
+                      ),
                     ),
                   ),
                 ),

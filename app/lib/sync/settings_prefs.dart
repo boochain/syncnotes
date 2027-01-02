@@ -5,6 +5,32 @@ import '../l10n/strings.dart';
 import '../theme/typography.dart';
 import 'models.dart';
 
+/// Active UI generation. Defaults to the from-scratch Material 3 Expressive UI;
+/// users can explicitly confirm switching back to the legacy UI in Settings.
+enum AppUiMode { m3Expressive, legacy }
+
+String uiModeWire(AppUiMode mode) => switch (mode) {
+  AppUiMode.m3Expressive => 'm3',
+  AppUiMode.legacy => 'legacy',
+};
+
+AppUiMode uiModeFromWire(String? raw) => switch (raw) {
+  'legacy' => AppUiMode.legacy,
+  _ => AppUiMode.m3Expressive,
+};
+
+/// Curated Google Material You tonal seed palettes for the M3 Expressive UI.
+enum M3SeedPalette { googleBlue, sageGreen, indigo, terracotta, graphite }
+
+String m3SeedWire(M3SeedPalette seed) => seed.name;
+
+M3SeedPalette m3SeedFromWire(String? raw) {
+  for (final v in M3SeedPalette.values) {
+    if (v.name == raw) return v;
+  }
+  return M3SeedPalette.googleBlue;
+}
+
 /// Persisted appearance and reading preferences. Not a liquid-glass toggle.
 class AppSettings {
   AppSettings(this.prefs);
@@ -17,6 +43,21 @@ class AppSettings {
   static const fontPresetKey = 'settings.font_preset';
   static const localeModeKey = 'settings.locale_mode';
   static const autoUpdateCheckKey = 'settings.auto_update_check';
+  static const uiModeKey = 'settings.ui_mode';
+  static const m3SeedKey = 'settings.m3_seed';
+  static const m3FrostedKey = 'settings.m3_frosted';
+
+  AppUiMode uiMode() => uiModeFromWire(prefs.getString(uiModeKey));
+
+  Future<void> setUiMode(AppUiMode mode) => prefs.setString(uiModeKey, uiModeWire(mode));
+
+  M3SeedPalette m3Seed() => m3SeedFromWire(prefs.getString(m3SeedKey));
+
+  Future<void> setM3Seed(M3SeedPalette seed) => prefs.setString(m3SeedKey, m3SeedWire(seed));
+
+  bool get m3Frosted => prefs.getBool(m3FrostedKey) ?? true;
+
+  Future<void> setM3Frosted(bool value) => prefs.setBool(m3FrostedKey, value);
 
   AppFontPreset fontPreset() => fontPresetFromWire(prefs.getString(fontPresetKey));
 

@@ -14,6 +14,7 @@ import '../sync/app_lock.dart';
 import '../sync/backup.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
+import '../sync/settings_prefs.dart';
 import '../theme/app_icons.dart';
 import '../theme/colors.dart';
 import '../theme/tokens.dart';
@@ -130,6 +131,27 @@ class SettingsPageState extends State<SettingsPage> {
 
     final children = <Widget>[
       if (sync != null) _accountCard(context, colors, sync),
+      SectionCard(
+        title: context.t('界面版本', 'Interface Version'),
+        footer: context.t(
+          '你当前正在使用旧版界面。可随时一键切回全新 Google Material 3 Expressive 界面（所有数据保持同步）。',
+          'You are currently using the legacy UI. Switch back to Material 3 Expressive anytime.',
+        ),
+        children: [
+          _SettingRow(
+            key: const Key('legacySwitchToM3Row'),
+            icon: AppIcons.overview,
+            tint: 'page',
+            title: context.t('切换回新版 Material 3 界面', 'Switch to Material 3 Expressive'),
+            subtitle: context.t('默认推荐的新版谷歌风格 + 毛玻璃工作区', 'Recommended modern Google Material 3 + frosted UI'),
+            trailing: FilledButton(
+              key: const Key('legacySwitchToM3'),
+              onPressed: () => app?.setUiMode(AppUiMode.m3Expressive),
+              child: Text(context.t('使用新版', 'Use New UI')),
+            ),
+          ),
+        ],
+      ),
       SectionCard(
         title: context.t('外观与语言', 'Appearance & Language'),
         footer: context.t(

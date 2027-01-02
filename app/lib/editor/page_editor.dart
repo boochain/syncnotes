@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
+import '../m3/m3_components.dart';
+import '../m3/m3_theme.dart';
 import '../pages/inbox_actions.dart';
 import '../platform/file_pick.dart';
 import '../platform/save_file.dart';
@@ -1443,86 +1445,94 @@ class PageEditorState extends State<PageEditor> {
       );
     }
 
+    final isM3 = M3ConfigScope.maybeOf(context) != null;
+    final pillContent = Padding(
+      padding: EdgeInsets.symmetric(horizontal: isM3 ? 8 : 6, vertical: isM3 ? 4 : 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          fmtBtn(
+            context.t('粗体 (Ctrl+B)', 'Bold (Ctrl+B)'),
+            AppIcons.formatBold,
+            () {
+              if (focused != null) _toggleMark(focused, 'bold');
+            },
+            key: const Key('fmtBold'),
+          ),
+          fmtBtn(
+            context.t('斜体 (Ctrl+I)', 'Italic (Ctrl+I)'),
+            AppIcons.formatItalic,
+            () {
+              if (focused != null) _toggleMark(focused, 'italic');
+            },
+            key: const Key('fmtItalic'),
+          ),
+          fmtBtn(
+            context.t('删除线 (Ctrl+Shift+S)', 'Strikethrough (Ctrl+Shift+S)'),
+            AppIcons.formatStrike,
+            () {
+              if (focused != null) _toggleMark(focused, 'strikethrough');
+            },
+            key: const Key('fmtStrike'),
+          ),
+          fmtBtn(
+            context.t('行内代码 (Ctrl+E)', 'Inline code (Ctrl+E)'),
+            AppIcons.code,
+            () {
+              if (focused != null) _toggleMark(focused, 'code');
+            },
+            key: const Key('fmtCode'),
+          ),
+          Container(
+            width: 1,
+            height: 14,
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            color: colors.separator,
+          ),
+          fmtBtn(
+            context.t('链接 (Ctrl+Shift+K)', 'Link (Ctrl+Shift+K)'),
+            AppIcons.link,
+            () {
+              if (focused != null) unawaited(_askLink(focused));
+            },
+            key: const Key('fmtLink'),
+          ),
+          fmtBtn(
+            context.t('插入块 (/)', 'Insert block (/)'),
+            AppIcons.add,
+            () {
+              if (focused != null) {
+                _insertBlockBelow(focused);
+              } else {
+                _focusOrAppendTrailingParagraph();
+              }
+            },
+          ),
+        ],
+      ),
+    );
+
     // ExcludeFocus ensures clicking formatting buttons never steals focus or
     // collapses the user's active text selection in the editor block.
     final pill = ExcludeFocus(
-      child: Material(
-        color: colors.elevated,
-        elevation: 0,
-        borderRadius: BorderRadius.circular(Radii.medium),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Radii.medium),
-            border: Border.all(color: cardStroke(colors.isDark)),
-            boxShadow: floatingShadow(colors.isDark),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                fmtBtn(
-                  context.t('粗体 (Ctrl+B)', 'Bold (Ctrl+B)'),
-                  AppIcons.formatBold,
-                  () {
-                    if (focused != null) _toggleMark(focused, 'bold');
-                  },
-                  key: const Key('fmtBold'),
+      child: isM3
+          ? M3FrostedSurface(
+              borderRadius: BorderRadius.circular(M3Tokens.rPill),
+              child: pillContent,
+            )
+          : Material(
+              color: colors.elevated,
+              elevation: 0,
+              borderRadius: BorderRadius.circular(Radii.medium),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(Radii.medium),
+                  border: Border.all(color: cardStroke(colors.isDark)),
+                  boxShadow: floatingShadow(colors.isDark),
                 ),
-                fmtBtn(
-                  context.t('斜体 (Ctrl+I)', 'Italic (Ctrl+I)'),
-                  AppIcons.formatItalic,
-                  () {
-                    if (focused != null) _toggleMark(focused, 'italic');
-                  },
-                  key: const Key('fmtItalic'),
-                ),
-                fmtBtn(
-                  context.t('删除线 (Ctrl+Shift+S)', 'Strikethrough (Ctrl+Shift+S)'),
-                  AppIcons.formatStrike,
-                  () {
-                    if (focused != null) _toggleMark(focused, 'strikethrough');
-                  },
-                  key: const Key('fmtStrike'),
-                ),
-                fmtBtn(
-                  context.t('行内代码 (Ctrl+E)', 'Inline code (Ctrl+E)'),
-                  AppIcons.code,
-                  () {
-                    if (focused != null) _toggleMark(focused, 'code');
-                  },
-                  key: const Key('fmtCode'),
-                ),
-                Container(
-                  width: 1,
-                  height: 14,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  color: colors.separator,
-                ),
-                fmtBtn(
-                  context.t('链接 (Ctrl+Shift+K)', 'Link (Ctrl+Shift+K)'),
-                  AppIcons.link,
-                  () {
-                    if (focused != null) unawaited(_askLink(focused));
-                  },
-                  key: const Key('fmtLink'),
-                ),
-                fmtBtn(
-                  context.t('插入块 (/)', 'Insert block (/)'),
-                  AppIcons.add,
-                  () {
-                    if (focused != null) {
-                      _insertBlockBelow(focused);
-                    } else {
-                      _focusOrAppendTrailingParagraph();
-                    }
-                  },
-                ),
-              ],
+                child: pillContent,
+              ),
             ),
-          ),
-        ),
-      ),
     );
 
     final statsLabel = Text(
@@ -1725,12 +1735,10 @@ class PageEditorState extends State<PageEditor> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Space.s),
                       child: Center(
-                        child: Text(
+                        child: OpticalText(
                           status,
-                          maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.visible,
-                          textHeightBehavior: FontTokens.buttonTextHeightBehavior,
                           style: AppText.caption.buttonStyle.copyWith(
                             color: _session.lastError != null
                                 ? colors.danger
@@ -1922,9 +1930,9 @@ class PageEditorState extends State<PageEditor> {
                   opacity: showMetaControls ? 1.0 : 0.0,
                   duration: Motion.hover,
                   child: Transform.translate(
-                    // Shift left by 6px pill padding + 2px glyph sidebearing so
-                    // the leading icon stroke aligns dead-flush with Cover & Title.
-                    offset: const Offset(-8, 0),
+                    // Shift left by the exact 6px horizontal padding of quiet()
+                    // so the leading icon aligns dead-flush with Cover & Title.
+                    offset: const Offset(-6, 0),
                     child: Wrap(
                       spacing: 2,
                       runSpacing: 2,

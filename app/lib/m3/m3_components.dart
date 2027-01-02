@@ -1,0 +1,710 @@
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+import '../calendar/model.dart';
+import '../l10n/strings.dart';
+import '../sync/controller.dart';
+import '../sync/inbox.dart';
+import '../sync/models.dart';
+import '../tasks/model.dart';
+import '../widgets/ui.dart';
+import 'm3_theme.dart';
+
+/// Material 3 Expressive Gaussian frosted glass surface.
+///
+/// Uses a real [BackdropFilter] Gaussian blur on Android, Linux, macOS, and Web
+/// when frosted glass is enabled; automatically falls back to a crisp tonal
+/// matte surface on Windows (preserving the Windows snow-screen fix).
+class M3FrostedSurface extends StatelessWidget {
+  const M3FrostedSurface({
+    super.key,
+    required this.child,
+    this.borderRadius,
+    this.padding,
+    this.sigma = 24,
+    this.tintColor,
+    this.tintOpacity,
+    this.border,
+    this.shadows,
+    this.forceMatte = false,
+  });
+
+  final Widget child;
+  final BorderRadius? borderRadius;
+  final EdgeInsetsGeometry? padding;
+  final double sigma;
+  final Color? tintColor;
+  final double? tintOpacity;
+  final BoxBorder? border;
+  final List<BoxShadow>? shadows;
+  final bool forceMatte;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final blurOn = !forceMatte && M3Tokens.allowBlur(context, enabled: M3ConfigScope.frostedOf(context));
+    final radius = borderRadius ?? BorderRadius.circular(M3Tokens.rCard);
+    final baseTint = tintColor ?? (dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest);
+    // Stitch DESIGN.md Gaussian Frosted Glass formula + Windows opaque matte fallback
+    final alpha = tintOpacity ?? (blurOn ? (dark ? 0.78 : 0.80) : 1.0);
+    final resolvedBorder = border ??
+        Border.all(
+          color: scheme.outlineVariant.withValues(alpha: blurOn ? (dark ? 0.45 : 0.40) : (dark ? 0.55 : 0.50)),
+          width: 1,
+        );
+    final resolvedShadows = shadows ??
+        [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.34 : 0.09),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ];
+
+    final inner = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: baseTint.withValues(alpha: alpha),
+        borderRadius: radius,
+        border: resolvedBorder,
+      ),
+      child: child,
+    );
+
+    if (!blurOn) {
+      return DecoratedBox(
+        decoration: BoxDecoration(borderRadius: radius, boxShadow: resolvedShadows),
+        child: ClipRRect(borderRadius: radius, child: inner),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: resolvedShadows),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          child: inner,
+        ),
+      ),
+    );
+  }
+}
+
+/// Authentic Android 16 / Material 3 Expressive segmented grouped list:
+/// outer edges use 20dp rounding, inner junctions use 6dp rounding with a 2.5dp
+/// tonal seam so each row feels tactile and distinct without nested card boxes.
+class M3GroupedList extends StatelessWidget {
+  const M3GroupedList({
+    super.key,
+    this.title,
+    this.trailing,
+    this.footer,
+    required this.children,
+  });
+
+  final String? title;
+  final Widget? trailing;
+  final String? footer;
+  final List<Widget> children;
+
+  static BorderRadius radiusFor(int index, int count) {
+    const outer = Radius.circular(M3Tokens.rGroupOuter);
+    const inner = Radius.circular(M3Tokens.rGroupInner);
+    if (count <= 1) return const BorderRadius.all(outer);
+    if (index == 0) return const BorderRadius.vertical(top: outer, bottom: inner);
+    if (index == count - 1) return const BorderRadius.vertical(top: inner, bottom: outer);
+    return const BorderRadius.all(inner);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final tileColor = dark ? scheme.surfaceContainer : scheme.surfaceContainerLowest;
+    if (children.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (title != null || trailing != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
+            child: Row(
+              children: [
+                if (title != null)
+                  Expanded(
+                    child: Text(
+                      title!,
+                      style: tt.labelLarge?.copyWith(color: scheme.primary),
+                    ),
+                  ),
+                ?trailing,
+              ],
+            ),
+          ),
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(height: 4),
+          Material(
+            color: tileColor,
+            borderRadius: radiusFor(i, children.length),
+            clipBehavior: Clip.antiAlias,
+            child: children[i],
+          ),
+        ],
+        if (footer != null && footer!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Text(
+              footer!,
+              style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Expressive 24dp tonal container card for dashboard widgets & grouped panels.
+class M3ExpressiveCard extends StatelessWidget {
+  const M3ExpressiveCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+    this.color,
+    this.onTap,
+    this.borderRadius,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color? color;
+  final VoidCallback? onTap;
+  final BorderRadius? borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final bg = color ?? (dark ? scheme.surfaceContainer : scheme.surfaceContainerLowest);
+    final br = borderRadius ?? BorderRadius.circular(M3Tokens.rCard);
+    return Material(
+      color: bg,
+      borderRadius: br,
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? Padding(padding: padding, child: child)
+          : InkWell(
+              onTap: onTap,
+              borderRadius: br,
+              child: Padding(padding: padding, child: child),
+            ),
+    );
+  }
+}
+
+/// Expressive empty state with a soft tonal squircle icon badge (no flat gray box).
+class M3EmptyState extends StatelessWidget {
+  const M3EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.action,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: scheme.secondaryContainer.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Icon(icon, size: 32, color: scheme.onSecondaryContainer),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: tt.titleLarge?.copyWith(color: scheme.onSurface),
+              ),
+              if (message != null && message!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  message!,
+                  textAlign: TextAlign.center,
+                  style: tt.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+              if (action != null) ...[
+                const SizedBox(height: 20),
+                action!,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact localized relative timestamp for M3 cards and rows.
+String m3RelativeTime(DateTime dt, {DateTime? now}) {
+  final ref = now ?? DateTime.now();
+  final diff = ref.difference(dt);
+  if (diff.inSeconds < 60) return tr('刚刚', 'Just now');
+  if (diff.inMinutes < 60) return tr('${diff.inMinutes} 分钟前', '${diff.inMinutes}m ago');
+  if (diff.inHours < 24 && dt.day == ref.day) {
+    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+  if (diff.inDays < 7) return tr('${diff.inDays} 天前', '${diff.inDays}d ago');
+  if (dt.year == ref.year) return '${dt.month}/${dt.day}';
+  return '${dt.year}/${dt.month}/${dt.day}';
+}
+
+/// Crisp sync status pill (tap to sync now or manually reconnect).
+class M3SyncPill extends StatelessWidget {
+  const M3SyncPill({super.key, required this.sync, this.compact = false});
+
+  final SyncController sync;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final status = sync.status;
+    final dotColor = switch (status) {
+      SyncStatus.online => dark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
+      SyncStatus.connecting || SyncStatus.syncing => scheme.primary,
+      SyncStatus.offline => scheme.error,
+      SyncStatus.signedOut => scheme.onSurfaceVariant,
+    };
+    final label = switch (status) {
+      SyncStatus.online => context.t('已同步', 'Synced'),
+      SyncStatus.connecting => context.t('连接中', 'Connecting'),
+      SyncStatus.syncing => context.t('同步中', 'Syncing'),
+      SyncStatus.offline => context.t('离线 · 点此重连', 'Offline · Tap to reconnect'),
+      SyncStatus.signedOut => context.t('未登录', 'Signed out'),
+    };
+    final busy = status == SyncStatus.connecting || status == SyncStatus.syncing;
+    return Material(
+      color: status == SyncStatus.offline
+          ? scheme.errorContainer.withValues(alpha: 0.72)
+          : scheme.surfaceContainerHighest.withValues(alpha: 0.72),
+      borderRadius: BorderRadius.circular(M3Tokens.rPill),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const Key('m3SyncPill'),
+        onTap: busy
+            ? null
+            : () {
+                if (status == SyncStatus.offline) {
+                  sync.reconnect(manual: true);
+                } else {
+                  sync.syncNow();
+                }
+              },
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                SizedBox(
+                  width: 10,
+                  height: 10,
+                  child: CircularProgressIndicator(strokeWidth: 1.8, color: dotColor),
+                )
+              else
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                ),
+              const SizedBox(width: 7),
+              OpticalText(
+                compact && status == SyncStatus.offline ? context.t('重连', 'Retry') : label,
+                softWrap: false,
+                overflow: TextOverflow.visible,
+                style: (Theme.of(context).textTheme.labelMedium ?? const TextStyle(fontSize: 12.5)).copyWith(
+                  color: status == SyncStatus.offline ? scheme.onErrorContainer : scheme.onSurfaceVariant,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reusable M3 Expressive confirmation dialog.
+Future<bool> showM3ConfirmDialog({
+  required BuildContext context,
+  required String title,
+  required String message,
+  required String confirmLabel,
+  String? cancelLabel,
+  IconData? icon,
+  bool destructive = false,
+  Key? confirmKey,
+}) async {
+  final scheme = Theme.of(context).colorScheme;
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: icon == null
+          ? null
+          : Icon(icon, size: 28, color: destructive ? scheme.error : scheme.primary),
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(cancelLabel ?? ctx.t('取消', 'Cancel')),
+        ),
+        FilledButton(
+          key: confirmKey,
+          style: destructive
+              ? FilledButton.styleFrom(
+                  backgroundColor: scheme.error,
+                  foregroundColor: scheme.onError,
+                )
+              : null,
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return result == true;
+}
+
+/// Reusable M3 single-line text input dialog (e.g. New Page / New Folder / Rename).
+Future<String?> showM3TextPrompt({
+  required BuildContext context,
+  required String title,
+  required String hint,
+  String initialValue = '',
+  String? confirmLabel,
+  IconData? icon,
+}) {
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => _M3TextPromptDialog(
+      title: title,
+      hint: hint,
+      initialValue: initialValue,
+      confirmLabel: confirmLabel,
+      icon: icon,
+    ),
+  );
+}
+
+class _M3TextPromptDialog extends StatefulWidget {
+  const _M3TextPromptDialog({
+    required this.title,
+    required this.hint,
+    required this.initialValue,
+    this.confirmLabel,
+    this.icon,
+  });
+
+  final String title;
+  final String hint;
+  final String initialValue;
+  final String? confirmLabel;
+  final IconData? icon;
+
+  @override
+  State<_M3TextPromptDialog> createState() => _M3TextPromptDialogState();
+}
+
+class _M3TextPromptDialogState extends State<_M3TextPromptDialog> {
+  late final TextEditingController _ctl = TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final v = _ctl.text.trim();
+    if (v.isEmpty) return;
+    Navigator.pop(context, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: widget.icon == null ? null : Icon(widget.icon, size: 26),
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 360,
+        child: TextField(
+          controller: _ctl,
+          autofocus: true,
+          decoration: InputDecoration(hintText: widget.hint),
+          onSubmitted: (_) => _submit(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.t('取消', 'Cancel')),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel ?? context.t('确定', 'Confirm')),
+        ),
+      ],
+    );
+  }
+}
+
+/// Unified Material 3 Expressive workspace quick search (Ctrl+K / Search Pill).
+Future<void> showM3WorkspaceSearch({
+  required BuildContext context,
+  required SyncController sync,
+  required void Function(Item item) onOpenNote,
+  required void Function(Item item) onOpenTask,
+  required void Function(Item item) onOpenCalendar,
+  required void Function(Item item) onOpenInboxItem,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => _M3WorkspaceSearchDialog(
+      sync: sync,
+      onOpenNote: onOpenNote,
+      onOpenTask: onOpenTask,
+      onOpenCalendar: onOpenCalendar,
+      onOpenInboxItem: onOpenInboxItem,
+    ),
+  );
+}
+
+class _M3WorkspaceSearchDialog extends StatefulWidget {
+  const _M3WorkspaceSearchDialog({
+    required this.sync,
+    required this.onOpenNote,
+    required this.onOpenTask,
+    required this.onOpenCalendar,
+    required this.onOpenInboxItem,
+  });
+
+  final SyncController sync;
+  final void Function(Item item) onOpenNote;
+  final void Function(Item item) onOpenTask;
+  final void Function(Item item) onOpenCalendar;
+  final void Function(Item item) onOpenInboxItem;
+
+  @override
+  State<_M3WorkspaceSearchDialog> createState() => _M3WorkspaceSearchDialogState();
+}
+
+class _M3WorkspaceSearchDialogState extends State<_M3WorkspaceSearchDialog> {
+  final _ctl = TextEditingController();
+  String _q = '';
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final q = _q.trim().toLowerCase();
+    final hits = widget.sync.items.values
+        .where((i) => i.lifecycle == Lifecycle.active && i.type != 'profile' && i.type != 'block' && !isTemplate(i))
+        .where((i) {
+          if (q.isEmpty) return true;
+          return i.displayTitle.toLowerCase().contains(q) ||
+              i.bodyText.toLowerCase().contains(q) ||
+              (i.fileName?.toLowerCase().contains(q) ?? false);
+        })
+        .toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 540),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const Key('m3GlobalSearchField'),
+                controller: _ctl,
+                autofocus: true,
+                onChanged: (v) => setState(() => _q = v),
+                decoration: InputDecoration(
+                  hintText: context.t('搜索笔记、任务、日程、文件…', 'Search notes, tasks, schedule, files…'),
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _q.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () {
+                            _ctl.clear();
+                            setState(() => _q = '');
+                          },
+                        ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: hits.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Text(
+                          context.t('没有找到匹配内容', 'No matching items'),
+                          style: tt.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: hits.take(30).length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 4),
+                        itemBuilder: (ctx, i) {
+                          final item = hits[i];
+                          final isCal = isCalendarType(item.type);
+                          final isTask = TaskRecord.isTaskItem(item);
+                          final isNote = isNoteType(item.type);
+                          final icon = isCal
+                              ? Icons.event_rounded
+                              : isTask
+                                  ? Icons.task_alt_rounded
+                                  : isNote
+                                      ? Icons.article_outlined
+                                      : item.isFile
+                                          ? Icons.insert_drive_file_outlined
+                                          : item.isFolder
+                                              ? Icons.folder_outlined
+                                              : Icons.chat_bubble_outline_rounded;
+                          final subtitle = isCal
+                              ? calendarRoleLabel(CalendarEntry.fromItem(item)?.role ?? CalendarRole.event)
+                              : typeLabel(item.type);
+                          return ListTile(
+                            leading: CircleAvatar(
+                              radius: 18,
+                              backgroundColor: scheme.secondaryContainer.withValues(alpha: 0.65),
+                              child: Icon(icon, size: 18, color: scheme.onSecondaryContainer),
+                            ),
+                            title: Text(item.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              if (isNote) {
+                                widget.onOpenNote(item);
+                              } else if (isTask) {
+                                widget.onOpenTask(item);
+                              } else if (isCal) {
+                                widget.onOpenCalendar(item);
+                              } else {
+                                widget.onOpenInboxItem(item);
+                              }
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum M3CreateAction { note, task, event, countdown, subscription, uploadFile, folder }
+
+/// Material 3 Expressive Quick-Create Sheet triggered by the primary FAB.
+Future<M3CreateAction?> showM3QuickCreateSheet(BuildContext context) {
+  return showModalBottomSheet<M3CreateAction>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (ctx) {
+      final scheme = Theme.of(ctx).colorScheme;
+      final tt = Theme.of(ctx).textTheme;
+      final items = <(M3CreateAction, IconData, String, String)>[
+        (M3CreateAction.note, Icons.article_outlined, ctx.t('新建笔记页面', 'New note page'), ctx.t('Notion 风格块文档', 'Block-based document')),
+        (M3CreateAction.task, Icons.task_alt_rounded, ctx.t('新建任务', 'New task'), ctx.t('截止日期、子任务与优先级', 'Due date, subtasks & priority')),
+        (M3CreateAction.event, Icons.event_rounded, ctx.t('新建日程', 'New event'), ctx.t('全天或定时提醒', 'All-day or timed event')),
+        (M3CreateAction.countdown, Icons.timer_outlined, ctx.t('新建倒计时', 'New countdown'), ctx.t('实时日月时分秒读秒', 'Live adaptive countdown')),
+        (M3CreateAction.subscription, Icons.autorenew_rounded, ctx.t('新建周期订阅', 'New subscription'), ctx.t('自动换算月均/年均账单', 'Recurring billing tracker')),
+        (M3CreateAction.uploadFile, Icons.cloud_upload_outlined, ctx.t('上传文件', 'Upload files'), ctx.t('端到端加密断点续传', 'Encrypted resumable upload')),
+        (M3CreateAction.folder, Icons.create_new_folder_outlined, ctx.t('新建文件夹', 'New folder'), ctx.t('整理收件箱与文件', 'Organize stream & files')),
+      ];
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                child: Text(ctx.t('快速新建', 'Create new'), style: tt.titleLarge),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: M3GroupedList(
+                    children: [
+                      for (final (action, icon, label, sub) in items)
+                        ListTile(
+                          key: Key('m3Create-${action.name}'),
+                          leading: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: scheme.secondaryContainer.withValues(alpha: 0.7),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(icon, size: 20, color: scheme.onSecondaryContainer),
+                          ),
+                          title: Text(label),
+                          subtitle: Text(sub),
+                          trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                          onTap: () => Navigator.pop(ctx, action),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}

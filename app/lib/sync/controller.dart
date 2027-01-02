@@ -2307,7 +2307,14 @@ class SyncController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (_closed) return;
+    super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _closed = true;
     unawaited(disposeController());
     super.dispose();
   }
