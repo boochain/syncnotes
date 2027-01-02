@@ -13,6 +13,7 @@ import '../../sync/inbox.dart';
 import '../../sync/models.dart';
 import '../../sync/transfers.dart';
 import '../../tasks/model.dart';
+import '../../widgets/ui.dart';
 import '../m3_components.dart';
 import '../m3_theme.dart';
 
@@ -545,13 +546,13 @@ class M3StreamPageState extends State<M3StreamPage> {
                           children: [
                             ActionChip(
                               avatar: const Icon(Icons.home_outlined, size: 16),
-                              label: Text(context.t('根目录', 'Root')),
+                              label: OpticalText(context.t('根目录', 'Root')),
                               onPressed: () => setState(() => _folderId = null),
                             ),
                             for (final c in crumbs) ...[
                               Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
                               ActionChip(
-                                label: Text(c.displayTitle),
+                                label: OpticalText(c.displayTitle),
                                 onPressed: c.id == effectiveFolderId ? null : () => setState(() => _folderId = c.id),
                               ),
                             ],
@@ -578,7 +579,7 @@ class M3StreamPageState extends State<M3StreamPage> {
                           : FilledButton.tonalIcon(
                               onPressed: () => unawaited(_createNote(sync)),
                               icon: const Icon(Icons.article_outlined, size: 18),
-                              label: Text(context.t('新建笔记页面', 'New note page')),
+                              label: OpticalText(context.t('新建笔记页面', 'New note page')),
                             ),
                     )
                   : ListView(
@@ -767,7 +768,7 @@ class M3StreamPageState extends State<M3StreamPage> {
               if (isErr && sync != null)
                 TextButton(
                   onPressed: () => sync.retryTransfer(job.id),
-                  child: Text(context.t('重试', 'Retry')),
+                  child: OpticalText(context.t('重试', 'Retry')),
                 ),
               if (sync != null)
                 IconButton(
@@ -1027,7 +1028,7 @@ class _M3MessageEditSheetState extends State<_M3MessageEditSheet> {
               TextButton.icon(
                 onPressed: () => Navigator.pop(context, const _MessageEditResult(_MessageEditKind.trash)),
                 icon: Icon(Icons.delete_outline_rounded, color: Theme.of(context).colorScheme.error),
-                label: Text(
+                label: OpticalText(
                   context.t('移入回收站', 'Trash'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
@@ -1035,12 +1036,12 @@ class _M3MessageEditSheetState extends State<_M3MessageEditSheet> {
               const Spacer(),
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: Text(context.t('取消', 'Cancel')),
+                child: OpticalText(context.t('取消', 'Cancel')),
               ),
               const SizedBox(width: 8),
               FilledButton(
                 onPressed: () => Navigator.pop(context, _MessageEditResult(_MessageEditKind.save, _ctl.text)),
-                child: Text(context.t('保存', 'Save')),
+                child: OpticalText(context.t('保存', 'Save')),
               ),
             ],
           ),
@@ -1168,25 +1169,25 @@ class _M3FilePreviewSheetState extends State<_M3FilePreviewSheet> {
                   FilledButton.icon(
                     onPressed: () => Navigator.pop(context, _FileSheetAction.download),
                     icon: const Icon(Icons.download_rounded, size: 18),
-                    label: Text(context.t('下载', 'Download')),
+                    label: OpticalText(context.t('下载', 'Download')),
                   ),
                 if (ready && !kIsWeb && supportsDesktopSaveDialog)
                   FilledButton.tonalIcon(
                     onPressed: () => Navigator.pop(context, _FileSheetAction.saveAs),
                     icon: const Icon(Icons.save_as_outlined, size: 18),
-                    label: Text(context.t('另存为', 'Save as')),
+                    label: OpticalText(context.t('另存为', 'Save as')),
                   ),
                 if (ready && !kIsWeb)
                   OutlinedButton.icon(
                     onPressed: () => Navigator.pop(context, _FileSheetAction.open),
                     icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    label: Text(context.t('系统打开', 'Open')),
+                    label: OpticalText(context.t('系统打开', 'Open')),
                   ),
                 if (!ready)
                   FilledButton.icon(
                     onPressed: () => Navigator.pop(context, _FileSheetAction.reupload),
                     icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                    label: Text(context.t('重新上传', 'Re-upload')),
+                    label: OpticalText(context.t('重新上传', 'Re-upload')),
                   ),
               ],
             ),

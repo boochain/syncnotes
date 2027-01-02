@@ -402,7 +402,7 @@ Future<bool> showM3ConfirmDialog({
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: Text(cancelLabel ?? ctx.t('取消', 'Cancel')),
+          child: OpticalText(cancelLabel ?? ctx.t('取消', 'Cancel')),
         ),
         FilledButton(
           key: confirmKey,
@@ -413,7 +413,7 @@ Future<bool> showM3ConfirmDialog({
                 )
               : null,
           onPressed: () => Navigator.pop(ctx, true),
-          child: Text(confirmLabel),
+          child: OpticalText(confirmLabel),
         ),
       ],
     ),
@@ -493,11 +493,11 @@ class _M3TextPromptDialogState extends State<_M3TextPromptDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text(context.t('取消', 'Cancel')),
+          child: OpticalText(context.t('取消', 'Cancel')),
         ),
         FilledButton(
           onPressed: _submit,
-          child: Text(widget.confirmLabel ?? context.t('确定', 'Confirm')),
+          child: OpticalText(widget.confirmLabel ?? context.t('确定', 'Confirm')),
         ),
       ],
     );

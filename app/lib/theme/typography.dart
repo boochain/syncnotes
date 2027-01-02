@@ -109,18 +109,16 @@ abstract final class FontTokens {
   ///   CJK glyph center (`+380/1000`) ~`0.056 * fontSize` below geometric center.
   /// - SyncNotes WenKai ships `hhea=(928,-256)`, placing glyph center slightly high.
   static double opticalCenterDy(double fontSize) => switch (activePreset) {
-    AppFontPreset.noto => -0.056 * fontSize,
+    AppFontPreset.noto => -0.068 * fontSize,
     AppFontPreset.wenkai => 0.040 * fontSize,
     AppFontPreset.system => 0.0,
   };
 
-  /// Asymmetric vertical padding for standard Material buttons so text labels
-  /// sit at exact optical vertical center across all bundled font presets.
-  static EdgeInsets buttonOpticalPadding(double horizontal) => switch (activePreset) {
-    AppFontPreset.noto => EdgeInsets.fromLTRB(horizontal, 0, horizontal, 1.5),
-    AppFontPreset.wenkai => EdgeInsets.fromLTRB(horizontal, 1.0, horizontal, 0),
-    AppFontPreset.system => EdgeInsets.symmetric(horizontal: horizontal, vertical: 0),
-  };
+  /// Symmetric horizontal padding for Material/Apple buttons so leading icons
+  /// stay dead-centered at 0px vertical offset while [OpticalText] shifts only
+  /// text glyphs by [opticalCenterDy] for true icon-to-CJK visual alignment.
+  static EdgeInsets buttonOpticalPadding(double horizontal) =>
+      EdgeInsets.symmetric(horizontal: horizontal, vertical: 0);
 }
 
 class TypeStyle {

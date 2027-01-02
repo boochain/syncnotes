@@ -11,6 +11,7 @@ import '../sync/app_lock.dart';
 import '../sync/controller.dart';
 import '../sync/transport.dart';
 import '../version.dart';
+import '../widgets/ui.dart';
 import 'm3_components.dart';
 import 'm3_theme.dart';
 
@@ -263,7 +264,7 @@ class _M3AuthPageState extends State<M3AuthPage> {
                   app?.setLocaleMode(next);
                 },
                 icon: const Icon(Icons.translate_rounded, size: 16),
-                label: Text(context.isEn ? '中文' : 'English'),
+                label: OpticalText(context.isEn ? '中文' : 'English'),
               ),
             ],
           ),
@@ -378,7 +379,7 @@ class _M3AuthPageState extends State<M3AuthPage> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2.2, color: scheme.onPrimary),
                   )
-                : Text(
+                : OpticalText(
                     switch (_mode) {
                       _AuthMode.login => context.t('登录', 'Sign in'),
                       _AuthMode.register => context.t('注册新账号', 'Create account'),
@@ -494,7 +495,7 @@ Future<void> showM3RecoveryCodeDialog(BuildContext context, String code) {
                     if (ctx.mounted) setState(() => copied = true);
                   },
                   icon: Icon(copied ? Icons.check_rounded : Icons.copy_rounded, size: 18),
-                  label: Text(copied ? ctx.t('已复制恢复码', 'Copied') : ctx.t('复制恢复码', 'Copy code')),
+                  label: OpticalText(copied ? ctx.t('已复制恢复码', 'Copied') : ctx.t('复制恢复码', 'Copy code')),
                 ),
               ],
             ),
@@ -503,7 +504,7 @@ Future<void> showM3RecoveryCodeDialog(BuildContext context, String code) {
             FilledButton(
               key: const Key('m3RecoveryConfirm'),
               onPressed: () => Navigator.pop(ctx),
-              child: Text(ctx.t('我已保存', 'I saved it')),
+              child: OpticalText(ctx.t('我已保存', 'I saved it')),
             ),
           ],
         ),
@@ -657,7 +658,7 @@ class _M3AppLockGateState extends State<M3AppLockGate> with WidgetsBindingObserv
                               width: double.infinity,
                               child: FilledButton(
                                 onPressed: _checking ? null : _unlock,
-                                child: Text(
+                                child: OpticalText(
                                   _checking
                                       ? context.t('验证中…', 'Checking…')
                                       : context.t('解锁', 'Unlock'),

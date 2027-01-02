@@ -14,6 +14,7 @@ import '../../sync/controller.dart';
 import '../../sync/inbox.dart';
 import '../../sync/models.dart';
 import '../../widgets/countdown_widgets.dart';
+import '../../widgets/ui.dart';
 import '../m3_components.dart';
 import '../m3_theme.dart';
 
@@ -140,7 +141,7 @@ class M3SchedulePageState extends State<M3SchedulePage> {
           const SizedBox(width: 4),
           OutlinedButton(
             onPressed: _goToday,
-            child: Text(context.t('今天', 'Today')),
+            child: OpticalText(context.t('今天', 'Today')),
           ),
           const SizedBox(width: 4),
           IconButton.filledTonal(
@@ -156,7 +157,7 @@ class M3SchedulePageState extends State<M3SchedulePage> {
       children: [
         FilterChip(
           selected: _showLunar,
-          label: Text(context.t('农历', 'Lunar')),
+          label: OpticalText(context.t('农历', 'Lunar')),
           onSelected: (v) => setState(() => _showLunar = v),
         ),
         if (sync != null) ...[
@@ -325,14 +326,17 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                                 decoration: isToday
                                     ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle)
                                     : null,
-                                child: Text(
+                                child: OpticalText(
                                   '${day.day}',
+                                  softWrap: false,
+                                  overflow: TextOverflow.visible,
                                   style: tt.titleSmall?.copyWith(
                                     color: isToday
                                         ? scheme.onPrimary
                                         : (inMonth
                                             ? scheme.onSurface
                                             : scheme.onSurfaceVariant.withValues(alpha: 0.45)),
+                                    height: 1.15,
                                     fontFeatures: M3Tokens.tabular,
                                   ),
                                 ),
@@ -391,10 +395,13 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                   color: sameDay(_selected, today) ? scheme.primary : scheme.secondaryContainer,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Text(
+                child: OpticalText(
                   '${_selected.day}',
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
                   style: tt.titleLarge?.copyWith(
                     color: sameDay(_selected, today) ? scheme.onPrimary : scheme.onSecondaryContainer,
+                    height: 1.15,
                     fontFeatures: M3Tokens.tabular,
                   ),
                 ),
@@ -1026,7 +1033,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
           FilledButton.tonal(
             key: const Key('m3ScheduleEditorDone'),
             onPressed: () => unawaited(close()),
-            child: Text(context.t('保存', 'Save')),
+            child: OpticalText(context.t('保存', 'Save')),
           ),
           const SizedBox(width: 4),
           IconButton(
@@ -1293,7 +1300,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                             children: [
                               for (final c in [BillingCycle.monthly, BillingCycle.quarterly, BillingCycle.yearly, BillingCycle.weekly])
                                 ChoiceChip(
-                                  label: Text(billingCycleLabel(c)),
+                                  label: OpticalText(billingCycleLabel(c)),
                                   selected: _cycle == c,
                                   onSelected: (_) => setState(() {
                                     _cycle = c;

@@ -181,7 +181,7 @@ class M3TasksPageState extends State<M3TasksPage> {
             key: const Key('m3TasksAddBtn'),
             onPressed: () => unawaited(_quickCreate(sync)),
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: Text(context.t('新建任务', 'New task')),
+            label: OpticalText(context.t('新建任务', 'New task')),
           ),
         ],
       ],
@@ -262,7 +262,7 @@ class M3TasksPageState extends State<M3TasksPage> {
                 : FilledButton.tonalIcon(
                     onPressed: () => unawaited(_quickCreate(sync)),
                     icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(context.t('新建任务', 'New task')),
+                    label: OpticalText(context.t('新建任务', 'New task')),
                   ),
           )
         : M3GroupedList(
@@ -504,7 +504,7 @@ class M3TasksPageState extends State<M3TasksPage> {
                             for (final (t, c) in tags) ...[
                               FilterChip(
                                 selected: _tag?.toLowerCase() == t.toLowerCase(),
-                                label: Text('#$t · $c'),
+                                label: OpticalText('#$t · $c'),
                                 onSelected: (_) => setState(() {
                                   _tag = _tag?.toLowerCase() == t.toLowerCase() ? null : t;
                                 }),
@@ -715,18 +715,18 @@ class _M3QuickTaskSheetState extends State<_M3QuickTaskSheet> {
             runSpacing: 8,
             children: [
               ChoiceChip(
-                label: Text(context.t('今天', 'Today')),
+                label: OpticalText(context.t('今天', 'Today')),
                 selected: _due != null && sameDay(_due!, today),
                 onSelected: (v) => setState(() => _due = v ? today : null),
               ),
               ChoiceChip(
-                label: Text(context.t('明天', 'Tomorrow')),
+                label: OpticalText(context.t('明天', 'Tomorrow')),
                 selected: _due != null && sameDay(_due!, tomorrow),
                 onSelected: (v) => setState(() => _due = v ? tomorrow : null),
               ),
               ActionChip(
                 avatar: const Icon(Icons.calendar_today_outlined, size: 15),
-                label: Text(_due == null ? context.t('选择日期', 'Pick date') : formatIsoDate(_due!)),
+                label: OpticalText(_due == null ? context.t('选择日期', 'Pick date') : formatIsoDate(_due!)),
                 onPressed: () async {
                   final picked = await showDatePicker(
                     context: context,
@@ -746,7 +746,7 @@ class _M3QuickTaskSheetState extends State<_M3QuickTaskSheet> {
             children: [
               for (final p in [TaskImportance.none, TaskImportance.low, TaskImportance.medium, TaskImportance.high, TaskImportance.urgent])
                 ChoiceChip(
-                  label: Text(p == TaskImportance.none ? context.t('无优先级', 'Normal') : importanceLabel(p)),
+                  label: OpticalText(p == TaskImportance.none ? context.t('无优先级', 'Normal') : importanceLabel(p)),
                   selected: _imp == p,
                   onSelected: (_) => setState(() => _imp = p),
                 ),
@@ -757,13 +757,13 @@ class _M3QuickTaskSheetState extends State<_M3QuickTaskSheet> {
             children: [
               TextButton(
                 onPressed: () => _done(openDetail: true),
-                child: Text(context.t('创建并编辑详情', 'Create & edit')),
+                child: OpticalText(context.t('创建并编辑详情', 'Create & edit')),
               ),
               const Spacer(),
               FilledButton(
                 key: const Key('m3QuickTaskSubmit'),
                 onPressed: () => _done(),
-                child: Text(context.t('添加任务', 'Add task')),
+                child: OpticalText(context.t('添加任务', 'Add task')),
               ),
             ],
           ),
@@ -896,7 +896,7 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
           FilledButton.tonalIcon(
             onPressed: () => unawaited(_toggleComplete()),
             icon: Icon(_task.isDone ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 18),
-            label: Text(_task.isDone ? context.t('已完成', 'Done') : context.t('标为完成', 'Complete')),
+            label: OpticalText(_task.isDone ? context.t('已完成', 'Done') : context.t('标为完成', 'Complete')),
           ),
           const SizedBox(width: 4),
           IconButton(
@@ -1001,7 +1001,7 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
                               children: [
                                 for (final p in TaskImportance.values)
                                   ChoiceChip(
-                                    label: Text(p == TaskImportance.none ? context.t('默认', 'Normal') : importanceLabel(p)),
+                                    label: OpticalText(p == TaskImportance.none ? context.t('默认', 'Normal') : importanceLabel(p)),
                                     selected: _task.importance == p,
                                     onSelected: (_) => setState(() {
                                       _task.importance = p;

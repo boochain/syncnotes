@@ -5,6 +5,7 @@ import '../../l10n/strings.dart';
 import '../../sync/backup.dart';
 import '../../sync/controller.dart';
 import '../../sync/inbox.dart';
+import '../../widgets/ui.dart';
 import '../m3_components.dart';
 import '../m3_theme.dart';
 
@@ -156,7 +157,7 @@ class M3TrashPageState extends State<M3TrashPage> {
                                   if (!_selecting) _selected.clear();
                                 }),
                                 icon: Icon(_selecting ? Icons.close_rounded : Icons.checklist_rounded, size: 18),
-                                label: Text(_selecting ? context.t('取消多选', 'Done') : context.t('多选', 'Select')),
+                                label: OpticalText(_selecting ? context.t('取消多选', 'Done') : context.t('多选', 'Select')),
                               ),
                               FilledButton.tonalIcon(
                                 style: FilledButton.styleFrom(
@@ -165,7 +166,7 @@ class M3TrashPageState extends State<M3TrashPage> {
                                 ),
                                 onPressed: () => _empty(sync, items.length),
                                 icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                                label: Text(context.t('清空', 'Empty')),
+                                label: OpticalText(context.t('清空', 'Empty')),
                               ),
                             ],
                           ),
@@ -254,13 +255,13 @@ class M3TrashPageState extends State<M3TrashPage> {
                     const SizedBox(width: 12),
                     FilledButton.tonal(
                       onPressed: () => _restore(sync, visibleSelected),
-                      child: Text(context.t('恢复', 'Restore')),
+                      child: OpticalText(context.t('恢复', 'Restore')),
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
                       style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
                       onPressed: () => _purge(sync, visibleSelected),
-                      child: Text(context.t('永久删除', 'Delete')),
+                      child: OpticalText(context.t('永久删除', 'Delete')),
                     ),
                   ],
                 ),

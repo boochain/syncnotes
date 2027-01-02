@@ -543,7 +543,7 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
               ),
               FilledButton(
                 onPressed: sync.acceptNewPin,
-                child: Text(context.t('信任新指纹', 'Trust')),
+                child: OpticalText(context.t('信任新指纹', 'Trust')),
               ),
             ],
           ),
@@ -568,7 +568,7 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
               ),
               FilledButton(
                 onPressed: () => unawaited(sync.logout()),
-                child: Text(context.t('重新登录', 'Sign in')),
+                child: OpticalText(context.t('重新登录', 'Sign in')),
               ),
             ],
           ),
@@ -597,12 +597,12 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
               ),
               TextButton(
                 onPressed: updater.dismissBanner,
-                child: Text(context.t('稍后', 'Later')),
+                child: OpticalText(context.t('稍后', 'Later')),
               ),
               const SizedBox(width: 4),
               FilledButton(
                 onPressed: () => unawaited(updater.applyUpdate()),
-                child: Text(context.t('立即更新', 'Update')),
+                child: OpticalText(context.t('立即更新', 'Update')),
               ),
             ],
           ),
@@ -627,7 +627,7 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
               ),
               FilledButton.tonal(
                 onPressed: () => unawaited(sync.reconnect(manual: true)),
-                child: Text(context.t('立即重连', 'Reconnect')),
+                child: OpticalText(context.t('立即重连', 'Reconnect')),
               ),
             ],
           ),

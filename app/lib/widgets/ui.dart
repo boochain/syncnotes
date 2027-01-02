@@ -24,11 +24,16 @@ bool get hoverCapable =>
 
 /// Single-line label optically centered against neighboring icons and button /
 /// pill containers across Noto Sans SC, SyncNotes WenKai, and system fonts.
+///
+/// When [style] is omitted, inherits [DefaultTextStyle] (for example inside
+/// `FilledButton`, `OutlinedButton`, `TextButton`, and `FilterChip`) and shifts
+/// only the text glyphs by [FontTokens.opticalCenterDy] while leaving sibling
+/// icons at their exact geometric vertical center.
 class OpticalText extends StatelessWidget {
   const OpticalText(
     this.text, {
     super.key,
-    required this.style,
+    this.style,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
     this.softWrap,
@@ -36,7 +41,7 @@ class OpticalText extends StatelessWidget {
   });
 
   final String text;
-  final TextStyle style;
+  final TextStyle? style;
   final int maxLines;
   final TextOverflow overflow;
   final bool? softWrap;
@@ -44,7 +49,12 @@ class OpticalText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dy = FontTokens.opticalCenterDy(style.fontSize ?? 14);
+    final base = DefaultTextStyle.of(context).style;
+    final effectiveSize = style?.fontSize ?? base.fontSize ?? 14.0;
+    final dy = FontTokens.opticalCenterDy(effectiveSize);
+    final resolvedStyle = style == null
+        ? const TextStyle(leadingDistribution: TextLeadingDistribution.even)
+        : style!.copyWith(leadingDistribution: TextLeadingDistribution.even);
     final label = Text(
       text,
       maxLines: maxLines,
@@ -52,7 +62,7 @@ class OpticalText extends StatelessWidget {
       softWrap: softWrap,
       textAlign: textAlign,
       textHeightBehavior: FontTokens.buttonTextHeightBehavior,
-      style: style,
+      style: resolvedStyle,
     );
     if (dy == 0) return label;
     return Transform.translate(offset: Offset(0, dy), child: label);

@@ -12,6 +12,7 @@ import '../../sync/controller.dart';
 import '../../sync/inbox.dart';
 import '../../sync/models.dart';
 import '../../sync/transfers.dart';
+import '../../widgets/ui.dart';
 import '../m3_components.dart';
 import '../m3_theme.dart';
 
@@ -68,11 +69,11 @@ class _M3FilesPageState extends State<M3FilesPage> {
                 sync.retryAllTransfers();
                 Navigator.pop(ctx);
               },
-              child: Text(ctx.t('全部重试', 'Retry all')),
+              child: OpticalText(ctx.t('全部重试', 'Retry all')),
             ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text(ctx.t('知道了', 'OK')),
+            child: OpticalText(ctx.t('知道了', 'OK')),
           ),
         ],
       ),
@@ -150,24 +151,24 @@ class _M3FilesPageState extends State<M3FilesPage> {
                                   OutlinedButton.icon(
                                     onPressed: sync.retryAllTransfers,
                                     icon: const Icon(Icons.refresh_rounded, size: 18),
-                                    label: Text(context.t('全部重试', 'Retry all')),
+                                    label: OpticalText(context.t('全部重试', 'Retry all')),
                                   ),
                                 if (doneCount > 0)
                                   TextButton(
                                     onPressed: sync.clearCompletedTransfers,
-                                    child: Text(context.t('清理记录', 'Clear history')),
+                                    child: OpticalText(context.t('清理记录', 'Clear history')),
                                   ),
                                 OutlinedButton.icon(
                                   key: const Key('m3FilesDiagnoseBtn'),
                                   onPressed: _diagnosing ? null : () => unawaited(_diagnose(sync)),
                                   icon: const Icon(Icons.health_and_safety_outlined, size: 18),
-                                  label: Text(_diagnosing ? context.t('检查中…', 'Checking…') : context.t('通道诊断', 'Diagnose')),
+                                  label: OpticalText(_diagnosing ? context.t('检查中…', 'Checking…') : context.t('通道诊断', 'Diagnose')),
                                 ),
                                 FilledButton.icon(
                                   key: const Key('m3FilesUploadBtn'),
                                   onPressed: () => unawaited(_upload(sync)),
                                   icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-                                  label: Text(context.t('上传文件', 'Upload')),
+                                  label: OpticalText(context.t('上传文件', 'Upload')),
                                 ),
                               ],
                             ),
@@ -265,7 +266,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
                 child: Text(job.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
               ),
               if (isErr && sync != null)
-                TextButton(onPressed: () => sync.retryTransfer(job.id), child: Text(context.t('重试', 'Retry'))),
+                TextButton(onPressed: () => sync.retryTransfer(job.id), child: OpticalText(context.t('重试', 'Retry'))),
               if (sync != null)
                 IconButton(icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => sync.cancelTransfer(job.id)),
             ],
@@ -384,7 +385,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
               if (ready && dl != null)
                 TextButton(
                   onPressed: sync == null ? null : () => sync.cancelTransfer(dl.id),
-                  child: Text(context.t('取消', 'Cancel')),
+                  child: OpticalText(context.t('取消', 'Cancel')),
                 )
               else if (ready) ...[
                 FilledButton.tonalIcon(
@@ -395,7 +396,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
                           if (context.mounted) showFileSaveSnackBar(context, sync, file, res);
                         },
                   icon: const Icon(Icons.download_rounded, size: 16),
-                  label: Text(context.t('下载', 'Download')),
+                  label: OpticalText(context.t('下载', 'Download')),
                 ),
                 if (!kIsWeb && supportsDesktopSaveDialog)
                   TextButton(
@@ -405,7 +406,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
                             final res = await sync.saveFileToDevice(file, directToDownloads: false);
                             if (context.mounted) showFileSaveSnackBar(context, sync, file, res);
                           },
-                    child: Text(context.t('另存为', 'Save as')),
+                    child: OpticalText(context.t('另存为', 'Save as')),
                   ),
                 if (!kIsWeb)
                   TextButton(
@@ -417,7 +418,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
                               ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
                             }
                           },
-                    child: Text(context.t('打开', 'Open')),
+                    child: OpticalText(context.t('打开', 'Open')),
                   ),
               ] else if (sync != null) ...[
                 FilledButton.tonalIcon(
@@ -428,7 +429,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
                     }
                   },
                   icon: const Icon(Icons.cloud_upload_outlined, size: 16),
-                  label: Text(context.t('重传', 'Re-upload')),
+                  label: OpticalText(context.t('重传', 'Re-upload')),
                 ),
               ],
               if (sync != null)

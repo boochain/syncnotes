@@ -206,8 +206,8 @@ class M3TodayPage extends StatelessWidget {
               FilledButton.icon(
                 key: const Key('m3TodayCreateBtn'),
                 onPressed: onQuickCreate,
-                icon: const Icon(Icons.edit_square, size: 17),
-                label: Text(context.t('新建速记', 'New')),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: OpticalText(context.t('新建速记', 'New')),
               ),
             ],
           ],
@@ -265,7 +265,7 @@ class M3TodayPage extends StatelessWidget {
                   TextButton(
                     key: const Key('m3TodayAllCountdowns'),
                     onPressed: () => onOpenSchedule(M3ScheduleTab.countdowns),
-                    child: Text(context.t('全部倒计时', 'View all')),
+                    child: OpticalText(context.t('全部倒计时', 'View all')),
                   ),
                 ],
               ),
@@ -768,7 +768,7 @@ class _CardHead extends StatelessWidget {
         ),
         TextButton(
           onPressed: onAction,
-          child: Text(actionLabel),
+          child: OpticalText(actionLabel),
         ),
       ],
     );
