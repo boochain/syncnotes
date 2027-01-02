@@ -34,9 +34,10 @@ abstract final class M3Tokens {
   static const double space3XL = 32;
 
   static const double railCompact = 80;
-  static const double railExpanded = 252;
+  static const double railExpanded = 224;
   static const double desktopBreak = 1080;
   static const double tabletBreak = 640;
+  static const double paneRadius = 28;
 
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
 
@@ -68,6 +69,21 @@ abstract final class M3Tokens {
       sigma: 24,
     );
   }
+}
+
+/// Official Material 3 Expressive (M3E) spring-driven motion curves.
+abstract final class M3EMotion {
+  /// Spatial spring curve for shape morphing, rail expansion, and pill transitions.
+  static const Curve spatial = Cubic(0.38, 1.21, 0.22, 1.0);
+
+  /// Effects curve for color, surface tint, and opacity transitions (zero overshoot).
+  static const Curve effects = Cubic(0.34, 0.80, 0.34, 1.0);
+
+  static const Duration spatialDuration = Duration(milliseconds: 280);
+  static const Duration effectsDuration = Duration(milliseconds: 180);
+
+  static Duration duration(BuildContext context, Duration base) =>
+      MediaQuery.disableAnimationsOf(context) ? Duration.zero : base;
 }
 
 Color m3SeedColor(M3SeedPalette palette) => switch (palette) {
@@ -307,45 +323,39 @@ ThemeData buildM3ExpressiveTheme(
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest,
+      backgroundColor: scheme.surfaceContainerHigh,
       selectedColor: scheme.secondaryContainer,
-      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.55)),
+      side: BorderSide.none,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(M3Tokens.rChip)),
-      labelStyle: ts(13, FontWeight.w500, 1.15).copyWith(color: scheme.onSurface),
+      labelStyle: ts(13, FontWeight.w500, 1.15).copyWith(color: scheme.onSurfaceVariant),
       secondaryLabelStyle: ts(13, FontWeight.w600, 1.15).copyWith(color: scheme.onSecondaryContainer),
       showCheckmark: false,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       labelPadding: const EdgeInsets.symmetric(horizontal: 4),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: scheme.primary,
-      foregroundColor: scheme.onPrimary,
-      elevation: 3,
-      focusElevation: 4,
-      hoverElevation: 5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(M3Tokens.rControl)),
+      backgroundColor: scheme.primaryContainer,
+      foregroundColor: scheme.onPrimaryContainer,
+      elevation: 1,
+      focusElevation: 2,
+      hoverElevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: isDark ? scheme.surfaceContainerLow : scheme.surfaceContainerLowest,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      fillColor: isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerHigh.withValues(alpha: 0.72),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(M3Tokens.rControl),
-        borderSide: BorderSide(
-          color: scheme.outlineVariant.withValues(alpha: isDark ? 0.38 : 0.55),
-          width: 1,
-        ),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(M3Tokens.rControl),
-        borderSide: BorderSide(
-          color: scheme.outlineVariant.withValues(alpha: isDark ? 0.38 : 0.55),
-          width: 1,
-        ),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(M3Tokens.rControl),
-        borderSide: BorderSide(color: scheme.primary, width: 1.8),
+        borderSide: BorderSide(color: scheme.primary, width: 2),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(M3Tokens.rControl),
@@ -353,7 +363,7 @@ ThemeData buildM3ExpressiveTheme(
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(M3Tokens.rControl),
-        borderSide: BorderSide(color: scheme.error, width: 1.8),
+        borderSide: BorderSide(color: scheme.error, width: 2),
       ),
       hintStyle: ts(14, FontWeight.w400, 1.4).copyWith(
         color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
@@ -380,10 +390,9 @@ ThemeData buildM3ExpressiveTheme(
     popupMenuTheme: PopupMenuThemeData(
       color: isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest,
       surfaceTintColor: Colors.transparent,
-      elevation: 6,
+      elevation: 4,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(M3Tokens.rControl),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(20),
       ),
       textStyle: textTheme.bodyMedium,
     ),

@@ -833,3 +833,420 @@ Future<M3CreateAction?> showM3QuickCreateSheet(BuildContext context) {
     },
   );
 }
+
+/// Option model for [M3EConnectedButtonGroup] and [M3EFilterGroup].
+class M3EButtonOption<T> {
+  const M3EButtonOption({
+    required this.value,
+    required this.label,
+    this.icon,
+    this.key,
+  });
+
+  final T value;
+  final String label;
+  final IconData? icon;
+  final Key? key;
+}
+
+/// Official Material 3 Expressive (M3E) Connected Button Group.
+///
+/// Replaces the deprecated baseline `SegmentedButton`: outer ends are full
+/// stadium pills, inner seams use 8dp micro-corners separated by a 2px gap, and
+/// the selected segment shape-morphs into a full stadium pill with expressive
+/// spring motion.
+class M3EConnectedButtonGroup<T> extends StatelessWidget {
+  const M3EConnectedButtonGroup({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    this.tonal = false,
+    this.height = 40,
+  });
+
+  final List<M3EButtonOption<T>> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final bool tonal;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final dur = M3EMotion.duration(context, M3EMotion.spatialDuration);
+    final selBg = tonal ? scheme.secondaryContainer : scheme.primary;
+    final selFg = tonal ? scheme.onSecondaryContainer : scheme.onPrimary;
+    final restBg = scheme.surfaceContainerHigh;
+    final restFg = scheme.onSurfaceVariant;
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < options.length; i++) ...[
+            if (i > 0) const SizedBox(width: 2),
+            () {
+              final opt = options[i];
+              final active = opt.value == selected;
+              final first = i == 0;
+              final last = i == options.length - 1;
+              final radius = active
+                  ? BorderRadius.circular(M3Tokens.rPill)
+                  : BorderRadius.horizontal(
+                      left: Radius.circular(first ? M3Tokens.rPill : 8),
+                      right: Radius.circular(last ? M3Tokens.rPill : 8),
+                    );
+              return Semantics(
+                button: true,
+                selected: active,
+                label: opt.label,
+                excludeSemantics: true,
+                child: AnimatedContainer(
+                  duration: dur,
+                  curve: M3EMotion.spatial,
+                  height: height,
+                  decoration: BoxDecoration(
+                    color: active ? selBg : restBg,
+                    borderRadius: radius,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: opt.key,
+                      borderRadius: radius,
+                      onTap: () => onSelected(opt.value),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: active ? 18 : 15),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (opt.icon != null) ...[
+                              Icon(opt.icon, size: 17, color: active ? selFg : restFg),
+                              const SizedBox(width: 6),
+                            ],
+                            OpticalText(
+                              opt.label,
+                              softWrap: false,
+                              overflow: TextOverflow.visible,
+                              style: (tt.labelLarge ?? const TextStyle(fontSize: 13.5)).copyWith(
+                                fontSize: 13.5,
+                                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                                color: active ? selFg : restFg,
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }(),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Official Material 3 Expressive (M3E) Standard Filter Button Group.
+///
+/// Borderless tonal buttons whose shape morphs from a soft rounded rectangle
+/// (12dp) at rest into a full stadium pill (999dp) when selected.
+class M3EFilterGroup<T> extends StatelessWidget {
+  const M3EFilterGroup({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    this.wrap = false,
+  });
+
+  final List<M3EButtonOption<T>> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final bool wrap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final dur = M3EMotion.duration(context, M3EMotion.spatialDuration);
+
+    Widget buildChip(M3EButtonOption<T> opt) {
+      final active = opt.value == selected;
+      final radius = BorderRadius.circular(active ? M3Tokens.rPill : M3Tokens.rChip);
+      return Semantics(
+        button: true,
+        selected: active,
+        label: opt.label,
+        excludeSemantics: true,
+        child: AnimatedContainer(
+          duration: dur,
+          curve: M3EMotion.spatial,
+          height: 36,
+          decoration: BoxDecoration(
+            color: active ? scheme.secondaryContainer : scheme.surfaceContainerHigh,
+            borderRadius: radius,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: opt.key,
+              borderRadius: radius,
+              onTap: () => onSelected(opt.value),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: active ? 16 : 14),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (opt.icon != null) ...[
+                      Icon(
+                        opt.icon,
+                        size: 16,
+                        color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    OpticalText(
+                      opt.label,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: (tt.labelMedium ?? const TextStyle(fontSize: 13)).copyWith(
+                        fontSize: 13,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (wrap) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [for (final o in options) buildChip(o)],
+      );
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < options.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            buildChip(options[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Official Material 3 Expressive (M3E) Split Button:
+/// Primary action capsule + 2px gap + trailing menu pill with rotating chevron.
+class M3ESplitButton<T> extends StatefulWidget {
+  const M3ESplitButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPrimaryPressed,
+    required this.menuItems,
+    required this.onMenuSelected,
+    this.menuTooltip,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPrimaryPressed;
+  final List<PopupMenuEntry<T>> menuItems;
+  final ValueChanged<T> onMenuSelected;
+  final String? menuTooltip;
+
+  @override
+  State<M3ESplitButton<T>> createState() => _M3ESplitButtonState<T>();
+}
+
+class _M3ESplitButtonState<T> extends State<M3ESplitButton<T>> {
+  bool _open = false;
+
+  Future<void> _openMenu(BuildContext btnCtx) async {
+    final box = btnCtx.findRenderObject() as RenderBox?;
+    final overlay = Overlay.of(btnCtx).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    setState(() => _open = true);
+    try {
+      final picked = await showMenu<T>(
+        context: btnCtx,
+        position: RelativeRect.fromRect(
+          Rect.fromLTWH(rect.left, rect.bottom + 6, rect.width, 1),
+          Offset.zero & overlay.size,
+        ),
+        items: widget.menuItems,
+      );
+      if (picked != null && mounted) widget.onMenuSelected(picked);
+    } finally {
+      if (mounted) setState(() => _open = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final dur = M3EMotion.duration(context, M3EMotion.spatialDuration);
+    const leftRadius = BorderRadius.horizontal(
+      left: Radius.circular(M3Tokens.rPill),
+      right: Radius.circular(6),
+    );
+    final rightRadius = _open
+        ? BorderRadius.circular(M3Tokens.rPill)
+        : const BorderRadius.horizontal(
+            left: Radius.circular(6),
+            right: Radius.circular(M3Tokens.rPill),
+          );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: scheme.primary,
+          borderRadius: leftRadius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onPrimaryPressed,
+            child: SizedBox(
+              height: 40,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(widget.icon, size: 18, color: scheme.onPrimary),
+                    const SizedBox(width: 7),
+                    OpticalText(
+                      widget.label,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: (tt.labelLarge ?? const TextStyle(fontSize: 14)).copyWith(
+                        color: scheme.onPrimary,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 2),
+        Builder(
+          builder: (btnCtx) => Tooltip(
+            message: widget.menuTooltip ?? context.t('更多新建选项', 'More options'),
+            child: AnimatedContainer(
+              duration: dur,
+              curve: M3EMotion.spatial,
+              width: 38,
+              height: 40,
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: rightRadius,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: () => _openMenu(btnCtx),
+                  child: Center(
+                    child: AnimatedRotation(
+                      turns: _open ? 0.5 : 0.0,
+                      duration: dur,
+                      curve: M3EMotion.spatial,
+                      child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: scheme.onPrimary),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Official Material 3 Expressive (M3E) Borderless Full-Pill Search Bar.
+class M3ESearchBar extends StatelessWidget {
+  const M3ESearchBar({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    required this.onChanged,
+    this.autofocus = false,
+    this.height = 44,
+    this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String> onChanged;
+  final bool autofocus;
+  final double height;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hasText = controller.text.isNotEmpty;
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(M3Tokens.rPill),
+      ),
+      alignment: Alignment.center,
+      child: TextField(
+        controller: controller,
+        autofocus: autofocus,
+        onChanged: onChanged,
+        textAlignVertical: TextAlignVertical.center,
+        decoration: InputDecoration(
+          isCollapsed: true,
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          hintText: hintText,
+          prefixIcon: Icon(Icons.search_rounded, size: 19, color: scheme.onSurfaceVariant),
+          prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 36),
+          suffixIcon: !hasText
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged('');
+                    onClear?.call();
+                  },
+                ),
+        ),
+      ),
+    );
+  }
+}

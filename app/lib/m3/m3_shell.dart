@@ -637,19 +637,6 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
     return null;
   }
 
-  List<Item> _sidebarNotes(SyncController? sync) {
-    if (sync == null) return const [];
-    final notes = <Item>[];
-    for (final item in sync.items.values) {
-      if (item.lifecycle != Lifecycle.active) continue;
-      if (!isNoteType(item.type) || isTemplate(item)) continue;
-      if (!isInboxRoot(item, sync.items)) continue;
-      notes.add(item);
-    }
-    notes.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return notes.take(8).toList();
-  }
-
   ({int streamUnread, int openTasks, int trashCount}) _navCounts(SyncController? sync) {
     if (sync == null) return (streamUnread: 0, openTasks: 0, trashCount: 0);
     var streamUnread = 0;
@@ -667,34 +654,20 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
     return (streamUnread: streamUnread, openTasks: openTasks, trashCount: trashCount);
   }
 
-  Future<void> _quickCreateSidebarNote(SyncController sync) async {
-    final title = await showM3TextPrompt(
-      context: context,
-      icon: Icons.article_outlined,
-      title: context.t('新建笔记页面', 'New note page'),
-      hint: context.t('输入页面标题…', 'Page title…'),
-      confirmLabel: context.t('创建', 'Create'),
-    );
-    if (title == null || !mounted) return;
-    final item = await sync.createNote(title: title);
-    if (mounted) _openNote(item);
-  }
-
-  /// Authentic Material 3 Adaptive Left Navigation Rail / Collapsible Persistent
-  /// Sidebar for Desktop (>= 1080px) and Tablet (640-1079px).
+  /// Pure Google Material 3 Expressive (M3E) WideNavigationRail:
+  /// - Sits directly on the outer tonal canvas (`surfaceContainerLow`) with ZERO
+  ///   legacy 1px hairline dividers or Notion page-tree clutter.
+  /// - Smoothly transitions between 224px Expanded Rail and 80px Collapsed Rail
+  ///   using M3E spatial spring motion.
   Widget _buildDesktopNavSidebar(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final sync = _sync;
     final isDesktopWidth = M3Tokens.isDesktop(context);
     final expanded = isDesktopWidth && !_railCollapsed;
-    final hasWall = sync?.appSettings.wallpaperPath != null && sync!.appSettings.wallpaperPath!.isNotEmpty;
     final primary = _primaryDests(context);
     final counts = _navCounts(sync);
-    final notes = expanded ? _sidebarNotes(sync) : const <Item>[];
-    final activeNoteId = _editorStack.isNotEmpty && _editorStack.last.kind == _M3EditorKind.note
-        ? _editorStack.last.itemId
-        : null;
+    final spatialDur = M3EMotion.duration(context, M3EMotion.spatialDuration);
 
     int badgeFor(M3Destination d) => switch (d) {
       M3Destination.stream => counts.streamUnread,
@@ -714,22 +687,28 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
     }) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Material(
-          color: selected ? scheme.secondaryContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(M3Tokens.rPill),
+        child: AnimatedContainer(
+          duration: spatialDur,
+          curve: M3EMotion.spatial,
+          height: 48,
+          decoration: BoxDecoration(
+            color: selected ? scheme.secondaryContainer : Colors.transparent,
+            borderRadius: BorderRadius.circular(M3Tokens.rPill),
+          ),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: key,
-            onTap: onTap,
-            child: SizedBox(
-              height: 42,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: key,
+              borderRadius: BorderRadius.circular(M3Tokens.rPill),
+              onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   children: [
                     Icon(
                       selected ? selectedIcon : icon,
-                      size: 20,
+                      size: 21,
                       color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 12),
@@ -739,18 +718,18 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: (tt.labelLarge ?? const TextStyle(fontSize: 14)).copyWith(
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          fontWeight: FontWeight.w500,
                           color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
                         ),
                       ),
                     ),
                     if (badge > 0)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
                           color: selected
                               ? scheme.primary.withValues(alpha: 0.14)
-                              : scheme.surfaceContainerHighest.withValues(alpha: 0.8),
+                              : scheme.surfaceContainerHigh,
                           borderRadius: BorderRadius.circular(M3Tokens.rPill),
                         ),
                         child: OpticalText(
@@ -800,8 +779,8 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                     clipBehavior: Clip.none,
                     children: [
                       AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
+                        duration: spatialDur,
+                        curve: M3EMotion.spatial,
                         width: 56,
                         height: 32,
                         alignment: Alignment.center,
@@ -838,15 +817,15 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                         ),
                     ],
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: tt.labelSmall?.copyWith(
                       fontSize: 12,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                      color: selected ? scheme.secondary : scheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -862,50 +841,42 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
       child: Column(
         crossAxisAlignment: expanded ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
         children: [
-          // Brand & Collapse Toggle
+          // Top M3E WideNavigationRail header: Menu toggle + SyncNotes mark
           Padding(
-            padding: EdgeInsets.fromLTRB(expanded ? 16 : 8, 14, expanded ? 10 : 8, 12),
+            padding: EdgeInsets.fromLTRB(expanded ? 12 : 8, 12, expanded ? 12 : 8, 10),
             child: expanded
                 ? Row(
                     children: [
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => unawaited(_selectDest(M3Destination.today)),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 34,
-                              height: 34,
-                              decoration: BoxDecoration(
-                                color: scheme.primary,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(Icons.shield_outlined, color: scheme.onPrimary, size: 18),
-                            ),
-                            const SizedBox(width: 10),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('SyncNotes', style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                                Text(
-                                  context.t('加密同步工作区', 'Encrypted workspace'),
-                                  style: tt.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
                       IconButton(
                         key: const Key('m3SidebarToggle'),
-                        tooltip: context.t('收起侧栏', 'Collapse sidebar'),
+                        tooltip: context.t('收起导航栏', 'Collapse rail'),
                         color: scheme.onSurfaceVariant,
-                        icon: const Icon(Icons.menu_open_rounded, size: 20),
-                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.menu_open_rounded, size: 22),
                         onPressed: () => setState(() => _railCollapsed = true),
+                      ),
+                      const SizedBox(width: 4),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(M3Tokens.rPill),
+                        onTap: () => unawaited(_selectDest(M3Destination.today)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: scheme.primary,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(Icons.shield_outlined, color: scheme.onPrimary, size: 16),
+                              ),
+                              const SizedBox(width: 8),
+                              Text('SyncNotes', style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   )
@@ -915,21 +886,21 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                       if (isDesktopWidth)
                         IconButton(
                           key: const Key('m3SidebarToggle'),
-                          tooltip: context.t('展开侧栏', 'Expand sidebar'),
+                          tooltip: context.t('展开导航栏', 'Expand rail'),
                           color: scheme.onSurfaceVariant,
-                          icon: const Icon(Icons.menu_rounded, size: 21),
+                          icon: const Icon(Icons.menu_rounded, size: 22),
                           onPressed: () => setState(() => _railCollapsed = false),
                         )
                       else
                         InkWell(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           onTap: () => unawaited(_selectDest(M3Destination.today)),
                           child: Container(
-                            width: 38,
-                            height: 38,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
                               color: scheme.primary,
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                             child: Icon(Icons.shield_outlined, color: scheme.onPrimary, size: 20),
                           ),
@@ -938,33 +909,35 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                   ),
           ),
 
-          // M3 Expressive Compose / Create FAB (exact Google Workspace desktop pattern)
+          // Authentic M3E Extended FAB (56dp height, 18dp squircle corners, primaryContainer)
           if (sync != null)
             Padding(
-              padding: EdgeInsets.fromLTRB(expanded ? 14 : 12, 2, expanded ? 14 : 12, 14),
+              padding: EdgeInsets.fromLTRB(expanded ? 14 : 12, 4, expanded ? 14 : 12, 18),
               child: expanded
                   ? Align(
                       alignment: Alignment.centerLeft,
                       child: Material(
                         color: scheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(M3Tokens.rControl),
+                        borderRadius: BorderRadius.circular(18),
                         clipBehavior: Clip.antiAlias,
-                        elevation: 0,
+                        elevation: 1,
+                        shadowColor: scheme.shadow.withValues(alpha: 0.14),
                         child: InkWell(
                           key: const Key('m3RailFab'),
                           onTap: () => unawaited(_quickCreate()),
                           child: SizedBox(
-                            height: 48,
-                            width: double.infinity,
+                            height: 54,
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
                               child: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.edit_square, size: 20, color: scheme.onPrimaryContainer),
+                                  Icon(Icons.edit_square, size: 21, color: scheme.onPrimaryContainer),
                                   const SizedBox(width: 12),
                                   OpticalText(
                                     context.t('新建', 'Create'),
-                                    style: (tt.labelLarge ?? const TextStyle(fontSize: 14)).copyWith(
+                                    style: (tt.labelLarge ?? const TextStyle(fontSize: 14.5)).copyWith(
+                                      fontSize: 14.5,
                                       color: scheme.onPrimaryContainer,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -977,21 +950,19 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                       ),
                     )
                   : SizedBox(
-                      width: 52,
-                      height: 52,
+                      width: 56,
+                      height: 56,
                       child: FloatingActionButton(
                         heroTag: null,
                         key: const Key('m3RailFab'),
-                        elevation: 0,
-                        highlightElevation: 1,
                         tooltip: context.t('新建', 'Create'),
                         onPressed: () => unawaited(_quickCreate()),
-                        child: const Icon(Icons.edit_square, size: 21),
+                        child: const Icon(Icons.edit_square, size: 22),
                       ),
                     ),
             ),
 
-          // Scrollable Navigation + Workspace Pages
+          // Primary + Secondary M3E Destinations (clean 7 destinations, zero wireframe dividers)
           Expanded(
             child: ListView(
               padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 4),
@@ -1017,103 +988,7 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                       badge: badgeFor(d.dest),
                       onTap: () => unawaited(_selectDest(d.dest)),
                     ),
-                if (expanded && sync != null) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 16, 4, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            context.t('工作区笔记', 'Workspace notes'),
-                            style: tt.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: 28,
-                          height: 28,
-                          child: IconButton(
-                            padding: EdgeInsets.zero,
-                            iconSize: 17,
-                            tooltip: context.t('新建笔记页面', 'New note page'),
-                            icon: Icon(Icons.add_rounded, color: scheme.onSurfaceVariant),
-                            onPressed: () => unawaited(_quickCreateSidebarNote(sync)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (notes.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-                      child: Text(
-                        context.t('暂无笔记页面', 'No note pages yet'),
-                        style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.72)),
-                      ),
-                    )
-                  else
-                    for (final page in notes)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 1.5),
-                        child: Material(
-                          color: activeNoteId == page.id
-                              ? scheme.secondaryContainer.withValues(alpha: 0.85)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(M3Tokens.rPill),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            key: Key('m3SidebarNote-${page.id}'),
-                            onTap: () => _openNote(page),
-                            child: SizedBox(
-                              height: 36,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 14),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.article_outlined,
-                                      size: 16,
-                                      color: activeNoteId == page.id
-                                          ? scheme.onSecondaryContainer
-                                          : scheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: OpticalText(
-                                        page.displayTitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: (tt.bodySmall ?? const TextStyle(fontSize: 13)).copyWith(
-                                          fontSize: 13,
-                                          fontWeight: activeNoteId == page.id ? FontWeight.w600 : FontWeight.w400,
-                                          color: activeNoteId == page.id
-                                              ? scheme.onSecondaryContainer
-                                              : scheme.onSurface,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                ],
-              ],
-            ),
-          ),
-
-          // Bottom-pinned Utility Navigation (Trash, Settings, Account)
-          Padding(
-            padding: EdgeInsets.fromLTRB(expanded ? 12 : 4, 8, expanded ? 12 : 4, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: expanded ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
-              children: [
-                Divider(height: 16, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+                const SizedBox(height: 16),
                 if (expanded) ...[
                   buildExpandedItem(
                     key: const Key('m3Nav-trash'),
@@ -1151,54 +1026,43 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                     onTap: () => unawaited(_selectDest(M3Destination.settings)),
                   ),
                 ],
-                if (sync != null) ...[
-                  const SizedBox(height: 8),
-                  if (expanded)
-                    Material(
-                      color: scheme.surfaceContainer.withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(16),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => unawaited(_selectDest(M3Destination.settings)),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          child: Row(
-                            children: [
-                              UserAvatar(
-                                username: sync.session?.username,
-                                avatarBytes: sync.userAvatarBytes,
-                                avatarColorHex: sync.userAvatarColor,
-                                size: 32,
-                                showTooltip: false,
+              ],
+            ),
+          ),
+
+          // Quiet bottom user profile pill (no boxy card border)
+          if (sync != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(expanded ? 12 : 4, 8, expanded ? 12 : 4, 14),
+              child: expanded
+                  ? InkWell(
+                      borderRadius: BorderRadius.circular(M3Tokens.rPill),
+                      onTap: () => unawaited(_selectDest(M3Destination.settings)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        child: Row(
+                          children: [
+                            UserAvatar(
+                              username: sync.session?.username,
+                              avatarBytes: sync.userAvatarBytes,
+                              avatarColorHex: sync.userAvatarColor,
+                              size: 32,
+                              showTooltip: false,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                sync.session?.username ?? '—',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w500),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      sync.session?.username ?? '—',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-                                    ),
-                                    Text(
-                                      sync.session?.serverUrl.replaceFirst(RegExp(r'^https?://'), '') ?? '',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: tt.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     )
-                  else
-                    InkWell(
+                  : InkWell(
                       borderRadius: BorderRadius.circular(999),
                       onTap: () => unawaited(_selectDest(M3Destination.settings)),
                       child: UserAvatar(
@@ -1209,30 +1073,17 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                         showTooltip: false,
                       ),
                     ),
-                ],
-              ],
             ),
-          ),
         ],
       ),
     );
 
-    final bg = hasWall
-        ? scheme.surfaceContainerLow.withValues(alpha: scheme.brightness == Brightness.dark ? 0.84 : 0.88)
-        : scheme.surfaceContainerLow;
-
     final targetW = expanded ? M3Tokens.railExpanded : M3Tokens.railCompact;
     return AnimatedContainer(
       key: const Key('m3DesktopNav'),
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOutCubic,
+      duration: spatialDur,
+      curve: M3EMotion.spatial,
       width: targetW,
-      decoration: BoxDecoration(
-        color: bg,
-        border: Border(
-          right: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.42)),
-        ),
-      ),
       child: Material(
         type: MaterialType.transparency,
         child: ClipRect(
@@ -1247,8 +1098,8 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
     );
   }
 
-  /// Clean Desktop/Tablet Top Command Bar above the right workspace canvas
-  /// (Search Pill + Encrypted Sync Pill + Theme Toggle).
+  /// Borderless M3E Top Command Bar inside the 28dp rounded workspace pane:
+  /// full-pill tonal M3E SearchBar + Sync Pill + Theme Toggle (zero 1px divider).
   Widget _buildDesktopTopHeader(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
@@ -1259,14 +1110,8 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
     return SafeArea(
       bottom: false,
       left: false,
-      child: Container(
-        height: 60,
-        padding: EdgeInsets.symmetric(horizontal: tightTablet ? 16 : 28),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.32)),
-          ),
-        ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(tightTablet ? 16 : 28, 16, tightTablet ? 16 : 28, 8),
         child: Row(
           children: [
             if (sync != null)
@@ -1274,52 +1119,53 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 460),
+                    constraints: const BoxConstraints(maxWidth: 480),
                     child: Material(
-                      color: scheme.surfaceContainerLow,
-                      shape: StadiumBorder(
-                        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.35)),
-                      ),
+                      color: scheme.surfaceContainerHigh,
+                      shape: const StadiumBorder(),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         key: const Key('m3RailSearch'),
                         onTap: () => unawaited(_openSearch()),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          child: Row(
-                            children: [
-                              Icon(Icons.search_rounded, size: 18, color: scheme.onSurfaceVariant),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OpticalText(
-                                  tightTablet
-                                      ? context.t('搜索工作区…', 'Search…')
-                                      : context.t('搜索速记、文档、任务或加密文件…', 'Search notes, tasks, or files…'),
-                                  style: (tt.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                    height: 1.2,
-                                  ),
-                                ),
-                              ),
-                              if (!tightTablet)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: scheme.surfaceContainerHigh,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
+                        child: SizedBox(
+                          height: 44,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Row(
+                              children: [
+                                Icon(Icons.search_rounded, size: 19, color: scheme.onSurfaceVariant),
+                                const SizedBox(width: 10),
+                                Expanded(
                                   child: OpticalText(
-                                    'Ctrl+K',
-                                    softWrap: false,
-                                    overflow: TextOverflow.visible,
-                                    style: (tt.labelSmall ?? const TextStyle(fontSize: 12)).copyWith(
+                                    tightTablet
+                                        ? context.t('搜索工作区…', 'Search…')
+                                        : context.t('搜索速记、文档、任务或加密文件…', 'Search notes, tasks, or files…'),
+                                    style: (tt.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(
                                       color: scheme.onSurfaceVariant,
-                                      fontFeatures: M3Tokens.tabular,
-                                      height: 1.15,
+                                      height: 1.2,
                                     ),
                                   ),
                                 ),
-                            ],
+                                if (!tightTablet)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: scheme.surfaceContainerLowest.withValues(alpha: isDark ? 0.45 : 0.9),
+                                      borderRadius: BorderRadius.circular(M3Tokens.rPill),
+                                    ),
+                                    child: OpticalText(
+                                      'Ctrl+K',
+                                      softWrap: false,
+                                      overflow: TextOverflow.visible,
+                                      style: (tt.labelSmall ?? const TextStyle(fontSize: 12)).copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                        fontFeatures: M3Tokens.tabular,
+                                        height: 1.15,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -1334,11 +1180,11 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
               M3SyncPill(sync: sync, compact: tightTablet),
               const SizedBox(width: 8),
             ],
-            IconButton(
+            IconButton.filledTonal(
               key: const Key('m3ThemeToggle'),
               tooltip: isDark ? context.t('切换到浅色', 'Light theme') : context.t('切换到深色', 'Dark theme'),
               style: IconButton.styleFrom(
-                backgroundColor: scheme.surfaceContainerLow,
+                backgroundColor: scheme.surfaceContainerHigh,
                 foregroundColor: scheme.onSurfaceVariant,
               ),
               icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 19),
@@ -1579,9 +1425,10 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
         );
       }
     } else {
-      // Desktop (>= 1080px) & Tablet (640-1079px):
-      // Authentic Material 3 Left Persistent Sidebar / Navigation Rail + Full Right Pane
-      // (dedicated editors occupy the entire right pane while keeping the left rail visible).
+      // Pure Material 3 Expressive (M3E) Desktop & Tablet Adaptive Frame:
+      // Borderless WideNavigationRail on soft tonal outer canvas + crisp 28dp
+      // rounded elevated right workspace surface pane (zero 1px wireframe lines).
+      final scheme = Theme.of(context).colorScheme;
       final rightPane = editor ??
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1595,7 +1442,19 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildDesktopNavSidebar(context),
-          Expanded(child: rightPane),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 10, 12, 12),
+              child: Material(
+                color: wallPath != null && wallPath.isNotEmpty
+                    ? scheme.surface.withValues(alpha: scheme.brightness == Brightness.dark ? 0.88 : 0.92)
+                    : scheme.surface,
+                borderRadius: BorderRadius.circular(M3Tokens.paneRadius),
+                clipBehavior: Clip.antiAlias,
+                child: rightPane,
+              ),
+            ),
+          ),
         ],
       );
     }
@@ -1604,6 +1463,7 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
     final snackSide = compact ? 16.0 : ((screenW - 420) / 2).clamp(16.0, 600.0);
     final snackBottom = compact ? 100.0 : 24.0;
     final baseTheme = Theme.of(context);
+    final outerBg = compact ? baseTheme.colorScheme.surface : baseTheme.colorScheme.surfaceContainerLow;
     Widget shell = Theme(
       data: baseTheme.copyWith(
         snackBarTheme: baseTheme.snackBarTheme.copyWith(
@@ -1612,9 +1472,10 @@ class _M3WorkspaceShellState extends State<M3WorkspaceShell> with WidgetsBinding
       ),
       child: Scaffold(
         key: const Key('m3WorkspaceShell'),
+        backgroundColor: outerBg,
         body: WallpaperLayer(
           path: wallPath,
-          color: baseTheme.colorScheme.surface,
+          color: outerBg,
           child: body,
         ),
       ),

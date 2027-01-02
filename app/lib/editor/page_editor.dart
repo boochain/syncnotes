@@ -1796,10 +1796,11 @@ class PageEditorState extends State<PageEditor> {
           icon: Icon(icon, size: iconSize),
           style: cmdStyle,
         );
+    final isM3 = M3ConfigScope.maybeOf(context) != null;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.background,
-        border: Border(bottom: BorderSide(color: colors.separator)),
+        border: isM3 ? null : Border(bottom: BorderSide(color: colors.separator)),
       ),
       child: SizedBox(
         height: m == Metrics.desktop ? 52 : m.appBar,

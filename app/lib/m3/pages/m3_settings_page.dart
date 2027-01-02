@@ -304,13 +304,14 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                         children: [
                           Text(context.t('明暗主题', 'Theme'), style: tt.titleSmall),
                           const SizedBox(height: 10),
-                          SegmentedButton<ThemeMode>(
-                            selected: {mode},
-                            onSelectionChanged: (s) => app?.setThemeMode(s.first),
-                            segments: [
-                              ButtonSegment(value: ThemeMode.system, label: Text(context.t('跟随系统', 'System'))),
-                              ButtonSegment(value: ThemeMode.light, label: Text(context.t('浅色', 'Light'))),
-                              ButtonSegment(value: ThemeMode.dark, label: Text(context.t('深色', 'Dark'))),
+                          M3EConnectedButtonGroup<ThemeMode>(
+                            selected: mode,
+                            tonal: true,
+                            onSelected: (v) => app?.setThemeMode(v),
+                            options: [
+                              M3EButtonOption(value: ThemeMode.system, label: context.t('跟随系统', 'System')),
+                              M3EButtonOption(value: ThemeMode.light, label: context.t('浅色', 'Light')),
+                              M3EButtonOption(value: ThemeMode.dark, label: context.t('深色', 'Dark')),
                             ],
                           ),
                         ],
@@ -380,13 +381,14 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                         children: [
                           Text(context.t('语言 / Language', 'Language / 语言'), style: tt.titleSmall),
                           const SizedBox(height: 8),
-                          SegmentedButton<AppLocaleMode>(
-                            selected: {locale},
-                            onSelectionChanged: (s) => app?.setLocaleMode(s.first),
-                            segments: [
-                              const ButtonSegment(value: AppLocaleMode.zh, label: Text('简体中文')),
-                              const ButtonSegment(value: AppLocaleMode.en, label: Text('English')),
-                              ButtonSegment(value: AppLocaleMode.system, label: Text(context.t('系统', 'System'))),
+                          M3EConnectedButtonGroup<AppLocaleMode>(
+                            selected: locale,
+                            tonal: true,
+                            onSelected: (v) => app?.setLocaleMode(v),
+                            options: [
+                              const M3EButtonOption(value: AppLocaleMode.zh, label: '简体中文'),
+                              const M3EButtonOption(value: AppLocaleMode.en, label: 'English'),
+                              M3EButtonOption(value: AppLocaleMode.system, label: context.t('系统', 'System')),
                             ],
                           ),
                         ],
@@ -399,13 +401,14 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                         children: [
                           Text(context.t('软件字体', 'App Font'), style: tt.titleSmall),
                           const SizedBox(height: 8),
-                          SegmentedButton<AppFontPreset>(
-                            selected: {font},
-                            onSelectionChanged: (s) => app?.setFontPreset(s.first),
-                            segments: [
-                              ButtonSegment(value: AppFontPreset.noto, label: Text(context.t('思源黑体', 'Noto Sans'))),
-                              ButtonSegment(value: AppFontPreset.wenkai, label: Text(context.t('霞鹜文楷', 'WenKai'))),
-                              ButtonSegment(value: AppFontPreset.system, label: Text(context.t('系统原生', 'System'))),
+                          M3EConnectedButtonGroup<AppFontPreset>(
+                            selected: font,
+                            tonal: true,
+                            onSelected: (v) => app?.setFontPreset(v),
+                            options: [
+                              M3EButtonOption(value: AppFontPreset.noto, label: context.t('思源黑体', 'Noto Sans')),
+                              M3EButtonOption(value: AppFontPreset.wenkai, label: context.t('霞鹜文楷', 'WenKai')),
+                              M3EButtonOption(value: AppFontPreset.system, label: context.t('系统原生', 'System')),
                             ],
                           ),
                         ],

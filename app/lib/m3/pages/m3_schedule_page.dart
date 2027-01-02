@@ -114,15 +114,16 @@ class M3SchedulePageState extends State<M3SchedulePage> {
       M3ScheduleTab.subscriptions => context.t('订阅账本', 'Subscriptions'),
     };
 
-    final tabSwitcher = SegmentedButton<M3ScheduleTab>(
-      selected: {_tab},
-      onSelectionChanged: (s) => setState(() => _tab = s.first),
-      segments: [
-        ButtonSegment(value: M3ScheduleTab.month, label: Text(context.t('月历', 'Month'))),
-        ButtonSegment(value: M3ScheduleTab.agenda, label: Text(context.t('议程', 'Agenda'))),
-        ButtonSegment(value: M3ScheduleTab.countdowns, label: Text(context.t('倒计时', 'Countdowns'))),
-        ButtonSegment(value: M3ScheduleTab.subscriptions, label: Text(context.t('订阅', 'Subs'))),
-        ButtonSegment(value: M3ScheduleTab.year, label: Text(context.t('年览', 'Year'))),
+    final tabSwitcher = M3EConnectedButtonGroup<M3ScheduleTab>(
+      selected: _tab,
+      onSelected: (v) => setState(() => _tab = v),
+      tonal: true,
+      options: [
+        M3EButtonOption(value: M3ScheduleTab.month, label: context.t('月历', 'Month')),
+        M3EButtonOption(value: M3ScheduleTab.agenda, label: context.t('议程', 'Agenda')),
+        M3EButtonOption(value: M3ScheduleTab.countdowns, label: context.t('倒计时', 'Countdowns')),
+        M3EButtonOption(value: M3ScheduleTab.subscriptions, label: context.t('订阅', 'Subs')),
+        M3EButtonOption(value: M3ScheduleTab.year, label: context.t('年览', 'Year')),
       ],
     );
 
@@ -160,24 +161,28 @@ class M3SchedulePageState extends State<M3SchedulePage> {
         ),
         if (sync != null) ...[
           const SizedBox(width: 8),
-          PopupMenuButton<CalendarRole>(
+          M3ESplitButton<CalendarRole>(
             key: const Key('m3ScheduleCreateBtn'),
-            onSelected: (r) => unawaited(_createRole(sync, r)),
-            itemBuilder: (ctx) => [
-              PopupMenuItem(value: CalendarRole.event, child: Text(ctx.t('新建普通日程', 'New event'))),
-              PopupMenuItem(value: CalendarRole.countdown, child: Text(ctx.t('新建倒计时', 'New countdown'))),
-              PopupMenuItem(value: CalendarRole.important, child: Text(ctx.t('新建重要日期', 'New important date'))),
-              PopupMenuItem(value: CalendarRole.subscription, child: Text(ctx.t('新建周期订阅', 'New subscription'))),
-            ],
-            child: ExcludeFocus(
-              child: IgnorePointer(
-                child: FilledButton.icon(
-                  onPressed: () {},
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(context.t('新建', 'New')),
-                ),
+            icon: Icons.add_rounded,
+            label: context.t('新建', 'New'),
+            onPrimaryPressed: () => unawaited(
+              _createRole(
+                sync,
+                switch (_tab) {
+                  M3ScheduleTab.countdowns => CalendarRole.countdown,
+                  M3ScheduleTab.subscriptions => CalendarRole.subscription,
+                  _ => CalendarRole.event,
+                },
               ),
             ),
+            menuTooltip: context.t('选择新建日程类型', 'Choose schedule type'),
+            menuItems: [
+              PopupMenuItem(value: CalendarRole.event, child: Text(context.t('新建普通日程', 'New event'))),
+              PopupMenuItem(value: CalendarRole.countdown, child: Text(context.t('新建倒计时', 'New countdown'))),
+              PopupMenuItem(value: CalendarRole.important, child: Text(context.t('新建重要日期', 'New important date'))),
+              PopupMenuItem(value: CalendarRole.subscription, child: Text(context.t('新建周期订阅', 'New subscription'))),
+            ],
+            onMenuSelected: (r) => unawaited(_createRole(sync, r)),
           ),
         ],
       ],
@@ -567,34 +572,36 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final (id, lbl) in [
-                            ('all', context.t('全部', 'All')),
-                            ('upcoming', context.t('进行中', 'Upcoming')),
-                            ('past', context.t('已过', 'Past')),
-                            ('pinned', context.t('已置顶', 'Pinned')),
-                          ]) ...[
-                            FilterChip(
-                              selected: _cdStatus == id,
-                              label: Text(lbl),
-                              onSelected: (_) => setState(() => _cdStatus = id),
-                            ),
-                            const SizedBox(width: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        M3EFilterGroup<String>(
+                          selected: _cdStatus,
+                          onSelected: (id) => setState(() => _cdStatus = id),
+                          options: [
+                            M3EButtonOption(value: 'all', label: context.t('全部', 'All')),
+                            M3EButtonOption(value: 'upcoming', label: context.t('进行中', 'Upcoming')),
+                            M3EButtonOption(value: 'past', label: context.t('已过', 'Past')),
+                            M3EButtonOption(value: 'pinned', label: context.t('已置顶', 'Pinned')),
                           ],
-                          const SizedBox(width: 8),
-                          for (final r in [null, CalendarRole.event, CalendarRole.countdown, CalendarRole.important, CalendarRole.subscription]) ...[
-                            FilterChip(
-                              selected: _cdRole == r,
-                              label: Text(r == null ? context.t('全部类型', 'All types') : calendarRoleLabel(r)),
-                              onSelected: (_) => setState(() => _cdRole = r),
-                            ),
-                            const SizedBox(width: 8),
+                        ),
+                        M3EFilterGroup<CalendarRole?>(
+                          selected: _cdRole,
+                          onSelected: (r) => setState(() => _cdRole = r),
+                          options: [
+                            M3EButtonOption(value: null, label: context.t('全部类型', 'All types')),
+                            for (final r in [
+                              CalendarRole.event,
+                              CalendarRole.countdown,
+                              CalendarRole.important,
+                              CalendarRole.subscription,
+                            ])
+                              M3EButtonOption(value: r, label: calendarRoleLabel(r)),
                           ],
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 16),
                     if (filtered.isEmpty)
@@ -1048,19 +1055,23 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SegmentedButton<CalendarRole>(
-                    selected: {_role},
-                    onSelectionChanged: (s) => setState(() {
-                      _role = s.first;
-                      if (_role == CalendarRole.countdown) _countdownOn = true;
-                      _mark();
-                    }),
-                    segments: [
-                      ButtonSegment(value: CalendarRole.event, label: Text(context.t('日程', 'Event'))),
-                      ButtonSegment(value: CalendarRole.countdown, label: Text(context.t('倒计时', 'Countdown'))),
-                      ButtonSegment(value: CalendarRole.important, label: Text(context.t('重要日', 'Important'))),
-                      ButtonSegment(value: CalendarRole.subscription, label: Text(context.t('订阅', 'Sub'))),
-                    ],
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: M3EConnectedButtonGroup<CalendarRole>(
+                      selected: _role,
+                      tonal: true,
+                      onSelected: (r) => setState(() {
+                        _role = r;
+                        if (_role == CalendarRole.countdown) _countdownOn = true;
+                        _mark();
+                      }),
+                      options: [
+                        M3EButtonOption(value: CalendarRole.event, label: context.t('日程', 'Event')),
+                        M3EButtonOption(value: CalendarRole.countdown, label: context.t('倒计时', 'Countdown')),
+                        M3EButtonOption(value: CalendarRole.important, label: context.t('重要日', 'Important')),
+                        M3EButtonOption(value: CalendarRole.subscription, label: context.t('订阅', 'Sub')),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 16),
                   M3ExpressiveCard(

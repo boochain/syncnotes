@@ -478,24 +478,11 @@ class M3StreamPageState extends State<M3StreamPage> {
                           if (!compact)
                             SizedBox(
                               width: 240,
-                              child: TextField(
+                              child: M3ESearchBar(
                                 controller: _searchCtl,
+                                height: 40,
+                                hintText: context.t('筛选当前流…', 'Filter stream…'),
                                 onChanged: (v) => setState(() => _query = v),
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                  hintText: context.t('筛选当前流…', 'Filter stream…'),
-                                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                                  suffixIcon: _query.isEmpty
-                                      ? null
-                                      : IconButton(
-                                          icon: const Icon(Icons.close_rounded, size: 16),
-                                          onPressed: () {
-                                            _searchCtl.clear();
-                                            setState(() => _query = '');
-                                          },
-                                        ),
-                                ),
                               ),
                             )
                           else
@@ -522,50 +509,33 @@ class M3StreamPageState extends State<M3StreamPage> {
                       ),
                       if (compact && _mobileSearchOpen) ...[
                         const SizedBox(height: 10),
-                        TextField(
+                        M3ESearchBar(
                           controller: _searchCtl,
                           autofocus: true,
+                          height: 42,
+                          hintText: context.t('筛选当前流…', 'Filter stream…'),
                           onChanged: (v) => setState(() => _query = v),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            hintText: context.t('筛选当前流…', 'Filter stream…'),
-                            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                            suffixIcon: _query.isEmpty
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(Icons.close_rounded, size: 16),
-                                    onPressed: () {
-                                      _searchCtl.clear();
-                                      setState(() => _query = '');
-                                    },
-                                  ),
-                          ),
                         ),
                       ],
                       const SizedBox(height: 12),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final f in _StreamFilter.values) ...[
-                              FilterChip(
-                                key: Key('m3StreamFilter-${f.name}'),
-                                selected: _filter == f,
-                                label: Text(switch (f) {
-                                  _StreamFilter.all => context.t('全部', 'All'),
-                                  _StreamFilter.messages => context.t('速记', 'Notes & Chat'),
-                                  _StreamFilter.notes => context.t('文档', 'Pages'),
-                                  _StreamFilter.files => context.t('文件', 'Files'),
-                                  _StreamFilter.folders => context.t('文件夹', 'Folders'),
-                                  _StreamFilter.done => context.t('已完成', 'Done'),
-                                }),
-                                onSelected: (_) => setState(() => _filter = f),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                          ],
-                        ),
+                      M3EFilterGroup<_StreamFilter>(
+                        selected: _filter,
+                        onSelected: (f) => setState(() => _filter = f),
+                        options: [
+                          for (final f in _StreamFilter.values)
+                            M3EButtonOption(
+                              key: Key('m3StreamFilter-${f.name}'),
+                              value: f,
+                              label: switch (f) {
+                                _StreamFilter.all => context.t('全部', 'All'),
+                                _StreamFilter.messages => context.t('速记', 'Notes & Chat'),
+                                _StreamFilter.notes => context.t('文档', 'Pages'),
+                                _StreamFilter.files => context.t('文件', 'Files'),
+                                _StreamFilter.folders => context.t('文件夹', 'Folders'),
+                                _StreamFilter.done => context.t('已完成', 'Done'),
+                              },
+                            ),
+                        ],
                       ),
                       if (effectiveFolderId != null) ...[
                         const SizedBox(height: 10),

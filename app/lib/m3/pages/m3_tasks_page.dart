@@ -187,23 +187,10 @@ class M3TasksPageState extends State<M3TasksPage> {
       ],
     );
 
-    final searchBox = TextField(
+    final searchBox = M3ESearchBar(
       controller: _search,
+      hintText: context.t('搜索任务标题或标签…', 'Search tasks…'),
       onChanged: (v) => setState(() => _query = v),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: context.t('搜索任务标题或标签…', 'Search tasks…'),
-        prefixIcon: const Icon(Icons.search_rounded, size: 19),
-        suffixIcon: _query.isEmpty
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () {
-                  _search.clear();
-                  setState(() => _query = '');
-                },
-              ),
-      ),
     );
 
     final overviewCard = (_list == SmartList.overview && sync != null)
@@ -289,172 +276,192 @@ class M3TasksPageState extends State<M3TasksPage> {
       builder: (ctx, box) {
         final twoPane = box.maxWidth >= 820;
         if (twoPane) {
-          // True Desktop 2-Pane Tasks Workspace (Left Smart Lists & Tags + Right Task Canvas)
+          // Pure M3E Supporting Pane Canonical Layout:
+          // Rounded 24dp tonal Smart Lists card + 16px open gap (ZERO 1px VerticalDivider!)
           final listCounts = {
             for (final l in _lists) l: selectTasks(byId: byId, list: l, now: now).length,
           };
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 224,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 8, 28),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                      child: Text(
-                        context.t('智能列表', 'Smart lists'),
-                        style: tt.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    for (final l in _lists)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 1.5),
-                        child: Material(
-                          color: _list == l ? scheme.secondaryContainer : Colors.transparent,
-                          borderRadius: BorderRadius.circular(M3Tokens.rPill),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            key: Key('m3TaskList-${l.name}'),
-                            onTap: () => setState(() => _list = l),
-                            child: SizedBox(
-                              height: 38,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      _smartListIcon(l),
-                                      size: 18,
-                                      color: l == SmartList.overdue && (listCounts[l] ?? 0) > 0
-                                          ? scheme.error
-                                          : (_list == l ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: OpticalText(
-                                        smartListLabel(l),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: (tt.labelLarge ?? const TextStyle(fontSize: 13.5)).copyWith(
-                                          fontSize: 13.5,
-                                          fontWeight: _list == l ? FontWeight.w600 : FontWeight.w500,
-                                          color: _list == l ? scheme.onSecondaryContainer : scheme.onSurface,
-                                        ),
-                                      ),
-                                    ),
-                                    if ((listCounts[l] ?? 0) > 0)
-                                      Text(
-                                        '${listCounts[l]}',
-                                        style: tt.labelSmall?.copyWith(
-                                          color: l == SmartList.overdue
-                                              ? scheme.error
-                                              : (_list == l ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
-                                          fontFeatures: M3Tokens.tabular,
-                                        ),
-                                      ),
-                                  ],
-                                ),
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 228,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Material(
+                      color: scheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(M3Tokens.rCard),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(10, 16, 10, 16),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                            child: Text(
+                              context.t('智能列表', 'Smart lists'),
+                              style: tt.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    if (tags.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
-                        child: Text(
-                          context.t('标签', 'Tags'),
-                          style: tt.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      for (final (t, c) in tags)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 1.5),
-                          child: Material(
-                            color: _tag?.toLowerCase() == t.toLowerCase()
-                                ? scheme.secondaryContainer
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(M3Tokens.rPill),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: () => setState(() {
-                                _tag = _tag?.toLowerCase() == t.toLowerCase() ? null : t;
-                              }),
-                              child: SizedBox(
-                                height: 34,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.tag_rounded, size: 15, color: scheme.onSurfaceVariant),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          t,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: tt.bodySmall?.copyWith(
-                                            fontWeight: _tag?.toLowerCase() == t.toLowerCase()
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
+                          for (final l in _lists)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 1.5),
+                              child: AnimatedContainer(
+                                duration: M3EMotion.duration(context, M3EMotion.spatialDuration),
+                                curve: M3EMotion.spatial,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: _list == l ? scheme.secondaryContainer : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(M3Tokens.rPill),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Material(
+                                  type: MaterialType.transparency,
+                                  child: InkWell(
+                                    key: Key('m3TaskList-${l.name}'),
+                                    borderRadius: BorderRadius.circular(M3Tokens.rPill),
+                                    onTap: () => setState(() => _list = l),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            _smartListIcon(l),
+                                            size: 18,
+                                            color: l == SmartList.overdue && (listCounts[l] ?? 0) > 0
+                                                ? scheme.error
+                                                : (_list == l ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
                                           ),
-                                        ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: OpticalText(
+                                              smartListLabel(l),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: (tt.labelLarge ?? const TextStyle(fontSize: 13.5)).copyWith(
+                                                fontSize: 13.5,
+                                                fontWeight: _list == l ? FontWeight.w600 : FontWeight.w500,
+                                                color: _list == l ? scheme.onSecondaryContainer : scheme.onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                          if ((listCounts[l] ?? 0) > 0)
+                                            Text(
+                                              '${listCounts[l]}',
+                                              style: tt.labelSmall?.copyWith(
+                                                color: l == SmartList.overdue
+                                                    ? scheme.error
+                                                    : (_list == l
+                                                        ? scheme.onSecondaryContainer
+                                                        : scheme.onSurfaceVariant),
+                                                fontFeatures: M3Tokens.tabular,
+                                              ),
+                                            ),
+                                        ],
                                       ),
-                                      Text(
-                                        '$c',
-                                        style: tt.labelSmall?.copyWith(
-                                          color: scheme.onSurfaceVariant,
-                                          fontFeatures: M3Tokens.tabular,
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              ),
-              VerticalDivider(width: 1, thickness: 1, color: scheme.outlineVariant.withValues(alpha: 0.35)),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(28, 20, 28, 32),
-                  children: [
-                    Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 920),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            mainHeader,
-                            const SizedBox(height: 14),
-                            searchBox,
-                            if (overviewCard != null) ...[
-                              const SizedBox(height: 16),
-                              overviewCard,
-                            ],
-                            const SizedBox(height: 16),
-                            listBody,
+                          if (tags.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
+                              child: Text(
+                                context.t('标签', 'Tags'),
+                                style: tt.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            for (final (t, c) in tags)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 1.5),
+                                child: Material(
+                                  color: _tag?.toLowerCase() == t.toLowerCase()
+                                      ? scheme.secondaryContainer
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(M3Tokens.rPill),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () => setState(() {
+                                      _tag = _tag?.toLowerCase() == t.toLowerCase() ? null : t;
+                                    }),
+                                    child: SizedBox(
+                                      height: 36,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.tag_rounded, size: 15, color: scheme.onSurfaceVariant),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                t,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: tt.bodySmall?.copyWith(
+                                                  fontWeight: _tag?.toLowerCase() == t.toLowerCase()
+                                                      ? FontWeight.w600
+                                                      : FontWeight.w400,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              '$c',
+                                              style: tt.labelSmall?.copyWith(
+                                                color: scheme.onSurfaceVariant,
+                                                fontFeatures: M3Tokens.tabular,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 20),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 32),
+                    children: [
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 920),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              mainHeader,
+                              const SizedBox(height: 14),
+                              searchBox,
+                              if (overviewCard != null) ...[
+                                const SizedBox(height: 16),
+                                overviewCard,
+                              ],
+                              const SizedBox(height: 16),
+                              listBody,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           );
         }
 
@@ -476,21 +483,17 @@ class M3TasksPageState extends State<M3TasksPage> {
                   children: [
                     mainHeader,
                     const SizedBox(height: 14),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final l in _lists) ...[
-                            FilterChip(
-                              key: Key('m3TaskList-${l.name}'),
-                              selected: _list == l,
-                              label: Text(smartListLabel(l)),
-                              onSelected: (_) => setState(() => _list = l),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                        ],
-                      ),
+                    M3EFilterGroup<SmartList>(
+                      selected: _list,
+                      onSelected: (l) => setState(() => _list = l),
+                      options: [
+                        for (final l in _lists)
+                          M3EButtonOption(
+                            key: Key('m3TaskList-${l.name}'),
+                            value: l,
+                            label: smartListLabel(l),
+                          ),
+                      ],
                     ),
                     if (tags.isNotEmpty) ...[
                       const SizedBox(height: 8),

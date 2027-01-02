@@ -172,22 +172,10 @@ class M3TrashPageState extends State<M3TrashPage> {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    TextField(
+                    M3ESearchBar(
                       controller: _search,
+                      hintText: context.t('搜索已删除的条目…', 'Search deleted items…'),
                       onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        hintText: context.t('搜索已删除的条目…', 'Search deleted items…'),
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: _search.text.isEmpty
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.close_rounded),
-                                onPressed: () {
-                                  _search.clear();
-                                  setState(() {});
-                                },
-                              ),
-                      ),
                     ),
                     const SizedBox(height: 16),
                     if (items.isEmpty)

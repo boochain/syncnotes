@@ -268,17 +268,24 @@ class _M3AuthPageState extends State<M3AuthPage> {
             ],
           ),
           const SizedBox(height: 20),
-          SegmentedButton<_AuthMode>(
-            selected: {_mode},
-            onSelectionChanged: _busy ? null : (s) => setState(() {
-              _mode = s.first;
-              _error = null;
-            }),
-            segments: [
-              ButtonSegment(value: _AuthMode.login, label: Text(context.t('登录', 'Sign in'))),
-              ButtonSegment(value: _AuthMode.register, label: Text(context.t('注册', 'Register'))),
-              ButtonSegment(value: _AuthMode.recover, label: Text(context.t('恢复', 'Recover'))),
-            ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: M3EConnectedButtonGroup<_AuthMode>(
+              selected: _mode,
+              tonal: true,
+              onSelected: (m) {
+                if (_busy) return;
+                setState(() {
+                  _mode = m;
+                  _error = null;
+                });
+              },
+              options: [
+                M3EButtonOption(value: _AuthMode.login, label: context.t('登录', 'Sign in')),
+                M3EButtonOption(value: _AuthMode.register, label: context.t('注册', 'Register')),
+                M3EButtonOption(value: _AuthMode.recover, label: context.t('恢复', 'Recover')),
+              ],
+            ),
           ),
           const SizedBox(height: 20),
           TextField(
