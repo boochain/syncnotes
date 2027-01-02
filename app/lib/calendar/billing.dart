@@ -37,7 +37,13 @@ DateTime? subscriptionNextCharge(CalendarEntry entry, DateTime today) {
   final end = subscriptionEnd(entry);
   final day = dateOnly(today);
   if (end != null && end.isBefore(day)) return null;
-  final next = nextBillingDate(anchor: anchor, billing: billing, from: day, inclusive: true);
+  final paidToday = billing.lastPaid != null && sameDay(billing.lastPaid!, day);
+  final next = nextBillingDate(
+    anchor: anchor,
+    billing: billing,
+    from: day,
+    inclusive: !paidToday,
+  );
   if (next != null && end != null && next.isAfter(end)) return null;
   return next;
 }
@@ -57,12 +63,30 @@ DateTime? subscriptionEnd(CalendarEntry entry) {
 BillingStatus subscriptionStatus(CalendarEntry entry, DateTime today) {
   final billing = entry.billing;
   if (billing == null) return BillingStatus.active;
+  final day = dateOnly(today);
+  DateTime? effectiveCharge = subscriptionNextCharge(entry, day);
+  // For manual (non-auto-renew) subscriptions, compute the first unpaid cycle
+  // due date after `lastPaid` (or `startDate` if never marked paid) so past-due
+  // manual subscriptions accurately enter `BillingStatus.pending` ("待续").
+  if (!billing.autoRenew && billing.status == BillingStatus.active) {
+    final DateTime? unpaidDue = billing.lastPaid != null
+        ? nextBillingDate(
+            anchor: billing.lastPaid!,
+            billing: billing,
+            from: billing.lastPaid!,
+            inclusive: false,
+          )
+        : (entry.startDate != null ? dateOnly(entry.startDate!) : null);
+    if (unpaidDue != null && unpaidDue.isBefore(day)) {
+      effectiveCharge = unpaidDue;
+    }
+  }
   return derivedBillingStatus(
     billing: billing,
     startDate: entry.startDate,
     endDate: subscriptionEnd(entry),
-    today: today,
-    nextCharge: subscriptionNextCharge(entry, today),
+    today: day,
+    nextCharge: effectiveCharge,
   );
 }
 

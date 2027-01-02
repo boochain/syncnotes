@@ -1,5 +1,6 @@
 import '../calendar/model.dart';
 import '../calendar/natural.dart';
+import '../l10n/strings.dart';
 import 'model.dart';
 
 /// A task draft from one line, Todoist style:
@@ -73,8 +74,9 @@ QuickTask parseQuickTask(String input, {DateTime? now}) {
   var allDay = true;
   final dateHit = _dateWords.firstMatch(rest);
   if (dateHit != null) {
-    // The calendar parser already knows 明天 / 下周五 / 3月5日 / 下午3点.
-    final parsed = parseNaturalEvent(rest.substring(dateHit.start), today: now);
+    // Parse the full phrase so time-before-date (e.g. "下午3点 明天 开会")
+    // and date-before-time both extract cleanly.
+    final parsed = parseNaturalEvent(rest, today: now);
     if (parsed != null) {
       var d = parsed.date;
       if (parsed.time != null) {
@@ -83,24 +85,25 @@ QuickTask parseQuickTask(String input, {DateTime? now}) {
         allDay = false;
       }
       due = d;
-      final before = rest.substring(0, dateHit.start).trim();
-      final after = _isPlaceholder(parsed.title) ? '' : parsed.title;
-      rest = [before, after].where((s) => s.isNotEmpty).join(' ');
+      rest = _isPlaceholder(parsed.title) ? '' : parsed.title;
     }
   }
   rest = rest.replaceAll(RegExp(r'\s+'), ' ').trim();
   final hints = <String>[
     if (due != null)
       allDay
-          ? '截止 ${due.month}月${due.day}日'
-          : '截止 ${due.month}月${due.day}日 ${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}',
+          ? tr('截止 ${due.month}月${due.day}日', 'Due ${due.month}/${due.day}')
+          : tr(
+              '截止 ${due.month}月${due.day}日 ${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}',
+              'Due ${due.month}/${due.day} ${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}',
+            ),
     if (importance != TaskImportance.none) importanceLabel(importance),
     if (freq != null)
       switch (freq) {
-        RecurFreq.daily => '每天重复',
-        RecurFreq.weekly => '每周重复',
-        RecurFreq.monthly => '每月重复',
-        RecurFreq.yearly => '每年重复',
+        RecurFreq.daily => tr('每天重复', 'Repeats daily'),
+        RecurFreq.weekly => tr('每周重复', 'Repeats weekly'),
+        RecurFreq.monthly => tr('每月重复', 'Repeats monthly'),
+        RecurFreq.yearly => tr('每年重复', 'Repeats yearly'),
         RecurFreq.none => '',
       },
   ];

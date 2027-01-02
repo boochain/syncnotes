@@ -66,7 +66,9 @@ class ReminderScheduler {
     due = [for (final r in plan) if (!r.fireAt.isAfter(at)) r];
     await sink.cancelAll();
     for (final reminder in plan) {
-      await sink.schedule(reminder);
+      try {
+        await sink.schedule(reminder);
+      } catch (_) {}
     }
     return plan;
   }

@@ -65,7 +65,8 @@ LunarDate? lunarOf(DateTime solar) {
 
 String? lunarCellLabel(DateTime solar) => lunarOf(solar)?.cellLabel;
 
-/// Gregorian date of a lunar month/day in [year], or null when that day does not exist.
+/// Gregorian date of lunar [year]/[month]/[day], or null when that exact day
+/// (or leap month) does not exist in lunar year [year].
 DateTime? solarOfLunar({
   required int year,
   required int month,
@@ -73,14 +74,10 @@ DateTime? solarOfLunar({
   bool leap = false,
 }) {
   if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 30) return null;
-  final start = DateTime(year, 1, 1);
-  final end = DateTime(year, 12, 31);
-  for (var cursor = start; !cursor.isAfter(end); cursor = addDays(cursor, 1)) {
-    final lunar = lunarOf(cursor);
-    if (lunar == null) continue;
-    if (lunar.month == month && lunar.day == day && lunar.leap == leap) return cursor;
-  }
-  return null;
+  if (leap && _leapMonth(year) != month) return null;
+  final length = leap ? _leapDays(year) : _monthDays(year, month);
+  if (day > length) return null;
+  return solarForLunarYear(year, month, day, leap: leap);
 }
 
 /// The next lunar anniversary strictly after [after]. See [solarForLunarYear]

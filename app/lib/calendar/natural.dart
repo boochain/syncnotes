@@ -76,6 +76,9 @@ ParsedEvent? parseNaturalEvent(String input, {DateTime? today}) {
       final monday = addDays(now, -(now.weekday - 1));
       final base = prefix.startsWith('下') ? addDays(monday, 7) : monday;
       date = addDays(base, weekday - 1);
+      if (prefix.isEmpty && date.isBefore(now)) {
+        date = addDays(date, 7);
+      }
       rest = stripMatch(rest, weekHit);
     }
   }

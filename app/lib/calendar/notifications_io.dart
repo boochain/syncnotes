@@ -13,29 +13,44 @@ bool _initializedTz = false;
 FlutterLocalNotificationsPlugin? _plugin;
 NotificationSink? _cachedSink;
 Future<NotificationSink?>? _initInFlight;
+void Function(String itemId)? _onNotificationTap;
 
 /// Posts app-local notifications. Never talks to the system calendar.
 /// Android uses inexact alarms and does not request SCHEDULE_EXACT_ALARM.
 Future<NotificationSink?> createPlatformNotificationSink({
   void Function(String itemId)? onTap,
 }) {
+  if (onTap != null) _onNotificationTap = onTap;
   if (kIsWeb) return Future.value(null);
   if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return Future.value(null);
   if (_cachedSink != null) return Future.value(_cachedSink);
-  return _initInFlight ??= _initPlatformNotificationSink(onTap: onTap);
+  return _initInFlight ??= _initPlatformNotificationSink();
 }
 
-Future<NotificationSink?> _initPlatformNotificationSink({
-  void Function(String itemId)? onTap,
-}) async {
+void _configureLocalTimezone() {
+  tzdata.initializeTimeZones();
+  final targetOffset = DateTime.now().timeZoneOffset;
+  try {
+    final shanghai = tz.getLocation('Asia/Shanghai');
+    if (shanghai.currentTimeZone.offset == targetOffset) {
+      tz.setLocalLocation(shanghai);
+      return;
+    }
+  } catch (_) {}
+  for (final loc in tz.timeZoneDatabase.locations.values) {
+    if (loc.currentTimeZone.offset == targetOffset) {
+      tz.setLocalLocation(loc);
+      return;
+    }
+  }
+}
+
+Future<NotificationSink?> _initPlatformNotificationSink() async {
   try {
     // Let Frame 1 paint before decompressing timezone data on desktop/mobile.
     await Future<void>.delayed(const Duration(milliseconds: 120));
     if (!_initializedTz) {
-      tzdata.initializeTimeZones();
-      try {
-        tz.setLocalLocation(tz.getLocation('Asia/Shanghai'));
-      } catch (_) {}
+      _configureLocalTimezone();
       _initializedTz = true;
     }
     final plugin = _plugin ?? FlutterLocalNotificationsPlugin();
@@ -55,7 +70,7 @@ Future<NotificationSink?> _initPlatformNotificationSink({
           settings: settings,
           onDidReceiveNotificationResponse: (response) {
             final id = response.payload;
-            if (id != null && id.isNotEmpty) onTap?.call(id);
+            if (id != null && id.isNotEmpty) _onNotificationTap?.call(id);
           },
         )
         .timeout(const Duration(seconds: 3));
@@ -103,15 +118,20 @@ class _PluginSink implements NotificationSink {
       linux: LinuxNotificationDetails(),
     );
     final when = tz.TZDateTime.from(reminder.fireAt, tz.local);
-    await plugin.zonedSchedule(
-      id: id,
-      title: reminder.title,
-      body: reminder.body,
-      scheduledDate: when,
-      notificationDetails: details,
-      androidScheduleMode: AndroidScheduleMode.inexact,
-      payload: reminder.itemId,
-    );
+    if (!when.isAfter(tz.TZDateTime.now(tz.local))) return;
+    try {
+      await plugin.zonedSchedule(
+        id: id,
+        title: reminder.title,
+        body: reminder.body,
+        scheduledDate: when,
+        notificationDetails: details,
+        androidScheduleMode: AndroidScheduleMode.inexact,
+        payload: reminder.itemId,
+      );
+    } catch (_) {
+      // One expired or OS-rejected alarm must not abort the rest of the 90-day plan.
+    }
   }
 }
 

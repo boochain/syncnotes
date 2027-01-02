@@ -5,6 +5,7 @@ library;
 import '../l10n/strings.dart';
 import '../sync/models.dart';
 import 'dates.dart';
+import 'lunar.dart';
 import 'model.dart';
 import 'recurrence.dart';
 
@@ -88,15 +89,21 @@ CountDisplay? countDisplay(CalendarEntry entry, DateTime today) {
   final day = dateOnly(today);
   final origin = dateOnly(start);
   final yearly = entry.count?.repeatYearly == true ||
-      entry.recur.freq == RecurFreq.yearly ||
-      (entry.role == CalendarRole.important && entry.recur.freq != RecurFreq.none);
+      entry.recur.freq == RecurFreq.yearly;
+  final lunarYearly = yearly && entry.recur.lunar;
   final mode = entry.count?.mode ?? CountMode.both;
   late DateTime target;
   late int days;
   if (yearly) {
-    target = nextAnniversary(origin, day);
+    target = lunarYearly
+        ? _nextLunarAnniversary(origin, day)
+        : nextAnniversary(origin, day);
     if (mode == CountMode.countup) {
-      final last = target.isAtSameMomentAs(day) ? target : _previousAnniversary(origin, day);
+      final last = target.isAtSameMomentAs(day)
+          ? target
+          : (lunarYearly
+              ? _previousLunarAnniversary(origin, day)
+              : _previousAnniversary(origin, day));
       days = daysBetween(last, day);
       target = last;
     } else {
@@ -109,14 +116,24 @@ CountDisplay? countDisplay(CalendarEntry entry, DateTime today) {
       days = daysBetween(origin, day);
     }
   }
-  final label = days > 0
-      ? (mode == CountMode.countup ? '已经 $days 天' : '还有 $days 天')
-      : days == 0
-          ? '就是今天'
-          : '已经 ${-days} 天';
+  final String label;
+  if (days == 0) {
+    label = tr('就是今天', 'Today');
+  } else if (mode == CountMode.countup) {
+    label = days > 0
+        ? tr('已经 $days 天', '$days days elapsed')
+        : tr('还有 ${-days} 天', 'In ${-days} days');
+  } else {
+    label = days > 0
+        ? tr('还有 $days 天', 'In $days days')
+        : tr('已经 ${-days} 天', '${-days} days ago');
+  }
   int? age;
   if (entry.count?.showAge == true) {
-    age = _ageOn(origin, yearly ? nextAnniversary(origin, day) : (origin.isBefore(day) ? day : origin));
+    final ageTarget = yearly
+        ? (lunarYearly ? _nextLunarAnniversary(origin, day) : nextAnniversary(origin, day))
+        : (origin.isBefore(day) ? day : origin);
+    age = _ageOn(origin, ageTarget);
   }
   return CountDisplay(target: target, days: days, label: label, age: age);
 }
@@ -135,25 +152,35 @@ LiveCountdown? liveCountdown(CalendarEntry entry, DateTime now) {
   DateTime atDate(DateTime d) => DateTime(d.year, d.month, d.day, targetHour, targetMinute);
 
   final yearly = entry.count?.repeatYearly == true ||
-      entry.recur.freq == RecurFreq.yearly ||
-      (entry.role == CalendarRole.important && entry.recur.freq != RecurFreq.none);
+      entry.recur.freq == RecurFreq.yearly;
+  final lunarYearly = yearly && entry.recur.lunar;
   final mode = entry.count?.mode ?? CountMode.countdown;
 
   late DateTime target;
   if (yearly) {
     final todayDay = dateOnly(now);
-    final candidateDay = nextAnniversary(originDay, todayDay);
+    final candidateDay = lunarYearly
+        ? _nextLunarAnniversary(originDay, todayDay)
+        : nextAnniversary(originDay, todayDay);
     var candidate = atDate(candidateDay);
     if (mode == CountMode.countup) {
       if (candidate.isAfter(now)) {
-        candidate = atDate(_previousAnniversary(originDay, todayDay));
+        candidate = atDate(
+          lunarYearly
+              ? _previousLunarAnniversary(originDay, todayDay)
+              : _previousAnniversary(originDay, todayDay),
+        );
       }
     } else {
       final passed = entry.allDay ? candidateDay.isBefore(todayDay) : candidate.isBefore(now);
       if (passed) {
-        final nextYear = candidateDay.year + 1;
-        final clamped = originDay.day.clamp(1, daysInMonth(nextYear, originDay.month));
-        candidate = atDate(DateTime(nextYear, originDay.month, clamped));
+        if (lunarYearly) {
+          candidate = atDate(_nextLunarAnniversary(originDay, addDays(candidateDay, 1)));
+        } else {
+          final nextYear = candidateDay.year + 1;
+          final clamped = originDay.day.clamp(1, daysInMonth(nextYear, originDay.month));
+          candidate = atDate(DateTime(nextYear, originDay.month, clamped));
+        }
       }
     }
     target = candidate;
@@ -301,6 +328,33 @@ DateTime _previousAnniversary(DateTime original, DateTime today) {
   return DateTime(y, original.month, original.day < lastPrev ? original.day : lastPrev);
 }
 
+DateTime _nextLunarAnniversary(DateTime origin, DateTime today) {
+  final lunar = lunarOf(origin);
+  if (lunar == null) return nextAnniversary(origin, today);
+  final day = dateOnly(today);
+  final baseYear = lunarOf(day)?.year ?? day.year;
+  for (var y = baseYear - 1; y <= baseYear + 2; y++) {
+    final hit = solarForLunarYear(y, lunar.month, lunar.day, leap: lunar.leap);
+    if (hit != null && !hit.isBefore(day)) return hit;
+  }
+  return nextAnniversary(origin, today);
+}
+
+DateTime _previousLunarAnniversary(DateTime origin, DateTime today) {
+  final lunar = lunarOf(origin);
+  if (lunar == null) return _previousAnniversary(origin, today);
+  final day = dateOnly(today);
+  final baseYear = lunarOf(day)?.year ?? day.year;
+  DateTime? best;
+  for (var y = baseYear - 2; y <= baseYear + 1; y++) {
+    final hit = solarForLunarYear(y, lunar.month, lunar.day, leap: lunar.leap);
+    if (hit != null && !hit.isAfter(day)) {
+      best = hit;
+    }
+  }
+  return best ?? _previousAnniversary(origin, today);
+}
+
 int _ageOn(DateTime birth, DateTime on) {
   var years = on.year - birth.year;
   if (on.month < birth.month || (on.month == birth.month && on.day < birth.day)) {
@@ -309,4 +363,4 @@ int _ageOn(DateTime birth, DateTime on) {
   return years < 0 ? 0 : years;
 }
 
-String ageLabel(int age) => '$age 岁';
+String ageLabel(int age) => tr('$age 岁', '$age yrs');

@@ -1,6 +1,7 @@
 /// Occurrences visible on the calendar, including a read-only task overlay.
 library;
 
+import '../l10n/strings.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import '../tasks/model.dart';
@@ -129,22 +130,41 @@ List<DateTime> entryDatesFor(CalendarEntry entry, DateTime from, DateTime to, Da
   final start = entry.startDate;
   if (start == null) return const [];
   if (entry.role == CalendarRole.subscription) {
+    final status = subscriptionStatus(entry, today);
+    if (status == BillingStatus.paused ||
+        status == BillingStatus.cancelled ||
+        status == BillingStatus.expired) {
+      return const [];
+    }
+    final subEnd = subscriptionEnd(entry);
+    final effectiveTo = (subEnd != null && subEnd.isBefore(to)) ? subEnd : to;
+    if (effectiveTo.isBefore(from)) return const [];
     final billing = entry.billing;
     if (billing == null) {
-      return dateInRange(start, from, to) ? [dateOnly(start)] : const [];
+      return dateInRange(start, from, effectiveTo) ? [dateOnly(start)] : const [];
     }
     final anchor = subscriptionAnchor(entry) ?? start;
-    return billingDatesInRange(anchor: anchor, billing: billing, start: from, end: to);
+    return billingDatesInRange(anchor: anchor, billing: billing, start: from, end: effectiveTo);
   }
-  if (entry.count?.repeatYearly == true) {
+  if (entry.count?.repeatYearly == true && !entry.recur.lunar) {
     return yearlyDatesInRange(start, from, to);
   }
+  final effectiveRule = (entry.count?.repeatYearly == true &&
+          entry.recur.lunar &&
+          entry.recur.freq == RecurFreq.none)
+      ? RecurRule(
+          freq: RecurFreq.yearly,
+          interval: entry.recur.interval,
+          until: entry.recur.until,
+          lunar: true,
+        )
+      : entry.recur;
   return expandRecurrence(
     start: start,
-    rule: entry.recur,
+    rule: effectiveRule,
     rangeStart: from,
     rangeEnd: to,
-    until: entry.recur.until,
+    until: effectiveRule.until,
   );
 }
 
@@ -204,13 +224,13 @@ List<CalendarOccurrence> _fromTask(TaskRecord task, Item item, DateTime from, Da
   // Also accept draft keys left at the payload root via extra.
   if (dates.isEmpty) return const [];
   final time = task.allDay ? null : _hmFromMillis(task.dueAt ?? task.startAt);
-  final statusNote = task.isDone ? '已完成' : '任务';
+  final statusNote = task.isDone ? tr('已完成', 'Done') : tr('任务', 'Task');
   return [
     for (final d in dates)
       CalendarOccurrence(
         id: '${task.id}@${formatIsoDate(d)}',
         itemId: task.id,
-        title: task.title.isEmpty ? '任务' : task.title,
+        title: task.title.isEmpty ? tr('任务', 'Task') : task.title,
         date: d,
         allDay: task.allDay,
         startTime: time,
@@ -269,7 +289,9 @@ List<CalendarOccurrence> upcomingStrip({
       if (next == null) continue;
       final days = daysBetween(day, next);
       if (days >= 0 && days <= 7) {
-        out.add(_occurrence(entry, next, next).copyWithSubtitle(days == 0 ? '今天续费' : '$days 天后续费'));
+        out.add(_occurrence(entry, next, next).copyWithSubtitle(
+          days == 0 ? tr('今天续费', 'Due today') : tr('$days 天后续费', 'Due in ${days}d'),
+        ));
       }
     } else if (entry.role == CalendarRole.countdown || entry.role == CalendarRole.important) {
       final display = countDisplay(entry, day);

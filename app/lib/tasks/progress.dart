@@ -1,3 +1,4 @@
+import '../l10n/strings.dart';
 import 'model.dart';
 
 /// Local calendar day (year, month, day) in the device time zone.
@@ -204,15 +205,15 @@ double? _linearExpected(TaskRecord task, DateTime now) {
 List<String> dateWarnings(TaskRecord task, Map<String, TaskRecord> byId) {
   final out = <String>[];
   if (task.startAt != null && task.dueAt != null && task.startAt! > task.dueAt!) {
-    out.add('开始时间晚于截止时间');
+    out.add(tr('开始时间晚于截止时间', 'Start time is after due time'));
   }
   final parent = task.parentId == null ? null : byId[task.parentId!];
   if (parent != null) {
     if (parent.startAt != null && task.startAt != null && task.startAt! < parent.startAt!) {
-      out.add('开始时间早于父任务');
+      out.add(tr('开始时间早于父任务', 'Start time is before parent task'));
     }
     if (parent.dueAt != null && task.dueAt != null && task.dueAt! > parent.dueAt!) {
-      out.add('截止时间晚于父任务');
+      out.add(tr('截止时间晚于父任务', 'Due time is after parent task'));
     }
   }
   return out;

@@ -5,6 +5,7 @@
 /// without firing a notification.
 library;
 
+import '../l10n/strings.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
 import 'billing.dart';
@@ -56,16 +57,17 @@ List<LocalReminder> planReminders({
         continue;
       }
     }
-    final rawOffsets = entry.reminders.isEmpty ? const <int>[0] : entry.reminders;
     final offsets = <int>{
-      for (final d in rawOffsets)
+      for (final d in entry.reminders)
         if (d >= 0) d,
     };
-    final dates = _eventDates(entry, today, end, now);
-    for (final date in dates) {
-      for (final daysBefore in offsets) {
-        final reminder = _build(entry, date, daysBefore, now);
-        if (reminder != null) out.add(reminder);
+    if (offsets.isNotEmpty) {
+      final dates = _eventDates(entry, today, end, now);
+      for (final date in dates) {
+        for (final daysBefore in offsets) {
+          final reminder = _build(entry, date, daysBefore, now);
+          if (reminder != null) out.add(reminder);
+        }
       }
     }
     if (entry.role == CalendarRole.subscription &&
@@ -78,7 +80,7 @@ List<LocalReminder> planReminders({
           trial,
           0,
           now,
-          bodyOverride: '试用将于当天结束',
+          bodyOverride: tr('试用将于当天结束', 'Trial ends today'),
           idSuffix: 'trial',
         );
         if (reminder != null) out.add(reminder);
@@ -155,14 +157,18 @@ LocalReminder? _build(
 }
 
 String _body(CalendarEntry entry, DateTime date, int daysBefore) {
-  final when = daysBefore == 0 ? '就是今天' : '还有 $daysBefore 天';
+  final when = daysBefore == 0
+      ? tr('就是今天', 'Today')
+      : tr('还有 $daysBefore 天', 'In $daysBefore days');
   return switch (entry.role) {
-    CalendarRole.subscription => daysBefore == 0 ? '今天需要续费' : '$when后续费',
+    CalendarRole.subscription => daysBefore == 0
+        ? tr('今天需要续费', 'Renewal due today')
+        : tr('还有 $daysBefore 天后续费', 'Renewal in $daysBefore days'),
     CalendarRole.countdown => when,
     CalendarRole.important => when,
     CalendarRole.event => daysBefore == 0
-        ? (entry.allDay ? '今天的日程' : '即将开始')
-        : '日程$when',
+        ? (entry.allDay ? tr('今天的日程', 'Scheduled for today') : tr('即将开始', 'Starting soon'))
+        : tr('日程$when', 'Event ${when.toLowerCase()}'),
   };
 }
 
@@ -184,18 +190,18 @@ List<LocalReminder> planTaskReminders({
     final base = task.allDay ? DateTime(due.year, due.month, due.day, 9) : due;
     final fireAt = base.subtract(Duration(minutes: minutes));
     if (!fireAt.isAfter(now) || fireAt.isAfter(end)) continue;
-    final title = task.title.trim().isEmpty ? '任务' : task.title.trim();
+    final title = task.title.trim().isEmpty ? tr('任务', 'Task') : task.title.trim();
     final body = minutes == 0
-        ? (task.allDay ? '今天截止' : '现在截止')
+        ? (task.allDay ? tr('今天截止', 'Due today') : tr('现在截止', 'Due now'))
         : minutes < 60
-            ? '$minutes 分钟后截止'
+            ? tr('$minutes 分钟后截止', 'Due in $minutes min')
             : minutes < 1440
-                ? '${minutes ~/ 60} 小时后截止'
-                : '${minutes ~/ 1440} 天后截止';
+                ? tr('${minutes ~/ 60} 小时后截止', 'Due in ${minutes ~/ 60} hr')
+                : tr('${minutes ~/ 1440} 天后截止', 'Due in ${minutes ~/ 1440} d');
     out.add(LocalReminder(
       id: '${item.id}@task',
       itemId: item.id,
-      title: '任务 $title',
+      title: '${tr('任务', 'Task')} $title',
       body: body,
       fireAt: fireAt,
       date: dateOnly(due),
