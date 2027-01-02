@@ -132,22 +132,40 @@ class SettingsPageState extends State<SettingsPage> {
     final children = <Widget>[
       if (sync != null) _accountCard(context, colors, sync),
       SectionCard(
-        title: context.t('界面版本', 'Interface Version'),
+        title: context.t('界面风格', 'Interface Style'),
         footer: context.t(
-          '你当前正在使用旧版界面。可随时一键切回全新 Google Material 3 Expressive 界面（所有数据保持同步）。',
-          'You are currently using the legacy UI. Switch back to Material 3 Expressive anytime.',
+          '可随时在 Material 3 Expressive、Apple 风格与经典旧版之间自由切换（所有数据保持同步）。',
+          'Switch freely anytime between Material 3 Expressive, Apple HIG, and Classic UI.',
         ),
         children: [
           _SettingRow(
-            key: const Key('legacySwitchToM3Row'),
+            key: const Key('legacyUiModeSwitcher'),
             icon: AppIcons.overview,
             tint: 'page',
-            title: context.t('切换回新版 Material 3 界面', 'Switch to Material 3 Expressive'),
-            subtitle: context.t('默认推荐的新版谷歌风格 + 毛玻璃工作区', 'Recommended modern Google Material 3 + frosted UI'),
-            trailing: FilledButton(
-              key: const Key('legacySwitchToM3'),
-              onPressed: () => app?.setUiMode(AppUiMode.m3Expressive),
-              child: Text(context.t('使用新版', 'Use New UI')),
+            title: context.t('界面风格', 'Design System'),
+            subtitle: context.t('自由切换谷歌 Material 3、Apple 极简或经典旧版', 'Switch between Material 3, Apple HIG, or Classic'),
+            stackTrailing: narrow,
+            trailing: PillSegmented<AppUiMode>(
+              dense: true,
+              selected: app?.uiMode ?? AppUiMode.legacy,
+              onChanged: (m) => app?.setUiMode(m),
+              segments: [
+                Segment(
+                  key: const Key('uiMode-m3'),
+                  value: AppUiMode.m3Expressive,
+                  label: context.t('Material 3', 'Material 3'),
+                ),
+                Segment(
+                  key: const Key('uiMode-apple'),
+                  value: AppUiMode.apple,
+                  label: context.t('Apple 风格', 'Apple HIG'),
+                ),
+                Segment(
+                  key: const Key('uiMode-legacy'),
+                  value: AppUiMode.legacy,
+                  label: context.t('经典旧版', 'Classic'),
+                ),
+              ],
             ),
           ),
         ],

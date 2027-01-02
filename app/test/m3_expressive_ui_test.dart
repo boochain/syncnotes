@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/apple/apple_theme.dart';
 import 'package:syncnotes/calendar/dates.dart';
 import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/m3/m3_theme.dart';
@@ -151,43 +152,57 @@ void main() {
     expect(find.byKey(const Key('m3PageToday')), findsOneWidget);
   });
 
-  testWidgets('Windows platform guard strictly disables BackdropFilter blur', (tester) async {
+  testWidgets('Windows platform guard strictly disables BackdropFilter blur in M3 and Apple UIs', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     bool? windowsAllowed;
+    bool? appleWindowsAllowed;
     await tester.pumpWidget(
       MaterialApp(
         home: M3ConfigScope(
           seed: M3SeedPalette.googleBlue,
           frostedEnabled: true,
-          child: Builder(
-            builder: (ctx) {
-              windowsAllowed = M3Tokens.allowBlur(ctx);
-              return const SizedBox.shrink();
-            },
+          child: AppleConfigScope(
+            accent: AppleAccent.blue,
+            frostedEnabled: true,
+            child: Builder(
+              builder: (ctx) {
+                windowsAllowed = M3Tokens.allowBlur(ctx);
+                appleWindowsAllowed = AppleTokens.allowBlur(ctx);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
       ),
     );
     expect(windowsAllowed, isFalse);
+    expect(appleWindowsAllowed, isFalse);
 
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     bool? androidAllowed;
+    bool? appleAndroidAllowed;
     await tester.pumpWidget(
       MaterialApp(
         home: M3ConfigScope(
           seed: M3SeedPalette.googleBlue,
           frostedEnabled: true,
-          child: Builder(
-            builder: (ctx) {
-              androidAllowed = M3Tokens.allowBlur(ctx);
-              return const SizedBox.shrink();
-            },
+          child: AppleConfigScope(
+            accent: AppleAccent.blue,
+            frostedEnabled: true,
+            child: Builder(
+              builder: (ctx) {
+                androidAllowed = M3Tokens.allowBlur(ctx);
+                appleAndroidAllowed = AppleTokens.allowBlur(ctx);
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
       ),
     );
     expect(androidAllowed, isTrue);
+    expect(appleAndroidAllowed, isTrue);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -317,7 +332,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Switching to Legacy UI requires explicit confirmation and can switch back to M3', (tester) async {
+  testWidgets('Seamless 3-way UI style switching in Settings (M3E <-> Apple HIG <-> Legacy)', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 860));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -326,45 +341,152 @@ void main() {
       SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
     );
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('m3WorkspaceShell')), findsOneWidget);
 
-    // Go to M3 Settings
+    // 1. M3 Settings -> switch to Apple HIG
     await tester.tap(find.byKey(const Key('m3Nav-settings')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('m3PageSettings')), findsOneWidget);
-
-    // Scroll to the Legacy UI switch button
     await tester.scrollUntilVisible(
-      find.byKey(const Key('m3SwitchToLegacy')),
+      find.byKey(const Key('uiMode-apple')),
       260,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('uiMode-apple')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('appleWorkspaceShell')), findsOneWidget);
+    expect(prefs.getString('settings.ui_mode'), 'apple');
 
-    // Tap switch -> confirmation dialog appears; cancel keeps M3
-    await tester.tap(find.byKey(const Key('m3SwitchToLegacy')));
+    // 2. Apple Settings -> switch to Classic Legacy
+    await tester.tap(find.byKey(const Key('appleNav-settings')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('m3ConfirmLegacySwitch')), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('uiMode-legacy')),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('m3WorkspaceShell')), findsOneWidget);
-    expect(prefs.getString('settings.ui_mode'), isNot('legacy'));
-
-    // Tap switch -> confirm switches to Legacy AppShell and persists
-    await tester.tap(find.byKey(const Key('m3SwitchToLegacy')));
+    await tester.tap(find.byKey(const Key('uiMode-legacy')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('m3ConfirmLegacySwitch')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('m3WorkspaceShell')), findsNothing);
+    expect(find.byKey(const Key('appleWorkspaceShell')), findsNothing);
     expect(find.byKey(const Key('sidebarSettings')), findsOneWidget);
     expect(prefs.getString('settings.ui_mode'), 'legacy');
 
-    // In Legacy Settings, 1-click returns to M3 Expressive UI
+    // 3. Legacy Settings -> switch back to M3 Expressive
     await tester.tap(find.byKey(const Key('sidebarSettings')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('legacySwitchToM3')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('legacySwitchToM3')));
+    await tester.tap(find.byKey(const Key('uiMode-m3')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('m3WorkspaceShell')), findsOneWidget);
     expect(prefs.getString('settings.ui_mode'), 'm3');
+  });
+
+  testWidgets('Apple HIG UI desktop Light/Dark, tablet, and mobile render cleanly with zero overflow', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      final (prefs, sync) = await _seededWorkspace();
+      await tester.pumpWidget(
+        SyncNotesApp(
+          key: ValueKey('apple-desk-$mode'),
+          themeMode: mode,
+          initialUiMode: AppUiMode.apple,
+          prefs: prefs,
+          controller: sync,
+          pollInterval: Duration.zero,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('appleWorkspaceShell')), findsOneWidget);
+      expect(find.byKey(const Key('appleSidebar')), findsOneWidget);
+      expect(find.byKey(const Key('appleMobileTabBar')), findsNothing);
+      expect(find.byKey(const Key('applePageToday')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Sidebar collapses and expands cleanly
+      await tester.tap(find.byKey(const Key('appleSidebarToggle')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const Key('appleSidebar'))).width, AppleTokens.sidebarCompact);
+      await tester.tap(find.byKey(const Key('appleSidebarToggle')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const Key('appleSidebar'))).width, AppleTokens.sidebarExpanded);
+
+      for (final (navKey, pageKey) in [
+        ('appleNav-stream', 'applePageStream'),
+        ('appleNav-tasks', 'applePageTasks'),
+        ('appleNav-schedule', 'applePageSchedule'),
+        ('appleNav-files', 'applePageFiles'),
+        ('appleNav-trash', 'applePageTrash'),
+        ('appleNav-settings', 'applePageSettings'),
+      ]) {
+        await tester.tap(find.byKey(Key(navKey)));
+        await tester.pumpAndSettle();
+        expect(find.byKey(Key(pageKey)), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+
+      // Opening task detail editor on desktop keeps macOS sidebar visible
+      await tester.tap(find.byKey(const Key('appleNav-tasks')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('appleTaskRow-t1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('m3TaskEditor')), findsOneWidget);
+      expect(find.byKey(const Key('appleSidebar')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+
+    // Tablet 760x900: compact 68px iPadOS icon sidebar
+    tester.view.physicalSize = const Size(760, 900);
+    final (prefsT, syncT) = await _seededWorkspace();
+    await tester.pumpWidget(
+      SyncNotesApp(
+        key: const ValueKey('apple-tablet'),
+        themeMode: ThemeMode.light,
+        initialUiMode: AppUiMode.apple,
+        prefs: prefsT,
+        controller: syncT,
+        pollInterval: Duration.zero,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('appleSidebar')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('appleSidebar'))).width, AppleTokens.sidebarCompact);
+    expect(find.byKey(const Key('appleMobileTabBar')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Mobile 390x844: iOS frosted bottom tab bar + top-right compose button
+    tester.view.physicalSize = const Size(390, 844);
+    final (prefsM, syncM) = await _seededWorkspace();
+    await tester.pumpWidget(
+      SyncNotesApp(
+        key: const ValueKey('apple-mobile'),
+        themeMode: ThemeMode.light,
+        initialUiMode: AppUiMode.apple,
+        prefs: prefsM,
+        controller: syncM,
+        pollInterval: Duration.zero,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('appleSidebar')), findsNothing);
+    expect(find.byKey(const Key('appleMobileTabBar')), findsOneWidget);
+    expect(find.byKey(const Key('appleMobileComposeBtn')), findsOneWidget);
+    expect(find.byKey(const Key('applePageToday')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    for (final (tabKey, pageKey) in [
+      ('appleTab-stream', 'applePageStream'),
+      ('appleTab-tasks', 'applePageTasks'),
+      ('appleTab-schedule', 'applePageSchedule'),
+      ('appleTab-files', 'applePageFiles'),
+    ]) {
+      await tester.tap(find.byKey(Key(tabKey)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key(pageKey)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 }

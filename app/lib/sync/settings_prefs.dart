@@ -5,19 +5,33 @@ import '../l10n/strings.dart';
 import '../theme/typography.dart';
 import 'models.dart';
 
-/// Active UI generation. Defaults to the from-scratch Material 3 Expressive UI;
-/// users can explicitly confirm switching back to the legacy UI in Settings.
-enum AppUiMode { m3Expressive, legacy }
+/// Active UI style. Defaults to Material 3 Expressive; users can switch freely
+/// in Settings between Material 3 Expressive, Apple HIG (macOS / iOS), and Legacy.
+enum AppUiMode { m3Expressive, apple, legacy }
 
 String uiModeWire(AppUiMode mode) => switch (mode) {
   AppUiMode.m3Expressive => 'm3',
+  AppUiMode.apple => 'apple',
   AppUiMode.legacy => 'legacy',
 };
 
 AppUiMode uiModeFromWire(String? raw) => switch (raw) {
+  'apple' => AppUiMode.apple,
   'legacy' => AppUiMode.legacy,
   _ => AppUiMode.m3Expressive,
 };
+
+/// Curated Apple System accent colors for the Apple HIG UI style.
+enum AppleAccent { blue, indigo, purple, green, orange, graphite }
+
+String appleAccentWire(AppleAccent accent) => accent.name;
+
+AppleAccent appleAccentFromWire(String? raw) {
+  for (final v in AppleAccent.values) {
+    if (v.name == raw) return v;
+  }
+  return AppleAccent.blue;
+}
 
 /// Curated Google Material You tonal seed palettes for the M3 Expressive UI.
 enum M3SeedPalette { googleBlue, sageGreen, indigo, terracotta, graphite }
@@ -46,6 +60,7 @@ class AppSettings {
   static const uiModeKey = 'settings.ui_mode';
   static const m3SeedKey = 'settings.m3_seed';
   static const m3FrostedKey = 'settings.m3_frosted';
+  static const appleAccentKey = 'settings.apple_accent';
 
   AppUiMode uiMode() => uiModeFromWire(prefs.getString(uiModeKey));
 
@@ -54,6 +69,10 @@ class AppSettings {
   M3SeedPalette m3Seed() => m3SeedFromWire(prefs.getString(m3SeedKey));
 
   Future<void> setM3Seed(M3SeedPalette seed) => prefs.setString(m3SeedKey, m3SeedWire(seed));
+
+  AppleAccent appleAccent() => appleAccentFromWire(prefs.getString(appleAccentKey));
+
+  Future<void> setAppleAccent(AppleAccent accent) => prefs.setString(appleAccentKey, appleAccentWire(accent));
 
   bool get m3Frosted => prefs.getBool(m3FrostedKey) ?? true;
 

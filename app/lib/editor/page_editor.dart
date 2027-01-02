@@ -5,6 +5,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../apple/apple_components.dart';
+import '../apple/apple_theme.dart';
 import '../l10n/strings.dart';
 import '../m3/m3_components.dart';
 import '../m3/m3_theme.dart';
@@ -1579,7 +1581,7 @@ class PageEditorState extends State<PageEditor> {
                       textStyle: AppText.caption.buttonStyle,
                     ),
                     onPressed: hits.isEmpty ? null : _replaceCurrent,
-                    child: Text(context.t('替换', 'Replace')),
+                    child: OpticalText(context.t('替换', 'Replace')),
                   ),
                   const SizedBox(width: 2),
                   TextButton(
@@ -1590,7 +1592,7 @@ class PageEditorState extends State<PageEditor> {
                       textStyle: AppText.caption.buttonStyle,
                     ),
                     onPressed: hits.isEmpty ? null : _replaceAll,
-                    child: Text(context.t('全部替换', 'Replace all')),
+                    child: OpticalText(context.t('全部替换', 'Replace all')),
                   ),
                 ],
               ),
@@ -1625,8 +1627,9 @@ class PageEditorState extends State<PageEditor> {
     }
 
     final isM3 = M3ConfigScope.maybeOf(context) != null;
+    final isApple = AppleConfigScope.maybeOf(context) != null;
     final pillContent = Padding(
-      padding: EdgeInsets.symmetric(horizontal: isM3 ? 8 : 6, vertical: isM3 ? 4 : 3),
+      padding: EdgeInsets.symmetric(horizontal: (isM3 || isApple) ? 8 : 6, vertical: (isM3 || isApple) ? 4 : 3),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1699,7 +1702,15 @@ class PageEditorState extends State<PageEditor> {
               borderRadius: BorderRadius.circular(M3Tokens.rPill),
               child: pillContent,
             )
-          : Material(
+          : isApple
+              ? AppleFrostSurface(
+                  borderRadius: BorderRadius.circular(AppleTokens.rPill),
+                  tintColor: colors.elevated,
+                  border: Border.all(color: colors.stroke, width: 0.75),
+                  shadows: floatingShadow(colors.isDark),
+                  child: pillContent,
+                )
+              : Material(
               color: colors.elevated,
               elevation: 0,
               borderRadius: BorderRadius.circular(Radii.medium),

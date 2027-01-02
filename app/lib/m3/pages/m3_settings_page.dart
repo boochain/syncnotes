@@ -35,20 +35,9 @@ class M3SettingsPage extends StatefulWidget {
 }
 
 class _M3SettingsPageState extends State<M3SettingsPage> {
-  Future<void> _confirmSwitchToLegacy(SyncNotesAppState app) async {
-    final ok = await showM3ConfirmDialog(
-      context: context,
-      icon: Icons.layers_outlined,
-      title: context.t('切换回旧版界面？', 'Switch back to Legacy UI?'),
-      message: context.t(
-        '确认后将切换为旧版 SyncNotes 经典界面布局；你的所有数据、笔记、任务、日程与同步状态完全保留，随时可在旧版「设置」中一键切回新版 Material 3 Expressive 界面。',
-        'This switches the layout back to the classic legacy UI. All your synced data stays intact, and you can switch back to Material 3 Expressive anytime in Settings.',
-      ),
-      confirmLabel: context.t('确认切换旧版', 'Switch to Legacy'),
-      confirmKey: const Key('m3ConfirmLegacySwitch'),
-    );
-    if (!ok || !mounted) return;
-    app.setUiMode(AppUiMode.legacy);
+  Future<void> _selectUiMode(SyncNotesAppState? app, AppUiMode next) async {
+    if (app == null || app.uiMode == next) return;
+    app.setUiMode(next);
   }
 
   Future<void> _runWithFeedback(Future<String> Function() action) async {
@@ -272,7 +261,7 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                                 }));
                               },
                               icon: const Icon(Icons.sync_rounded, size: 17),
-                              label: Text(context.t('立即同步', 'Sync now')),
+                              label: OpticalText(context.t('立即同步', 'Sync now')),
                             ),
                             OutlinedButton.icon(
                               onPressed: () {
@@ -283,7 +272,7 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                                 }));
                               },
                               icon: const Icon(Icons.wifi_tethering_rounded, size: 17),
-                              label: Text(context.t('重新连接', 'Reconnect')),
+                              label: OpticalText(context.t('重新连接', 'Reconnect')),
                             ),
                           ],
                         ),
@@ -292,6 +281,52 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                   ),
                   const SizedBox(height: 20),
                 ],
+
+                // 3-Way UI Style Switcher (immediately visible above the fold!)
+                M3GroupedList(
+                  title: context.t('界面风格', 'Interface Style'),
+                  footer: context.t(
+                    '默认启用 Material 3 Expressive 界面；可随时在 Material 3、Apple 风格与经典旧版之间自由切换，所有数据保持同步。',
+                    'Switch freely anytime between Material 3 Expressive, Apple HIG, and Classic UI. All data stays synced.',
+                  ),
+                  children: [
+                    Padding(
+                      key: const Key('m3UiModeSwitcher'),
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(context.t('选择界面语言', 'Active Design System'), style: tt.titleSmall),
+                          const SizedBox(height: 10),
+                          M3EConnectedButtonGroup<AppUiMode>(
+                            selected: app?.uiMode ?? AppUiMode.m3Expressive,
+                            tonal: true,
+                            onSelected: (v) => unawaited(_selectUiMode(app, v)),
+                            options: [
+                              M3EButtonOption(
+                                key: const Key('uiMode-m3'),
+                                value: AppUiMode.m3Expressive,
+                                label: context.t('Material 3', 'Material 3'),
+                              ),
+                              M3EButtonOption(
+                                key: const Key('uiMode-apple'),
+                                value: AppUiMode.apple,
+                                label: context.t('Apple 风格', 'Apple HIG'),
+                              ),
+                              M3EButtonOption(
+                                key: const Key('uiMode-legacy'),
+                                value: AppUiMode.legacy,
+                                label: context.t('经典旧版', 'Classic'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 20),
 
                 // Material 3 Expressive Personalization
                 M3GroupedList(
@@ -433,7 +468,7 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                                   app?.notifyWallpaperChanged();
                                   if (mounted) setState(() {});
                                 },
-                                child: Text(context.t('清除', 'Clear')),
+                                child: OpticalText(context.t('清除', 'Clear')),
                               ),
                             FilledButton.tonal(
                               onPressed: () async {
@@ -462,35 +497,11 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                                   await file?.cleanupTemporary();
                                 }
                               },
-                              child: Text(context.t('选择', 'Choose')),
+                              child: OpticalText(context.t('选择', 'Choose')),
                             ),
                           ],
                         ),
                       ),
-                  ],
-                ),
-
-                const SizedBox(height: 20),
-
-                // Interface Generation Switch (Legacy opt-in ONLY after confirmation!)
-                M3GroupedList(
-                  title: context.t('界面版本', 'Interface Experience'),
-                  footer: context.t(
-                    '默认启用全新从零构建的 Google Material 3 Expressive 界面；如需回到旧版布局，请点击上方按钮确认切换。',
-                    'Material 3 Expressive is enabled by default. Switching back to the legacy layout requires confirmation.',
-                  ),
-                  children: [
-                    ListTile(
-                      key: const Key('m3SwitchToLegacy'),
-                      leading: const Icon(Icons.auto_awesome_rounded),
-                      title: Text(context.t('当前界面：Material 3 Expressive（新版默认）', 'Active: Material 3 Expressive (Default)')),
-                      subtitle: Text(context.t('如需使用经典界面，点击确认切换回旧版 UI', 'Tap to confirm switching back to the legacy UI')),
-                      trailing: OutlinedButton(
-                        onPressed: app == null ? null : () => unawaited(_confirmSwitchToLegacy(app)),
-                        child: Text(context.t('切回旧版', 'Legacy UI')),
-                      ),
-                      onTap: app == null ? null : () => unawaited(_confirmSwitchToLegacy(app)),
-                    ),
                   ],
                 ),
 
@@ -518,20 +529,20 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                               trailing: downloading
                                   ? FilledButton.tonal(
                                       onPressed: null,
-                                      child: Text(
+                                      child: OpticalText(
                                         up.progress > 0 ? '$pct%' : context.t('下载中…', 'Downloading…'),
                                       ),
                                     )
                                   : up.phase == UpdatePhase.available
                                       ? FilledButton(
                                           onPressed: () => unawaited(up.applyUpdate()),
-                                          child: Text(context.t('更新 v${up.available!.version}', 'Update')),
+                                          child: OpticalText(context.t('更新 v${up.available!.version}', 'Update')),
                                         )
                                       : FilledButton.tonal(
                                           onPressed: up.phase == UpdatePhase.checking
                                               ? null
                                               : () => unawaited(up.checkForUpdates(serverUrl: sync?.session?.serverUrl)),
-                                          child: Text(
+                                          child: OpticalText(
                                             up.phase == UpdatePhase.checking
                                                 ? context.t('检查中…', 'Checking…')
                                                 : context.t('检查更新', 'Check'),
@@ -676,11 +687,11 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                         trailing: sync.pinChallenge != null
                             ? FilledButton(
                                 onPressed: sync.acceptNewPin,
-                                child: Text(context.t('信任新指纹', 'Trust')),
+                                child: OpticalText(context.t('信任新指纹', 'Trust')),
                               )
                             : TextButton(
                                 onPressed: () => unawaited(_clearPin(sync)),
-                                child: Text(context.t('重置', 'Reset'), style: TextStyle(color: scheme.error)),
+                                child: OpticalText(context.t('重置', 'Reset'), style: TextStyle(color: scheme.error)),
                               ),
                       ),
                     ],
@@ -814,8 +825,8 @@ class _M3ChangePasswordDialogState extends State<_M3ChangePasswordDialog> {
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
-        FilledButton(onPressed: _submit, child: Text(context.t('确认修改', 'Update'))),
+        TextButton(onPressed: () => Navigator.pop(context), child: OpticalText(context.t('取消', 'Cancel'))),
+        FilledButton(onPressed: _submit, child: OpticalText(context.t('确认修改', 'Update'))),
       ],
     );
   }
@@ -862,8 +873,8 @@ class _M3NewRecoveryDialogState extends State<_M3NewRecoveryDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
-        FilledButton(onPressed: _submit, child: Text(context.t('生成', 'Generate'))),
+        TextButton(onPressed: () => Navigator.pop(context), child: OpticalText(context.t('取消', 'Cancel'))),
+        FilledButton(onPressed: _submit, child: OpticalText(context.t('生成', 'Generate'))),
       ],
     );
   }

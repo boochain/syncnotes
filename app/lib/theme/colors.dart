@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../apple/apple_theme.dart';
 import '../m3/m3_theme.dart';
 import '../widgets/wallpaper.dart';
 
@@ -171,6 +172,34 @@ class AppColors {
   );
 
   static AppColors ofContext(BuildContext context) {
+    if (AppleConfigScope.maybeOf(context) != null) {
+      final pal = ApplePalette.of(context);
+      final mapped = AppColors(
+        background: pal.card,
+        canvas: pal.canvas,
+        sidebar: pal.sidebar,
+        elevated: pal.card,
+        fill: pal.fill,
+        separator: pal.separator,
+        stroke: pal.stroke,
+        text: pal.label,
+        text2: pal.secondaryLabel,
+        text3: pal.tertiaryLabel,
+        accent: pal.accent,
+        accentFill: pal.accentFill,
+        onAccent: pal.onAccent,
+        accentContainer: pal.accentTint,
+        onAccentContainer: pal.accent,
+        danger: pal.red,
+        success: pal.green,
+        warning: pal.orange,
+        hover: pal.hover,
+        pressed: pal.fillStrong,
+        selected: pal.selected,
+        scrim: Colors.black.withValues(alpha: pal.isDark ? 0.50 : 0.24),
+      );
+      return WallpaperScope.of(context) ? mapped.overWallpaper : mapped;
+    }
     if (M3ConfigScope.maybeOf(context) != null) {
       final scheme = Theme.of(context).colorScheme;
       final isDark = scheme.brightness == Brightness.dark;
