@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/l10n/strings.dart';
 import 'package:syncnotes/pages/calendar_editor.dart';
 import 'package:syncnotes/pages/task_editor.dart';
@@ -112,6 +113,7 @@ void main() {
     // 1. Register via real LoginPage UI
     await tester.pumpWidget(
       SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
         themeMode: ThemeMode.light,
         prefs: prefs1,
         controller: sync1,
@@ -456,6 +458,7 @@ void main() {
     tester.view.physicalSize = const Size(412, 915);
     await tester.pumpWidget(
       SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
         key: const ValueKey('device2'),
         themeMode: ThemeMode.light,
         prefs: prefs2,

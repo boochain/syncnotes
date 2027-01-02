@@ -48,6 +48,7 @@ Future<void> wideApp(WidgetTester tester, SyncController sync, SharedPreferences
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
     themeMode: ThemeMode.light,
     prefs: prefs,
     controller: sync,
@@ -247,6 +248,7 @@ void main() {
     final sync = signedSync(prefs);
     addTearDown(sync.dispose);
     await tester.pumpWidget(SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
       themeMode: ThemeMode.light,
       prefs: prefs,
       controller: sync,
@@ -282,6 +284,7 @@ void main() {
     final sync = signedSync(prefs);
     addTearDown(sync.dispose);
     await tester.pumpWidget(SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
       themeMode: ThemeMode.light,
       prefs: prefs,
       controller: sync,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/calendar/countdown.dart';
 import 'package:syncnotes/calendar/dates.dart';
 import 'package:syncnotes/calendar/model.dart';
@@ -124,7 +125,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+      SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
     );
     await tester.pumpAndSettle();
 
@@ -227,7 +228,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+      SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sidebarCalendar')));

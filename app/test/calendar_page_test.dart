@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/calendar/dates.dart';
 import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/sync/controller.dart';
@@ -66,7 +67,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
+    await tester.pumpWidget(const SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sidebarCalendar')));
     await tester.pumpAndSettle();
@@ -89,7 +90,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
+    await tester.pumpWidget(const SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('openDrawer')));
     await tester.pumpAndSettle();
@@ -142,6 +143,7 @@ void main() {
     );
 
     await tester.pumpWidget(SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
       themeMode: ThemeMode.light,
       prefs: prefs,
       controller: sync,
@@ -212,6 +214,7 @@ void main() {
     addTearDown(sync.dispose);
 
     await tester.pumpWidget(SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
       themeMode: ThemeMode.light,
       prefs: prefs,
       controller: sync,
@@ -282,6 +285,7 @@ void main() {
     addTearDown(sync.dispose);
 
     await tester.pumpWidget(SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
       themeMode: ThemeMode.light,
       prefs: prefs,
       controller: sync,

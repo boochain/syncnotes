@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
@@ -340,6 +341,7 @@ Future<void> _render(
     RepaintBoundary(
       key: boundary,
       child: SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
         themeMode: mode,
         prefs: prefs,
         controller: sync,

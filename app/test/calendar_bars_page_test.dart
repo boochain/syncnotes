@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/calendar/dates.dart';
 import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/calendar/spans.dart';
@@ -66,7 +67,7 @@ Future<void> openMonth(
   addTearDown(tester.view.resetDevicePixelRatio);
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-  await tester.pumpWidget(SyncNotesApp(themeMode: mode, prefs: prefs, controller: sync, pollInterval: Duration.zero));
+  await tester.pumpWidget(SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: mode, prefs: prefs, controller: sync, pollInterval: Duration.zero));
   await tester.pumpAndSettle();
   if (size.width < 700) {
     await tester.tap(find.byKey(const Key('openDrawer')));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 
 void main() {
   setUp(() {
@@ -19,6 +20,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
         themeMode: ThemeMode.light,
         prefs: prefs,
         pollInterval: Duration.zero,
@@ -48,6 +50,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       await tester.pumpWidget(
         SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
           themeMode: ThemeMode.dark,
           prefs: prefs,
           pollInterval: Duration.zero,

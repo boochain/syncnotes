@@ -6,6 +6,7 @@ import 'package:http/io_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/calendar/model.dart';
 import 'package:syncnotes/sync/models.dart';
@@ -458,6 +459,7 @@ void main() {
       final user = uniqueUser();
       await tester.pumpWidget(
         SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
           themeMode: ThemeMode.light,
           prefs: prefs,
           httpClient: ioClient,
@@ -505,6 +507,7 @@ void main() {
       await tester.pump();
       await tester.pumpWidget(
         SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
           themeMode: ThemeMode.light,
           prefs: prefs,
           httpClient: ioClient,

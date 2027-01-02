@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/pages/inbox_page.dart';
 import 'package:syncnotes/theme/tokens.dart';
 import 'package:syncnotes/widgets/destination.dart';
@@ -13,7 +14,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
+    await tester.pumpWidget(const SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('pageInbox')), findsOneWidget);
@@ -43,7 +44,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
+    await tester.pumpWidget(const SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('inboxFilter-messages')), findsOneWidget);
@@ -61,7 +62,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
+    await tester.pumpWidget(const SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     // v3 framework: the page itself sits on the base layer edge to edge; the
@@ -92,7 +93,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false));
+    await tester.pumpWidget(const SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, requireAuth: false));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('sidebarSettings')));
@@ -125,7 +126,7 @@ void main() {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1.0;
         tester.view.platformDispatcher.textScaleFactorTestValue = 1.3;
-        await tester.pumpWidget(SyncNotesApp(themeMode: theme, requireAuth: false, pollInterval: Duration.zero));
+        await tester.pumpWidget(SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: theme, requireAuth: false, pollInterval: Duration.zero));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final wide = size.width >= kWideBreakpoint;
@@ -160,7 +161,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const SyncNotesApp(themeMode: ThemeMode.light, requireAuth: false, pollInterval: Duration.zero));
+    await tester.pumpWidget(const SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, requireAuth: false, pollInterval: Duration.zero));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('openDrawer')));

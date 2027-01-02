@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/editor/page_editor.dart';
 import 'package:syncnotes/l10n/strings.dart';
 import 'package:syncnotes/sync/backup.dart';
@@ -149,7 +150,7 @@ void main() {
     expect(sync.visible().any((i) => i.id == SyncController.userProfileItemId), isFalse);
 
     await tester.pumpWidget(
-      SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+      SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero),
     );
     await tester.pumpAndSettle();
     expect(find.byType(UserAvatar), findsWidgets);

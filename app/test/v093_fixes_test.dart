@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/editor/page_editor.dart';
 import 'package:syncnotes/pages/calendar_editor.dart';
 import 'package:syncnotes/pages/task_editor.dart';
@@ -224,6 +225,7 @@ void main() {
       );
       await tester.pumpWidget(
         SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
           key: ValueKey('noteAlign-$size'),
           themeMode: ThemeMode.light,
           prefs: prefs,
@@ -333,6 +335,7 @@ void main() {
       );
       await tester.pumpWidget(
         SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
           key: ValueKey('noteAlign-$size'),
           themeMode: ThemeMode.light,
           prefs: prefs,
@@ -400,7 +403,7 @@ void main() {
       payload: TaskRecord(id: 't1', title: '对齐验收任务').toPayload(),
     );
     await tester.pumpWidget(
-      SyncNotesApp(themeMode: ThemeMode.dark, prefs: prefs, controller: sync, pollInterval: Duration.zero),
+      SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.dark, prefs: prefs, controller: sync, pollInterval: Duration.zero),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sidebarTasks')));
@@ -441,6 +444,7 @@ void main() {
     addTearDown(sync.dispose);
     await tester.pumpWidget(
       SyncNotesApp(
+      initialUiMode: AppUiMode.legacy,
         key: const ValueKey('settingsResize'),
         themeMode: ThemeMode.dark,
         prefs: prefs,

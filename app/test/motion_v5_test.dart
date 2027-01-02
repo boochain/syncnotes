@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncnotes/app.dart';
+import 'package:syncnotes/sync/settings_prefs.dart';
 import 'package:syncnotes/sync/controller.dart';
 import 'package:syncnotes/sync/models.dart';
 import 'package:syncnotes/sync/session.dart';
@@ -47,7 +48,7 @@ void main() {
         payload: TaskRecord(id: id, title: title, importance: imp).toPayload(),
       );
     }
-    Widget app = SyncNotesApp(themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero);
+    Widget app = SyncNotesApp(initialUiMode: AppUiMode.legacy, themeMode: ThemeMode.light, prefs: prefs, controller: sync, pollInterval: Duration.zero);
     if (reduce) {
       app = MediaQuery(
         data: const MediaQueryData(size: Size(1280, 800), disableAnimations: true),
