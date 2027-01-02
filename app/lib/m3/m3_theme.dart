@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import '../l10n/strings.dart';
 import '../sync/settings_prefs.dart';
 import '../theme/typography.dart';
+import '../widgets/frost.dart';
+import '../widgets/ui.dart';
 
 /// Material 3 Expressive design tokens (Android 16/17 + Google Workspace 2026).
 ///
@@ -47,11 +49,19 @@ abstract final class M3Tokens {
   static bool isCompact(BuildContext context) => MediaQuery.sizeOf(context).width < tabletBreak;
 
   /// True only when real BackdropFilter Gaussian blur is allowed and safe.
-  /// ALWAYS false on native Windows to preserve the snow-screen fix.
+  /// ALWAYS false on native Windows to preserve the snow-screen fix, and also
+  /// honors reduced-motion, FrostSurface.envDisabled, and FrostPauseScope.
   static bool allowBlur(BuildContext context, {bool enabled = true}) {
-    if (!enabled) return false;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return false;
-    return true;
+    final windows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+    if (windows) return false;
+    return frostUsesBlur(
+      enableBlur: enabled && !FrostPauseScope.of(context),
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
+      envDisabled: FrostSurface.envDisabled,
+      web: false,
+      windows: windows,
+      sigma: 24,
+    );
   }
 }
 
@@ -299,7 +309,8 @@ ThemeData buildM3ExpressiveTheme(
       labelStyle: ts(13, FontWeight.w500, 1.15).copyWith(color: scheme.onSurface),
       secondaryLabelStyle: ts(13, FontWeight.w600, 1.15).copyWith(color: scheme.onSecondaryContainer),
       showCheckmark: false,
-      padding: FontTokens.buttonOpticalPadding(8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: scheme.primary,
@@ -373,7 +384,7 @@ ThemeData buildM3ExpressiveTheme(
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      width: 340,
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
       backgroundColor: scheme.inverseSurface,
       contentTextStyle: textTheme.bodyMedium?.copyWith(color: scheme.onInverseSurface),
       actionTextColor: scheme.inversePrimary,

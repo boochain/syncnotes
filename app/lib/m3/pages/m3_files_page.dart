@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../l10n/strings.dart';
 import '../../pages/inbox_actions.dart';
+import '../../pages/trash_page.dart';
 import '../../platform/save_file.dart';
 import '../../sync/controller.dart';
 import '../../sync/inbox.dart';
@@ -130,8 +131,8 @@ class _M3FilesPageState extends State<M3FilesPage> {
                               const SizedBox(height: 4),
                               Text(
                                 context.t(
-                                  '进行中 ${active.length} · 已同步 ${files.length} 个文件${totalBytes > 0 ? ' (${formatFileSize(totalBytes)})' : ''}',
-                                  '${active.length} active · ${files.length} synced file(s)${totalBytes > 0 ? ' (${formatFileSize(totalBytes)})' : ''}',
+                                  '进行中 ${active.length} · 已同步 ${files.length} 个文件${files.isNotEmpty ? ' (${formatFileSize(totalBytes)})' : ''}',
+                                  '${active.length} active · ${files.length} synced file(s)${files.isNotEmpty ? ' (${formatFileSize(totalBytes)})' : ''}',
                                 ),
                                 style: tt.bodyMedium?.copyWith(
                                   color: scheme.onSurfaceVariant,
@@ -375,7 +376,10 @@ class _M3FilesPageState extends State<M3FilesPage> {
             ),
           ],
           const SizedBox(height: 14),
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (ready && dl != null)
                 TextButton(
@@ -393,8 +397,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
                   icon: const Icon(Icons.download_rounded, size: 16),
                   label: Text(context.t('下载', 'Download')),
                 ),
-                if (!kIsWeb && supportsDesktopSaveDialog) ...[
-                  const SizedBox(width: 6),
+                if (!kIsWeb && supportsDesktopSaveDialog)
                   TextButton(
                     onPressed: sync == null
                         ? null
@@ -404,9 +407,7 @@ class _M3FilesPageState extends State<M3FilesPage> {
                           },
                     child: Text(context.t('另存为', 'Save as')),
                   ),
-                ],
-                if (!kIsWeb) ...[
-                  const SizedBox(width: 4),
+                if (!kIsWeb)
                   TextButton(
                     onPressed: sync == null
                         ? null
@@ -418,7 +419,6 @@ class _M3FilesPageState extends State<M3FilesPage> {
                           },
                     child: Text(context.t('打开', 'Open')),
                   ),
-                ],
               ] else if (sync != null) ...[
                 FilledButton.tonalIcon(
                   onPressed: () async {
@@ -431,12 +431,15 @@ class _M3FilesPageState extends State<M3FilesPage> {
                   label: Text(context.t('重传', 'Re-upload')),
                 ),
               ],
-              const Spacer(),
               if (sync != null)
                 IconButton(
                   tooltip: context.t('移入回收站', 'Move to Trash'),
                   icon: Icon(Icons.delete_outline_rounded, size: 19, color: scheme.onSurfaceVariant),
-                  onPressed: () => sync.trashItem(file.id),
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.maybeOf(context);
+                    await sync.trashItem(file.id);
+                    showTrashUndoBarWithMessenger(messenger, sync, [file.id]);
+                  },
                 ),
             ],
           ),

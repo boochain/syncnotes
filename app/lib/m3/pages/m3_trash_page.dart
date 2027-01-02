@@ -14,13 +14,23 @@ class M3TrashPage extends StatefulWidget {
   const M3TrashPage({super.key});
 
   @override
-  State<M3TrashPage> createState() => _M3TrashPageState();
+  State<M3TrashPage> createState() => M3TrashPageState();
 }
 
-class _M3TrashPageState extends State<M3TrashPage> {
+class M3TrashPageState extends State<M3TrashPage> {
   final _search = TextEditingController();
   final _selected = <String>{};
   bool _selecting = false;
+
+  /// Exits multi-select mode when Back is pressed.
+  bool handleBack() {
+    if (!mounted || !_selecting) return false;
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+    return true;
+  }
 
   @override
   void dispose() {
@@ -94,7 +104,10 @@ class _M3TrashPageState extends State<M3TrashPage> {
     final sync = AppScope.maybeOf(context);
     final compact = M3Tokens.isCompact(context);
     final items = selectTrashItems(items: sync?.items.values ?? const [], query: _search.text);
+    final visibleIds = {for (final i in items) i.id};
+    final visibleSelected = _selected.where(visibleIds.contains).toList();
     final days = sync?.trashRetentionDays ?? 30;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
 
     return Stack(
       key: const Key('m3PageTrash'),
@@ -104,7 +117,7 @@ class _M3TrashPageState extends State<M3TrashPage> {
             compact ? 16 : 28,
             compact ? 12 : 16,
             compact ? 16 : 28,
-            168,
+            168 + safeBottom,
           ),
           children: [
             Align(
@@ -114,38 +127,48 @@ class _M3TrashPageState extends State<M3TrashPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 10,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(context.t('回收站', 'Trash'), style: tt.headlineMedium),
+                            Text(
+                              days == 0
+                                  ? context.t('${items.length} 项 · 服务端不自动清理', '${items.length} items · Kept indefinitely')
+                                  : context.t('${items.length} 项 · 服务端保留 $days 天', '${items.length} items · Kept $days days'),
+                              style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant, fontFeatures: M3Tokens.tabular),
+                            ),
+                          ],
+                        ),
+                        if (sync != null && items.isNotEmpty)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
-                              Text(context.t('回收站', 'Trash'), style: tt.headlineMedium),
-                              Text(
-                                days == 0
-                                    ? context.t('${items.length} 项 · 服务端不自动清理', '${items.length} items · Kept indefinitely')
-                                    : context.t('${items.length} 项 · 服务端保留 $days 天', '${items.length} items · Kept $days days'),
-                                style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant, fontFeatures: M3Tokens.tabular),
+                              OutlinedButton.icon(
+                                onPressed: () => setState(() {
+                                  _selecting = !_selecting;
+                                  if (!_selecting) _selected.clear();
+                                }),
+                                icon: Icon(_selecting ? Icons.close_rounded : Icons.checklist_rounded, size: 18),
+                                label: Text(_selecting ? context.t('取消多选', 'Done') : context.t('多选', 'Select')),
+                              ),
+                              FilledButton.tonalIcon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: scheme.errorContainer,
+                                  foregroundColor: scheme.onErrorContainer,
+                                ),
+                                onPressed: () => _empty(sync, items.length),
+                                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                                label: Text(context.t('清空', 'Empty')),
                               ),
                             ],
                           ),
-                        ),
-                        if (sync != null && items.isNotEmpty) ...[
-                          OutlinedButton.icon(
-                            onPressed: () => setState(() {
-                              _selecting = !_selecting;
-                              if (!_selecting) _selected.clear();
-                            }),
-                            icon: Icon(_selecting ? Icons.close_rounded : Icons.checklist_rounded, size: 18),
-                            label: Text(_selecting ? context.t('取消多选', 'Done') : context.t('多选', 'Select')),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton.tonalIcon(
-                            onPressed: () => _empty(sync, items.length),
-                            icon: Icon(Icons.delete_sweep_outlined, size: 18, color: scheme.error),
-                            label: Text(context.t('清空', 'Empty'), style: TextStyle(color: scheme.error)),
-                          ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 14),
@@ -223,11 +246,11 @@ class _M3TrashPageState extends State<M3TrashPage> {
             ),
           ],
         ),
-        if (_selecting && _selected.isNotEmpty && sync != null)
+        if (_selecting && visibleSelected.isNotEmpty && sync != null)
           Positioned(
             left: 20,
             right: 20,
-            bottom: 94,
+            bottom: 94 + safeBottom,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: M3FrostedSurface(
@@ -237,18 +260,18 @@ class _M3TrashPageState extends State<M3TrashPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      context.t('已选 ${_selected.length} 项', '${_selected.length} selected'),
+                      context.t('已选 ${visibleSelected.length} 项', '${visibleSelected.length} selected'),
                       style: tt.labelLarge?.copyWith(color: scheme.primary),
                     ),
                     const SizedBox(width: 12),
                     FilledButton.tonal(
-                      onPressed: () => _restore(sync, List.of(_selected)),
+                      onPressed: () => _restore(sync, visibleSelected),
                       child: Text(context.t('恢复', 'Restore')),
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
                       style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
-                      onPressed: () => _purge(sync, List.of(_selected)),
+                      onPressed: () => _purge(sync, visibleSelected),
                       child: Text(context.t('永久删除', 'Delete')),
                     ),
                   ],

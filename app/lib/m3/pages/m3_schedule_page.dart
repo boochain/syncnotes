@@ -119,7 +119,7 @@ class M3SchedulePageState extends State<M3SchedulePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, compact ? 12 : 22, compact ? 16 : 28, 10),
+          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, compact ? 12 : 16, compact ? 16 : 28, 10),
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
@@ -175,11 +175,13 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                                 PopupMenuItem(value: CalendarRole.important, child: Text(ctx.t('新建重要日期', 'New important date'))),
                                 PopupMenuItem(value: CalendarRole.subscription, child: Text(ctx.t('新建周期订阅', 'New subscription'))),
                               ],
-                              child: IgnorePointer(
-                                child: FilledButton.icon(
-                                  onPressed: () {},
-                                  icon: const Icon(Icons.add_rounded, size: 18),
-                                  label: Text(context.t('新建', 'New')),
+                              child: ExcludeFocus(
+                                child: IgnorePointer(
+                                  child: FilledButton.icon(
+                                    onPressed: () {},
+                                    icon: const Icon(Icons.add_rounded, size: 18),
+                                    label: Text(context.t('新建', 'New')),
+                                  ),
                                 ),
                               ),
                             ),
@@ -423,7 +425,9 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                     selectedOcc[i].allDay
                         ? context.t('全天', 'All day')
                         : (selectedOcc[i].startTime ?? context.t('全天', 'All day')),
-                    calendarRoleLabel(selectedOcc[i].role ?? CalendarRole.event),
+                    selectedOcc[i].isTask
+                        ? context.t('任务', 'Task')
+                        : calendarRoleLabel(selectedOcc[i].role ?? CalendarRole.event),
                   ].join(' · '),
                 ),
                 onTap: () {
@@ -502,7 +506,7 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                     ),
                     title: Text(o.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(
-                      '${formatIsoDate(o.date)} · ${o.allDay ? context.t('全天', 'All day') : (o.startTime ?? '')} · ${calendarRoleLabel(o.role ?? CalendarRole.event)}',
+                      '${formatIsoDate(o.date)} · ${o.allDay ? context.t('全天', 'All day') : (o.startTime ?? '')} · ${o.isTask ? context.t('任务', 'Task') : calendarRoleLabel(o.role ?? CalendarRole.event)}',
                     ),
                     onTap: () {
                       final item = sync?.items[o.itemId];
@@ -594,14 +598,14 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                               final item = sync?.items[e.id];
                               if (item != null) widget.onOpenItem(item);
                             },
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
+                            child: compact
+                                ? Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         e.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
                                         style: tt.titleMedium?.copyWith(
                                           color: hero ? scheme.onPrimaryContainer : scheme.onSurface,
                                         ),
@@ -616,21 +620,55 @@ class M3SchedulePageState extends State<M3SchedulePage> {
                                           fontFeatures: M3Tokens.tabular,
                                         ),
                                       ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        live.compactText,
+                                        style: tt.headlineSmall?.copyWith(
+                                          color: live.isPast
+                                              ? scheme.onSurfaceVariant
+                                              : (hero ? scheme.onPrimaryContainer : scheme.primary),
+                                          fontFeatures: M3Tokens.tabular,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              e.title,
+                                              style: tt.titleMedium?.copyWith(
+                                                color: hero ? scheme.onPrimaryContainer : scheme.onSurface,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              '${formatIsoDate(live.target)} · ${calendarRoleLabel(e.role)}',
+                                              style: tt.bodySmall?.copyWith(
+                                                color: hero
+                                                    ? scheme.onPrimaryContainer.withValues(alpha: 0.78)
+                                                    : scheme.onSurfaceVariant,
+                                                fontFeatures: M3Tokens.tabular,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Text(
+                                        live.compactText,
+                                        style: tt.headlineSmall?.copyWith(
+                                          color: live.isPast
+                                              ? scheme.onSurfaceVariant
+                                              : (hero ? scheme.onPrimaryContainer : scheme.primary),
+                                          fontFeatures: M3Tokens.tabular,
+                                        ),
+                                      ),
                                     ],
                                   ),
-                                ),
-                                const SizedBox(width: 12),
-                                Text(
-                                  live.compactText,
-                                  style: tt.headlineSmall?.copyWith(
-                                    color: live.isPast
-                                        ? scheme.onSurfaceVariant
-                                        : (hero ? scheme.onPrimaryContainer : scheme.primary),
-                                    fontFeatures: M3Tokens.tabular,
-                                  ),
-                                ),
-                              ],
-                            ),
                           );
                         }(),
                       ],
@@ -736,34 +774,40 @@ class M3SchedulePageState extends State<M3SchedulePage> {
 
   Widget _buildYearView(BuildContext context, bool compact) {
     final tt = Theme.of(context).textTheme;
-    return GridView.builder(
-      padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 8, compact ? 16 : 28, M3Tokens.dockClearance),
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: compact ? 180 : 240,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 1.45,
-      ),
-      itemCount: 12,
-      itemBuilder: (ctx, i) {
-        final m = i + 1;
-        final isCur = _focus.year == DateTime.now().year && m == DateTime.now().month;
-        return M3ExpressiveCard(
-          color: isCur ? Theme.of(ctx).colorScheme.primaryContainer : null,
-          onTap: () => setState(() {
-            _focus = DateTime(_focus.year, m, 1);
-            _tab = M3ScheduleTab.month;
-          }),
-          child: Center(
-            child: Text(
-              shortMonthLabel(m),
-              style: tt.headlineSmall?.copyWith(
-                color: isCur ? Theme.of(ctx).colorScheme.onPrimaryContainer : null,
-              ),
-            ),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120),
+        child: GridView.builder(
+          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 8, compact ? 16 : 28, M3Tokens.dockClearance),
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: compact ? 180 : 240,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.45,
           ),
-        );
-      },
+          itemCount: 12,
+          itemBuilder: (ctx, i) {
+            final m = i + 1;
+            final isCur = _focus.year == DateTime.now().year && m == DateTime.now().month;
+            return M3ExpressiveCard(
+              color: isCur ? Theme.of(ctx).colorScheme.primaryContainer : null,
+              onTap: () => setState(() {
+                _focus = DateTime(_focus.year, m, 1);
+                _tab = M3ScheduleTab.month;
+              }),
+              child: Center(
+                child: Text(
+                  shortMonthLabel(m),
+                  style: tt.headlineSmall?.copyWith(
+                    color: isCur ? Theme.of(ctx).colorScheme.onPrimaryContainer : null,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }
@@ -786,6 +830,8 @@ class M3ScheduleEditorPage extends StatefulWidget {
 }
 
 class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
+  static const _stdCurrencies = ['CNY', 'USD', 'HKD', 'EUR', 'GBP', 'JPY', 'TWD'];
+
   late final CalendarEntry _orig = CalendarEntry.fromItem(widget.item) ??
       CalendarEntry(
         id: widget.item.id,
@@ -802,54 +848,119 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
   );
   late CalendarRole _role = _orig.role;
   late DateTime _start = _orig.startDate ?? dateOnly(DateTime.now());
+  late DateTime? _end = _orig.endDate;
+  late String? _startTime = _orig.startTime;
+  late String? _endTime = _orig.endTime;
   late bool _allDay = _orig.allDay;
   late bool _pinned = _orig.pinned;
-  late bool _countdownOn = _orig.count?.enabled ?? (_orig.role == CalendarRole.countdown);
+  late bool _countdownOn = _orig.countdownEnabled;
   late BillingCycle _cycle = _orig.billing?.cycle ?? BillingCycle.monthly;
-  late String _currency = _orig.billing?.currency ?? 'CNY';
+  late String _currency = (_orig.billing?.currency ?? 'CNY').toUpperCase();
+  Timer? _debounce;
   bool _dirty = false;
+  bool _closing = false;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _title.dispose();
     _notes.dispose();
     _amount.dispose();
     super.dispose();
   }
 
+  void _mark() {
+    _dirty = true;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted && !_closing) unawaited(flush());
+    });
+  }
+
+  static TimeOfDay _parseTod(String? hhmm, {int fallbackHour = 9}) {
+    if (hhmm != null) {
+      final parts = hhmm.split(':');
+      if (parts.length == 2) {
+        final h = int.tryParse(parts[0]);
+        final m = int.tryParse(parts[1]);
+        if (h != null && m != null && h >= 0 && h < 24 && m >= 0 && m < 60) {
+          return TimeOfDay(hour: h, minute: m);
+        }
+      }
+    }
+    return TimeOfDay(hour: fallbackHour, minute: 0);
+  }
+
+  static String _formatTod(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  CalendarEntry _buildCurrentEntry() {
+    final cleanTitle = _title.text.trim().isEmpty ? tr('未命名日程', 'Untitled') : _title.text.trim();
+    final cleanNotes = _notes.text.trim();
+    final parsedAmt = double.tryParse(_amount.text.trim());
+    final effectiveEnd = _role == CalendarRole.subscription
+        ? null
+        : (_end != null && _end!.isBefore(_start) ? _start : _end);
+    final baseCount = _orig.count ??
+        CountInfo(
+          enabled: _countdownOn,
+          mode: CountMode.countdown,
+          repeatYearly: _role == CalendarRole.important,
+          showAge: _role == CalendarRole.important,
+        );
+    final nextCount = baseCount.copyWith(enabled: _countdownOn);
+    final nextBilling = _role == CalendarRole.subscription
+        ? (_orig.billing ?? const BillingInfo()).copyWith(
+            cycle: _cycle,
+            amount: parsedAmt,
+            clearAmount: parsedAmt == null,
+            currency: _currency,
+          )
+        : null;
+    return _orig.copyWith(
+      title: cleanTitle,
+      role: _role,
+      startDate: _start,
+      endDate: effectiveEnd,
+      clearEnd: effectiveEnd == null,
+      allDay: _allDay,
+      startTime: _allDay ? null : _startTime,
+      clearStartTime: _allDay || _startTime == null,
+      endTime: _allDay ? null : _endTime,
+      clearEndTime: _allDay || _endTime == null,
+      pinned: _pinned,
+      notes: cleanNotes.isEmpty ? null : cleanNotes,
+      clearNotes: cleanNotes.isEmpty,
+      count: nextCount,
+      billing: nextBilling,
+      clearBilling: nextBilling == null,
+    );
+  }
+
   Future<void> flush() async {
+    _debounce?.cancel();
     if (!_dirty) return;
     _dirty = false;
-    final parsedAmt = double.tryParse(_amount.text.trim());
-    final payload = <String, dynamic>{
-      'title': _title.text.trim().isEmpty ? tr('未命名日程', 'Untitled') : _title.text.trim(),
-      'role': calendarRoleWire(_role),
-      'start_date': formatIsoDate(_start),
-      if (_role != CalendarRole.subscription) 'end_date': formatIsoDate(_start),
-      'all_day': _allDay,
-      'timezone': _orig.timezone,
-      'pinned': _pinned,
-      'notes': _notes.text.trim(),
-      'count': _countdownOn
-          ? CountInfo(enabled: true, mode: CountMode.countdown, repeatYearly: _role == CalendarRole.important).toJson()
-          : const CountInfo(enabled: false).toJson(),
-      if (_role == CalendarRole.subscription)
-        'billing': BillingInfo(
-          cycle: _cycle,
-          amount: parsedAmt,
-          currency: _currency,
-          status: _orig.billing?.status ?? BillingStatus.active,
-        ).toJson(),
-    };
+    final entry = _buildCurrentEntry();
+    final payload = entry.toPayload();
+    payload['title'] = entry.title;
+    payload['text'] = entry.title;
+    payload['notes'] = entry.notes;
+    payload['end_date'] = entry.endDate == null ? null : formatIsoDate(entry.endDate!);
+    if (entry.billing == null) payload['billing'] = null;
     await widget.sync.enqueueUpdate(widget.item.id, payload: payload);
   }
 
   Future<void> close() async {
+    if (_closing) return;
+    _closing = true;
+    _debounce?.cancel();
     await flush();
     if (mounted) widget.onClose();
   }
 
   Future<void> _delete() async {
+    if (_closing) return;
     final ok = await showM3ConfirmDialog(
       context: context,
       icon: Icons.delete_outline_rounded,
@@ -858,7 +969,9 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
       message: context.t('确定要将这条日程移入回收站吗？', 'Move this schedule item to Trash?'),
       confirmLabel: context.t('移入回收站', 'Move to Trash'),
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || _closing) return;
+    _closing = true;
+    _debounce?.cancel();
     _dirty = false;
     await widget.sync.trashItem(widget.item.id);
     if (mounted) widget.onClose();
@@ -868,15 +981,11 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final previewEntry = CalendarEntry(
-      id: _orig.id,
-      title: _title.text,
-      role: _role,
-      startDate: _start,
-      allDay: _allDay,
-      timezone: _orig.timezone,
-      count: CountInfo(enabled: _countdownOn, mode: CountMode.countdown),
-    );
+    final previewEntry = _buildCurrentEntry();
+    final currencies = <String>[
+      ..._stdCurrencies,
+      if (!_stdCurrencies.contains(_currency)) _currency,
+    ];
 
     return Scaffold(
       key: const Key('m3ScheduleEditor'),
@@ -899,7 +1008,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
             icon: Icon(_pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: _pinned ? scheme.primary : null),
             onPressed: () => setState(() {
               _pinned = !_pinned;
-              _dirty = true;
+              _mark();
             }),
           ),
           IconButton(
@@ -925,7 +1034,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                     onSelectionChanged: (s) => setState(() {
                       _role = s.first;
                       if (_role == CalendarRole.countdown) _countdownOn = true;
-                      _dirty = true;
+                      _mark();
                     }),
                     segments: [
                       ButtonSegment(value: CalendarRole.event, label: Text(context.t('日程', 'Event'))),
@@ -940,7 +1049,10 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                       children: [
                         TextField(
                           controller: _title,
-                          onChanged: (_) => _dirty = true,
+                          onChanged: (_) {
+                            _mark();
+                            if (_countdownOn) setState(() {});
+                          },
                           style: tt.headlineSmall,
                           decoration: InputDecoration(
                             hintText: context.t('输入标题…', 'Title…'),
@@ -954,7 +1066,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                         const SizedBox(height: 8),
                         TextField(
                           controller: _notes,
-                          onChanged: (_) => _dirty = true,
+                          onChanged: (_) => _mark(),
                           maxLines: null,
                           minLines: 2,
                           decoration: InputDecoration(
@@ -975,7 +1087,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                     children: [
                       ListTile(
                         leading: const Icon(Icons.calendar_today_outlined),
-                        title: Text(context.t('日期', 'Date')),
+                        title: Text(_role == CalendarRole.subscription ? context.t('起算日期', 'Start date') : context.t('开始日期', 'Start date')),
                         subtitle: Text(formatIsoDate(_start)),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () async {
@@ -986,22 +1098,101 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                             lastDate: DateTime(2100),
                           );
                           if (picked != null && mounted) {
+                            final nextStart = dateOnly(picked);
+                            final delta = daysBetween(_start, nextStart);
                             setState(() {
-                              _start = dateOnly(picked);
-                              _dirty = true;
+                              _start = nextStart;
+                              if (_end != null) _end = addDays(_end!, delta);
+                              _mark();
                             });
                           }
                         },
                       ),
+                      if (_role != CalendarRole.subscription)
+                        ListTile(
+                          leading: const Icon(Icons.event_outlined),
+                          title: Text(context.t('结束日期', 'End date')),
+                          subtitle: Text(_end == null ? formatIsoDate(_start) : formatIsoDate(_end!)),
+                          trailing: (_end != null && !sameDay(_end!, _start))
+                              ? IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  onPressed: () => setState(() {
+                                    _end = _start;
+                                    _mark();
+                                  }),
+                                )
+                              : const Icon(Icons.chevron_right_rounded),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: (_end != null && !_end!.isBefore(_start)) ? _end! : _start,
+                              firstDate: _start,
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked != null && mounted) {
+                              setState(() {
+                                _end = dateOnly(picked);
+                                _mark();
+                              });
+                            }
+                          },
+                        ),
                       SwitchListTile(
                         secondary: const Icon(Icons.wb_sunny_outlined),
                         title: Text(context.t('全天', 'All day')),
                         value: _allDay,
                         onChanged: (v) => setState(() {
                           _allDay = v;
-                          _dirty = true;
+                          if (!v && _startTime == null) _startTime = '09:00';
+                          _mark();
                         }),
                       ),
+                      if (!_allDay) ...[
+                        ListTile(
+                          leading: const Icon(Icons.schedule_rounded),
+                          title: Text(context.t('开始时间', 'Start time')),
+                          subtitle: Text(_startTime ?? '09:00'),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime: _parseTod(_startTime, fallbackHour: 9),
+                            );
+                            if (picked != null && mounted) {
+                              setState(() {
+                                _startTime = _formatTod(picked);
+                                _mark();
+                              });
+                            }
+                          },
+                        ),
+                        ListTile(
+                          leading: const Icon(Icons.access_time_filled_outlined),
+                          title: Text(context.t('结束时间', 'End time')),
+                          subtitle: Text(_endTime ?? context.t('未设置', 'None')),
+                          trailing: _endTime == null
+                              ? const Icon(Icons.chevron_right_rounded)
+                              : IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  onPressed: () => setState(() {
+                                    _endTime = null;
+                                    _mark();
+                                  }),
+                                ),
+                          onTap: () async {
+                            final picked = await showTimePicker(
+                              context: context,
+                              initialTime: _parseTod(_endTime ?? _startTime, fallbackHour: 10),
+                            );
+                            if (picked != null && mounted) {
+                              setState(() {
+                                _endTime = _formatTod(picked);
+                                _mark();
+                              });
+                            }
+                          },
+                        ),
+                      ],
                       SwitchListTile(
                         secondary: const Icon(Icons.timer_outlined),
                         title: Text(context.t('开启倒计时', 'Enable countdown')),
@@ -1009,7 +1200,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                         value: _countdownOn,
                         onChanged: (v) => setState(() {
                           _countdownOn = v;
-                          _dirty = true;
+                          _mark();
                         }),
                       ),
                       if (_countdownOn) CountdownEditorPreview(entry: previewEntry),
@@ -1028,7 +1219,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                                 child: TextField(
                                   controller: _amount,
                                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  onChanged: (_) => _dirty = true,
+                                  onChanged: (_) => _mark(),
                                   decoration: InputDecoration(
                                     labelText: context.t('金额', 'Amount'),
                                     prefixIcon: const Icon(Icons.payments_outlined),
@@ -1038,17 +1229,25 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                               const SizedBox(width: 12),
                               DropdownButton<String>(
                                 value: _currency,
-                                items: const [
-                                  DropdownMenuItem(value: 'CNY', child: Text('CNY ¥')),
-                                  DropdownMenuItem(value: 'USD', child: Text('USD \$')),
-                                  DropdownMenuItem(value: 'HKD', child: Text('HKD')),
-                                  DropdownMenuItem(value: 'EUR', child: Text('EUR €')),
+                                items: [
+                                  for (final code in currencies)
+                                    DropdownMenuItem(
+                                      value: code,
+                                      child: Text(switch (code) {
+                                        'CNY' => 'CNY ¥',
+                                        'USD' => 'USD \$',
+                                        'EUR' => 'EUR €',
+                                        'GBP' => 'GBP £',
+                                        'JPY' => 'JPY ¥',
+                                        _ => code,
+                                      }),
+                                    ),
                                 ],
                                 onChanged: (v) {
                                   if (v != null) {
                                     setState(() {
                                       _currency = v;
-                                      _dirty = true;
+                                      _mark();
                                     });
                                   }
                                 },
@@ -1068,7 +1267,7 @@ class M3ScheduleEditorPageState extends State<M3ScheduleEditorPage> {
                                   selected: _cycle == c,
                                   onSelected: (_) => setState(() {
                                     _cycle = c;
-                                    _dirty = true;
+                                    _mark();
                                   }),
                                 ),
                             ],

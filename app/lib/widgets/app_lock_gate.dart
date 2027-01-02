@@ -12,17 +12,25 @@ import 'ui.dart';
 /// Covers the app with an opaque lock screen until the PIN is entered, at
 /// start and whenever the app comes back from the background.
 class AppLockGate extends StatefulWidget {
-  const AppLockGate({super.key, required this.lock, required this.child});
+  const AppLockGate({
+    super.key,
+    required this.lock,
+    required this.child,
+    this.initiallyLocked,
+    this.onLockChanged,
+  });
 
   final AppLock lock;
   final Widget child;
+  final bool? initiallyLocked;
+  final ValueChanged<bool>? onLockChanged;
 
   @override
   State<AppLockGate> createState() => AppLockGateState();
 }
 
 class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
-  late bool _locked = widget.lock.enabled;
+  late bool _locked = widget.initiallyLocked ?? widget.lock.enabled;
   final _pin = TextEditingController();
   String? _error;
   bool _checking = false;
@@ -43,7 +51,10 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
-      if (widget.lock.enabled && !_locked) setState(() => _locked = true);
+      if (widget.lock.enabled && !_locked) {
+        setState(() => _locked = true);
+        widget.onLockChanged?.call(true);
+      }
     }
   }
 
@@ -60,6 +71,7 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         _pin.clear();
       }
     });
+    if (ok) widget.onLockChanged?.call(false);
   }
 
   @override
@@ -67,7 +79,13 @@ class AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     final colors = AppColors.ofContext(context);
     return Stack(
       children: [
-        widget.child,
+        ExcludeSemantics(
+          excluding: _locked,
+          child: AbsorbPointer(
+            absorbing: _locked,
+            child: widget.child,
+          ),
+        ),
         if (_locked)
           Positioned.fill(
             child: Material(

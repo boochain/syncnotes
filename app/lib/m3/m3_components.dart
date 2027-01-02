@@ -70,23 +70,30 @@ class M3FrostedSurface extends StatelessWidget {
         borderRadius: radius,
         border: resolvedBorder,
       ),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
+      ),
     );
 
     if (!blurOn) {
-      return DecoratedBox(
-        decoration: BoxDecoration(borderRadius: radius, boxShadow: resolvedShadows),
-        child: ClipRRect(borderRadius: radius, child: inner),
+      return RepaintBoundary(
+        child: DecoratedBox(
+          decoration: BoxDecoration(borderRadius: radius, boxShadow: resolvedShadows),
+          child: ClipRRect(borderRadius: radius, child: inner),
+        ),
       );
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: radius, boxShadow: resolvedShadows),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-          child: inner,
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(borderRadius: radius, boxShadow: resolvedShadows),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: inner,
+          ),
         ),
       ),
     );
@@ -273,7 +280,10 @@ class M3EmptyState extends StatelessWidget {
 String m3RelativeTime(DateTime dt, {DateTime? now}) {
   final ref = now ?? DateTime.now();
   final diff = ref.difference(dt);
-  if (diff.inSeconds < 60) return tr('刚刚', 'Just now');
+  if (diff.inSeconds.abs() < 60) return tr('刚刚', 'Just now');
+  if (diff.isNegative) {
+    return dt.year == ref.year ? '${dt.month}/${dt.day}' : '${dt.year}/${dt.month}/${dt.day}';
+  }
   if (diff.inMinutes < 60) return tr('${diff.inMinutes} 分钟前', '${diff.inMinutes}m ago');
   if (diff.inHours < 24 && dt.day == ref.day) {
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
@@ -295,22 +305,28 @@ class M3SyncPill extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = scheme.brightness == Brightness.dark;
     final status = sync.status;
-    final dotColor = switch (status) {
-      SyncStatus.online => dark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
-      SyncStatus.connecting || SyncStatus.syncing => scheme.primary,
-      SyncStatus.offline => scheme.error,
-      SyncStatus.signedOut => scheme.onSurfaceVariant,
-    };
-    final label = switch (status) {
-      SyncStatus.online => context.t('已同步', 'Synced'),
-      SyncStatus.connecting => context.t('连接中', 'Connecting'),
-      SyncStatus.syncing => context.t('同步中', 'Syncing'),
-      SyncStatus.offline => context.t('离线 · 点此重连', 'Offline · Tap to reconnect'),
-      SyncStatus.signedOut => context.t('未登录', 'Signed out'),
-    };
-    final busy = status == SyncStatus.connecting || status == SyncStatus.syncing;
+    final expired = sync.authExpired;
+    final dotColor = expired
+        ? scheme.error
+        : switch (status) {
+            SyncStatus.online => dark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
+            SyncStatus.connecting || SyncStatus.syncing => scheme.primary,
+            SyncStatus.offline => scheme.error,
+            SyncStatus.signedOut => scheme.onSurfaceVariant,
+          };
+    final label = expired
+        ? context.t('登录过期', 'Sign in again')
+        : switch (status) {
+            SyncStatus.online => context.t('已同步', 'Synced'),
+            SyncStatus.connecting => context.t('连接中', 'Connecting'),
+            SyncStatus.syncing => context.t('同步中', 'Syncing'),
+            SyncStatus.offline => context.t('离线 · 点此重连', 'Offline · Tap to reconnect'),
+            SyncStatus.signedOut => context.t('未登录', 'Signed out'),
+          };
+    final busy = !expired && (status == SyncStatus.connecting || status == SyncStatus.syncing);
+    final isAlert = expired || status == SyncStatus.offline;
     return Material(
-      color: status == SyncStatus.offline
+      color: isAlert
           ? scheme.errorContainer.withValues(alpha: 0.72)
           : scheme.surfaceContainerHighest.withValues(alpha: 0.72),
       borderRadius: BorderRadius.circular(M3Tokens.rPill),
@@ -320,7 +336,9 @@ class M3SyncPill extends StatelessWidget {
         onTap: busy
             ? null
             : () {
-                if (status == SyncStatus.offline) {
+                if (expired) {
+                  sync.logout();
+                } else if (status == SyncStatus.offline) {
                   sync.reconnect(manual: true);
                 } else {
                   sync.syncNow();
@@ -345,11 +363,11 @@ class M3SyncPill extends StatelessWidget {
                 ),
               const SizedBox(width: 7),
               OpticalText(
-                compact && status == SyncStatus.offline ? context.t('重连', 'Retry') : label,
+                compact && status == SyncStatus.offline && !expired ? context.t('重连', 'Retry') : label,
                 softWrap: false,
                 overflow: TextOverflow.visible,
                 style: (Theme.of(context).textTheme.labelMedium ?? const TextStyle(fontSize: 12.5)).copyWith(
-                  color: status == SyncStatus.offline ? scheme.onErrorContainer : scheme.onSurfaceVariant,
+                  color: isAlert ? scheme.onErrorContainer : scheme.onSurfaceVariant,
                   height: 1.2,
                 ),
               ),
@@ -545,9 +563,7 @@ class _M3WorkspaceSearchDialogState extends State<_M3WorkspaceSearchDialog> {
         .where((i) => i.lifecycle == Lifecycle.active && i.type != 'profile' && i.type != 'block' && !isTemplate(i))
         .where((i) {
           if (q.isEmpty) return true;
-          return i.displayTitle.toLowerCase().contains(q) ||
-              i.bodyText.toLowerCase().contains(q) ||
-              (i.fileName?.toLowerCase().contains(q) ?? false);
+          return matchesQuery(i, q) || blockTextMatches(i, widget.sync.items, q);
         })
         .toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));

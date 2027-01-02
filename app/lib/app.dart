@@ -84,6 +84,14 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   bool _booting = false;
   bool _fgsUp = false;
   bool? _signedIn;
+  bool? _appLockLocked;
+  int _wallpaperRevision = 0;
+
+  void notifyWallpaperChanged() {
+    if (mounted) setState(() => _wallpaperRevision++);
+  }
+
+  int get wallpaperRevision => _wallpaperRevision;
 
   ThemeMode get themeMode => _mode;
   AppFontPreset get fontPreset => _fontPreset;
@@ -167,7 +175,9 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     AppI18n.current = AppLang.zh;
     if (widget.controller != null) {
       controller = widget.controller;
+      controller!.addListener(_onSessionChanged);
       _loadTheme(controller!.prefs);
+      _onSessionChanged();
     } else if (widget.prefs != null) {
       _loadTheme(widget.prefs!);
       if (widget.requireAuth) {
@@ -180,6 +190,20 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant SyncNotesApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller?.removeListener(_onSessionChanged);
+      controller = widget.controller;
+      controller?.addListener(_onSessionChanged);
+      if (controller != null) {
+        _loadTheme(controller!.prefs);
+        _onSessionChanged();
+      }
+    }
+  }
+
   Future<void> _boot() async {
     final prefs = widget.prefs ?? await SharedPreferences.getInstance();
     final c = SyncController(prefs: prefs, httpClient: widget.httpClient, pollInterval: widget.pollInterval);
@@ -188,6 +212,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
       c.dispose();
       return;
     }
+    c.addListener(_onSessionChanged);
     setState(() {
       controller = c;
       _booting = false;
@@ -229,6 +254,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
 
   @override
   void dispose() {
+    controller?.removeListener(_onSessionChanged);
     if (widget.controller == null) {
       controller?.dispose();
     }
@@ -255,7 +281,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
           : buildAppTheme(Brightness.dark),
       themeMode: _mode,
       locale: AppI18n.flutterLocale,
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en_US'), Locale('en')],
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US'), Locale('en')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
@@ -268,11 +294,26 @@ class SyncNotesAppState extends State<SyncNotesApp> {
             unawaited(DesktopShell.instance.syncWindowTheme(brightness));
           });
         }
-        final inner = lockPrefs == null
-            ? (child ?? const SizedBox.shrink())
-            : (isM3
-                ? M3AppLockGate(lock: AppLock(lockPrefs), child: child ?? const SizedBox.shrink())
-                : AppLockGate(lock: AppLock(lockPrefs), child: child ?? const SizedBox.shrink()));
+        final Widget inner;
+        if (lockPrefs == null) {
+          inner = child ?? const SizedBox.shrink();
+        } else {
+          final appLock = AppLock(lockPrefs);
+          final initialLock = _appLockLocked ?? appLock.enabled;
+          inner = isM3
+              ? M3AppLockGate(
+                  lock: appLock,
+                  initiallyLocked: initialLock,
+                  onLockChanged: (locked) => _appLockLocked = locked,
+                  child: child ?? const SizedBox.shrink(),
+                )
+              : AppLockGate(
+                  lock: appLock,
+                  initiallyLocked: initialLock,
+                  onLockChanged: (locked) => _appLockLocked = locked,
+                  child: child ?? const SizedBox.shrink(),
+                );
+        }
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: isM3
               ? m3SystemOverlayFor(brightness)
@@ -282,22 +323,25 @@ class SyncNotesAppState extends State<SyncNotesApp> {
       },
       home: home,
     );
-    Widget rooted = M3ConfigScope(
-      frostedEnabled: _m3Frosted,
-      seed: _m3Seed,
-      child: AppPreferencesScope(
-        lang: lang,
-        localeMode: _localeMode,
-        fontKey: fontPresetWire(_fontPreset),
-        child: controller == null ? materialApp : AppScope(controller: controller!, child: materialApp),
-      ),
+    Widget rooted = AppPreferencesScope(
+      lang: lang,
+      localeMode: _localeMode,
+      fontKey: fontPresetWire(_fontPreset),
+      child: controller == null ? materialApp : AppScope(controller: controller!, child: materialApp),
     );
+    if (isM3) {
+      rooted = M3ConfigScope(
+        frostedEnabled: _m3Frosted,
+        seed: _m3Seed,
+        child: rooted,
+      );
+    }
     return rooted;
   }
 
   Widget _home(bool isM3) {
     if (!widget.requireAuth) return isM3 ? const M3WorkspaceShell() : const AppShell();
-    if (_booting || controller == null || !controller!.ready) {
+    if (_booting || controller == null) {
       return Builder(
         builder: (context) => Scaffold(
           key: const Key('bootSplash'),
@@ -311,7 +355,15 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     return ListenableBuilder(
       listenable: controller!,
       builder: (context, _) {
-        _onSessionChanged();
+        if (!controller!.ready) {
+          return Scaffold(
+            key: const Key('bootSplash'),
+            backgroundColor: isM3
+                ? Theme.of(context).colorScheme.surfaceContainerLow
+                : AppColors.ofContext(context).canvas,
+            body: const Center(child: CircularProgressIndicator()),
+          );
+        }
         if (!controller!.signedIn) {
           return isM3 ? M3AuthPage(controller: controller!) : LoginPage(controller: controller!);
         }

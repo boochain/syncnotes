@@ -18,6 +18,7 @@ import '../../tasks/lists.dart';
 import '../../tasks/model.dart';
 import '../../tasks/progress.dart';
 import '../../widgets/countdown_widgets.dart';
+import '../../widgets/ui.dart';
 import '../m3_components.dart';
 import '../m3_theme.dart';
 import 'm3_schedule_page.dart';
@@ -36,7 +37,7 @@ class M3TodayPage extends StatelessWidget {
     required this.onOpenTask,
     required this.onOpenCalendar,
     required this.onQuickCreate,
-    required this.onOpenSearch,
+    this.onOpenSearch,
   });
 
   final void Function(M3ScheduleTab tab) onOpenSchedule;
@@ -47,7 +48,7 @@ class M3TodayPage extends StatelessWidget {
   final void Function(Item task) onOpenTask;
   final void Function(Item item) onOpenCalendar;
   final VoidCallback onQuickCreate;
-  final VoidCallback onOpenSearch;
+  final VoidCallback? onOpenSearch;
 
   String _dateLine(DateTime now) {
     if (AppI18n.isEn) {
@@ -270,80 +271,90 @@ class M3TodayPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               LiveCountdownTicker(
-                builder: (ctx, tickNow) => SizedBox(
-                  height: 124,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: countdowns.take(6).length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
-                    itemBuilder: (ctx, i) {
-                      final entry = countdowns[i];
-                      final live = liveCountdown(entry, tickNow);
-                      if (live == null) return const SizedBox.shrink();
-                      final isHero = i == 0 && !live.isPast;
-                      final bg = isHero
-                          ? scheme.primaryContainer
-                          : (scheme.brightness == Brightness.dark
-                              ? scheme.surfaceContainerHigh
-                              : scheme.surfaceContainerLowest);
-                      final fg = isHero ? scheme.onPrimaryContainer : scheme.onSurface;
-                      final sub = isHero
-                          ? scheme.onPrimaryContainer.withValues(alpha: 0.78)
-                          : scheme.onSurfaceVariant;
-                      return SizedBox(
-                        width: compact ? 296 : 328,
-                        child: M3ExpressiveCard(
-                          color: bg,
-                          padding: const EdgeInsets.all(18),
-                          onTap: () {
-                            final item = sync?.items[entry.id];
-                            if (item != null) onOpenCalendar(item);
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      entry.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: tt.titleSmall?.copyWith(color: fg),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    formatIsoDate(live.target),
-                                    style: tt.labelSmall?.copyWith(
-                                      color: sub,
-                                      fontFeatures: M3Tokens.tabular,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  live.compactText,
-                                  maxLines: 1,
-                                  style: tt.headlineMedium?.copyWith(
-                                    color: live.isPast ? sub : (isHero ? fg : scheme.primary),
-                                    fontFeatures: M3Tokens.tabular,
+                builder: (ctx, tickNow) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < countdowns.take(6).length; i++) ...[
+                          if (i > 0) const SizedBox(width: 12),
+                          () {
+                            final entry = countdowns[i];
+                            final live = liveCountdown(entry, tickNow);
+                            if (live == null) return const SizedBox.shrink();
+                            final isHero = i == 0 && !live.isPast;
+                            final bg = isHero
+                                ? scheme.primaryContainer
+                                : (scheme.brightness == Brightness.dark
+                                    ? scheme.surfaceContainerHigh
+                                    : scheme.surfaceContainerLowest);
+                            final fg = isHero ? scheme.onPrimaryContainer : scheme.onSurface;
+                            final sub = isHero
+                                ? scheme.onPrimaryContainer.withValues(alpha: 0.78)
+                                : scheme.onSurfaceVariant;
+                            return SizedBox(
+                              width: compact ? 296 : 328,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(minHeight: 124),
+                                child: M3ExpressiveCard(
+                                  color: bg,
+                                  padding: const EdgeInsets.all(18),
+                                  onTap: () {
+                                    final item = sync?.items[entry.id];
+                                    if (item != null) onOpenCalendar(item);
+                                  },
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              entry.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: tt.titleSmall?.copyWith(color: fg),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            formatIsoDate(live.target),
+                                            style: tt.labelSmall?.copyWith(
+                                              color: sub,
+                                              fontFeatures: M3Tokens.tabular,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          live.compactText,
+                                          maxLines: 1,
+                                          style: tt.headlineMedium?.copyWith(
+                                            color: live.isPast ? sub : (isHero ? fg : scheme.primary),
+                                            fontFeatures: M3Tokens.tabular,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        calendarRoleLabel(entry.role),
+                                        style: tt.labelSmall?.copyWith(color: sub),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                              Text(
-                                calendarRoleLabel(entry.role),
-                                style: tt.labelSmall?.copyWith(color: sub),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+                            );
+                          }(),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -428,7 +439,10 @@ class M3TodayPage extends StatelessWidget {
             title: context.t('周期订阅', 'Subscriptions'),
             badge: subTotals.isEmpty
                 ? null
-                : '${formatMoney(subTotals.first.monthlyAverage, subTotals.first.currency)}/${tr('月', 'mo')}',
+                : subTotals
+                    .take(2)
+                    .map((t) => '${formatMoney(t.monthlyAverage, t.currency)}/${tr('月', 'mo')}')
+                    .join(' · '),
             actionLabel: context.t('账本', 'Ledger'),
             onAction: () => onOpenSchedule(M3ScheduleTab.subscriptions),
           ),
@@ -674,10 +688,13 @@ class _MetricChip extends StatelessWidget {
             children: [
               Icon(icon, size: 16, color: alert ? scheme.onErrorContainer : scheme.primary),
               const SizedBox(width: 7),
-              Text(
+              OpticalText(
                 label,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                softWrap: false,
+                overflow: TextOverflow.visible,
+                style: (Theme.of(context).textTheme.labelLarge ?? const TextStyle(fontSize: 14)).copyWith(
                   color: fg,
+                  height: 1.2,
                   fontFeatures: M3Tokens.tabular,
                 ),
               ),
@@ -734,10 +751,13 @@ class _CardHead extends StatelessWidget {
                     color: scheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(M3Tokens.rPill),
                   ),
-                  child: Text(
+                  child: OpticalText(
                     badge!,
-                    style: tt.labelSmall?.copyWith(
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
+                    style: (tt.labelSmall ?? const TextStyle(fontSize: 12)).copyWith(
                       color: scheme.onSurfaceVariant,
+                      height: 1.15,
                       fontFeatures: M3Tokens.tabular,
                     ),
                   ),

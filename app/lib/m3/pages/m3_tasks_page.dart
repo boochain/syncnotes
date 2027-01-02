@@ -53,6 +53,7 @@ class M3TasksPageState extends State<M3TasksPage> {
     SmartList.upcoming,
     SmartList.overdue,
     SmartList.inProgress,
+    SmartList.atRisk,
     SmartList.incomplete,
     SmartList.milestone,
     SmartList.done,
@@ -76,6 +77,7 @@ class M3TasksPageState extends State<M3TasksPage> {
 
   Future<void> _toggle(SyncController sync, TaskRecord task) async {
     final wasDone = task.isDone;
+    final prevPayload = Map<String, dynamic>.from(sync.items[task.id]?.payload ?? task.toPayload());
     await applyTaskStatus(sync, task.id, wasDone ? TaskStatus.todo : TaskStatus.done);
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -91,7 +93,7 @@ class M3TasksPageState extends State<M3TasksPage> {
         ),
         action: SnackBarAction(
           label: context.t('撤销', 'Undo'),
-          onPressed: () => applyTaskStatus(sync, task.id, wasDone ? TaskStatus.done : TaskStatus.todo),
+          onPressed: () => unawaited(sync.enqueueUpdate(task.id, payload: prevPayload)),
         ),
       ),
     );
@@ -168,10 +170,12 @@ class M3TasksPageState extends State<M3TasksPage> {
                             child: Text(ctx.isEn ? 'By ${taskSortLabel(s)}' : '按${taskSortLabel(s)}'),
                           ),
                       ],
-                      child: IgnorePointer(
-                        child: IconButton.filledTonal(
-                          onPressed: () {},
-                          icon: const Icon(Icons.sort_rounded, size: 19),
+                      child: ExcludeFocus(
+                        child: IgnorePointer(
+                          child: IconButton.filledTonal(
+                            onPressed: () {},
+                            icon: const Icon(Icons.sort_rounded, size: 19),
+                          ),
                         ),
                       ),
                     ),
@@ -591,14 +595,17 @@ class M3TaskEditorPage extends StatefulWidget {
 }
 
 class M3TaskEditorPageState extends State<M3TaskEditorPage> {
-  late final TaskRecord _task = TaskRecord.fromItem(widget.item);
+  late TaskRecord _task = TaskRecord.fromItem(widget.item);
   late final TextEditingController _title = TextEditingController(text: _task.title);
   late final TextEditingController _notes = TextEditingController(text: _task.notes);
   final _subCtl = TextEditingController();
+  Timer? _debounce;
   bool _dirty = false;
+  bool _closing = false;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _title.dispose();
     _notes.dispose();
     _subCtl.dispose();
@@ -606,6 +613,7 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
   }
 
   Future<void> flush() async {
+    _debounce?.cancel();
     if (!_dirty) return;
     _dirty = false;
     _task.title = _title.text.trim();
@@ -614,11 +622,30 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
   }
 
   Future<void> close() async {
+    if (_closing) return;
+    _closing = true;
+    _debounce?.cancel();
     await flush();
     if (mounted) widget.onClose();
   }
 
-  void _mark() => _dirty = true;
+  void _mark() {
+    _dirty = true;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted && !_closing) unawaited(flush());
+    });
+  }
+
+  Future<void> _toggleComplete() async {
+    await flush();
+    final nextStatus = _task.isDone ? TaskStatus.todo : TaskStatus.done;
+    await applyTaskStatus(widget.sync, widget.item.id, nextStatus);
+    final fresh = widget.sync.items[widget.item.id];
+    if (mounted && fresh != null) {
+      setState(() => _task = TaskRecord.fromItem(fresh));
+    }
+  }
 
   void _addSubtask() {
     final text = _subCtl.text.trim();
@@ -637,6 +664,7 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
   }
 
   Future<void> _deleteTask() async {
+    if (_closing) return;
     final ok = await showM3ConfirmDialog(
       context: context,
       icon: Icons.delete_outline_rounded,
@@ -645,7 +673,9 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
       message: context.t('确定要将此任务移入回收站吗？', 'Move this task to Trash?'),
       confirmLabel: context.t('移入回收站', 'Move to Trash'),
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || _closing) return;
+    _closing = true;
+    _debounce?.cancel();
     _dirty = false;
     await widget.sync.trashItem(widget.item.id);
     if (mounted) widget.onClose();
@@ -668,13 +698,7 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
         title: Text(context.t('任务详情', 'Task Details')),
         actions: [
           FilledButton.tonalIcon(
-            onPressed: () {
-              setState(() {
-                _task.status = _task.isDone ? TaskStatus.todo : TaskStatus.done;
-                _mark();
-              });
-              unawaited(flush());
-            },
+            onPressed: () => unawaited(_toggleComplete()),
             icon: Icon(_task.isDone ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 18),
             label: Text(_task.isDone ? context.t('已完成', 'Done') : context.t('标为完成', 'Complete')),
           ),
@@ -758,8 +782,11 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
                           );
                           if (picked != null && mounted) {
                             setState(() {
-                              _task.dueAt = dateOnly(picked).millisecondsSinceEpoch;
-                              _task.allDay = true;
+                              final nextDue = (!_task.allDay && dueDate != null)
+                                  ? DateTime(picked.year, picked.month, picked.day, dueDate.hour, dueDate.minute)
+                                  : dateOnly(picked);
+                              _task.dueAt = nextDue.millisecondsSinceEpoch;
+                              if (dueDate == null) _task.allDay = true;
                               _mark();
                             });
                           }
@@ -810,13 +837,7 @@ class M3TaskEditorPageState extends State<M3TaskEditorPage> {
                           leading: Checkbox(
                             value: _task.items[i].done,
                             onChanged: (v) => setState(() {
-                              _task.items[i] = ProgressItem(
-                                id: _task.items[i].id,
-                                title: _task.items[i].title,
-                                weight: _task.items[i].weight,
-                                kind: _task.items[i].kind,
-                                done: v == true,
-                              );
+                              _task.items[i] = _task.items[i].copy()..done = v == true;
                               _mark();
                             }),
                           ),

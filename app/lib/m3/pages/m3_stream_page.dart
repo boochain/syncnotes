@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../l10n/strings.dart';
 import '../../pages/inbox_actions.dart';
+import '../../pages/trash_page.dart';
 import '../../platform/save_file.dart';
 import '../../sync/controller.dart';
 import '../../sync/inbox.dart';
@@ -31,18 +32,82 @@ class M3StreamPage extends StatefulWidget {
   final void Function(Item task) onOpenTask;
 
   @override
-  State<M3StreamPage> createState() => _M3StreamPageState();
+  State<M3StreamPage> createState() => M3StreamPageState();
 }
 
-class _M3StreamPageState extends State<M3StreamPage> {
+enum _MessageEditKind { save, trash }
+
+class _MessageEditResult {
+  const _MessageEditResult(this.kind, [this.text]);
+  final _MessageEditKind kind;
+  final String? text;
+}
+
+enum _FileSheetAction { download, saveAs, open, reupload }
+
+class M3StreamPageState extends State<M3StreamPage> {
   _StreamFilter _filter = _StreamFilter.all;
   String? _folderId;
   bool _gridView = false;
+  bool _mobileSearchOpen = false;
   bool _sending = false;
   String _query = '';
   final _searchCtl = TextEditingController();
   final _captureCtl = TextEditingController();
   final _captureFocus = FocusNode();
+
+  String? _effectiveFolderId(SyncController? sync) {
+    final id = _folderId;
+    if (id == null || sync == null) return null;
+    final folder = sync.items[id];
+    if (folder == null || folder.lifecycle != Lifecycle.active || !folder.isFolder) {
+      return null;
+    }
+    return id;
+  }
+
+  /// Handles Back navigation inside Stream (popping current folder or closing
+  /// compact search). Returns true when handled.
+  bool handleBack() {
+    if (!mounted) return false;
+    final sync = AppScope.maybeOf(context);
+    final curId = _effectiveFolderId(sync);
+    if (curId != null) {
+      final parentId = sync?.items[curId]?.parentId;
+      final parentItem = parentId == null ? null : sync?.items[parentId];
+      final validParent = parentItem != null && parentItem.lifecycle == Lifecycle.active && parentItem.isFolder
+          ? parentItem.id
+          : null;
+      setState(() => _folderId = validParent);
+      return true;
+    }
+    if (_mobileSearchOpen || _query.isNotEmpty) {
+      setState(() {
+        _mobileSearchOpen = false;
+        _searchCtl.clear();
+        _query = '';
+      });
+      return true;
+    }
+    return false;
+  }
+
+  /// Opens a stream item selected from global search.
+  void openSearchResult(Item item) {
+    final sync = AppScope.maybeOf(context);
+    if (sync == null || !mounted) return;
+    if (item.isFolder) {
+      setState(() => _folderId = item.id);
+    } else if (item.isNoteLike) {
+      widget.onOpenNote(item);
+    } else if (TaskRecord.isTaskItem(item)) {
+      widget.onOpenTask(item);
+    } else if (item.isFile) {
+      unawaited(_showFileSheet(sync, item));
+    } else {
+      unawaited(_showMessageSheet(sync, item));
+    }
+  }
 
   @override
   void dispose() {
@@ -55,11 +120,17 @@ class _M3StreamPageState extends State<M3StreamPage> {
   Future<void> _sendQuickMessage(SyncController sync) async {
     final text = _captureCtl.text.trim();
     if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    final parentId = _effectiveFolderId(sync);
+    setState(() {
+      _sending = true;
+      if (_filter != _StreamFilter.all && _filter != _StreamFilter.messages) {
+        _filter = _StreamFilter.all;
+      }
+    });
     try {
       await sync.enqueueRecord(
         text: text,
-        parentId: _folderId,
+        parentId: parentId,
         payload: const {'unread': false, 'done': false, 'priority': 'default'},
       );
       _captureCtl.clear();
@@ -70,7 +141,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
   }
 
   Future<void> _uploadFiles(SyncController sync) async {
-    final msg = await sync.pickAndUploadFiles(parentId: _folderId);
+    final msg = await sync.pickAndUploadFiles(parentId: _effectiveFolderId(sync));
     if (msg != null && mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
     }
@@ -85,7 +156,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
       confirmLabel: context.t('创建', 'Create'),
     );
     if (title == null || !mounted) return;
-    final item = await sync.createNote(title: title, parentId: _folderId);
+    final item = await sync.createNote(title: title, parentId: _effectiveFolderId(sync));
     if (mounted) widget.onOpenNote(item);
   }
 
@@ -98,7 +169,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
       confirmLabel: context.t('创建', 'Create'),
     );
     if (name == null || !mounted) return;
-    await sync.createFolder(name: name, parentId: _folderId);
+    await sync.createFolder(name: name, parentId: _effectiveFolderId(sync));
   }
 
   Future<void> _openItem(SyncController sync, Item item) async {
@@ -117,71 +188,51 @@ class _M3StreamPageState extends State<M3StreamPage> {
     }
   }
 
-  Future<void> _showMessageSheet(SyncController sync, Item item) {
-    final ctl = TextEditingController(text: item.bodyText);
-    return showModalBottomSheet<void>(
+  Future<void> _showMessageSheet(SyncController sync, Item item) async {
+    final res = await showModalBottomSheet<_MessageEditResult>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(ctx).bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(ctx.t('速记内容', 'Quick Note'), style: Theme.of(ctx).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctl,
-              maxLines: 6,
-              minLines: 3,
-              decoration: InputDecoration(hintText: ctx.t('输入内容…', 'Write content…')),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await sync.trashItem(item.id);
-                  },
-                  icon: Icon(Icons.delete_outline_rounded, color: Theme.of(ctx).colorScheme.error),
-                  label: Text(
-                    ctx.t('移入回收站', 'Trash'),
-                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(ctx.t('取消', 'Cancel')),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () async {
-                    final next = ctl.text.trim();
-                    Navigator.pop(ctx);
-                    if (next.isNotEmpty && next != item.bodyText) {
-                      await sync.enqueueUpdate(item.id, payload: {'text': next});
-                    }
-                  },
-                  child: Text(ctx.t('保存', 'Save')),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ).whenComplete(ctl.dispose);
+      builder: (_) => _M3MessageEditSheet(initialText: item.bodyText),
+    );
+    if (res == null || !mounted) return;
+    if (res.kind == _MessageEditKind.trash) {
+      await sync.trashItem(item.id);
+      if (mounted) showTrashUndoBar(context, sync, [item.id]);
+      return;
+    }
+    final next = res.text?.trim() ?? '';
+    if (next.isNotEmpty && next != item.bodyText) {
+      await sync.enqueueUpdate(item.id, payload: {'text': next});
+    }
   }
 
-  Future<void> _showFileSheet(SyncController sync, Item item) {
-    return showModalBottomSheet<void>(
+  Future<void> _showFileSheet(SyncController sync, Item item) async {
+    final action = await showModalBottomSheet<_FileSheetAction>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => _M3FilePreviewSheet(sync: sync, item: item),
+      builder: (_) => _M3FilePreviewSheet(sync: sync, item: item),
     );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case _FileSheetAction.download:
+        final res = await sync.saveFileToDevice(item, directToDownloads: true);
+        if (mounted) showFileSaveSnackBar(context, sync, item, res);
+      case _FileSheetAction.saveAs:
+        final res = await sync.saveFileToDevice(item, directToDownloads: false);
+        if (mounted) showFileSaveSnackBar(context, sync, item, res);
+      case _FileSheetAction.open:
+        final msg = await sync.openSavedFile(item);
+        if (msg != null && mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
+        }
+      case _FileSheetAction.reupload:
+        final msg = await sync.reattachFileBytes(item);
+        if (msg != null && mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
+        }
+    }
   }
 
   Future<void> _showItemActions(SyncController sync, Item item) async {
@@ -243,6 +294,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
                     onTap: () async {
                       Navigator.pop(ctx);
                       await sync.trashItem(item.id);
+                      if (mounted) showTrashUndoBar(context, sync, [item.id]);
                     },
                   ),
                 ],
@@ -254,7 +306,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
     );
   }
 
-  List<Item> _filteredItems(SyncController? sync) {
+  List<Item> _filteredItems(SyncController? sync, String? folderId) {
     if (sync == null) return const [];
     final q = _query.trim().toLowerCase();
     final searching = q.isNotEmpty;
@@ -266,10 +318,10 @@ class _M3StreamPageState extends State<M3StreamPage> {
       }
       if (isTemplate(item)) continue;
       if (!searching) {
-        if (_folderId == null) {
+        if (folderId == null) {
           if (!isInboxRoot(item, sync.items)) continue;
         } else {
-          if (item.parentId != _folderId) continue;
+          if (item.parentId != folderId) continue;
         }
       } else {
         final match = item.displayTitle.toLowerCase().contains(q) ||
@@ -302,11 +354,21 @@ class _M3StreamPageState extends State<M3StreamPage> {
     final tt = Theme.of(context).textTheme;
     final sync = AppScope.maybeOf(context);
     final compact = M3Tokens.isCompact(context);
-    final items = _filteredItems(sync);
+    final effectiveFolderId = _effectiveFolderId(sync);
+    if (_folderId != effectiveFolderId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _folderId != effectiveFolderId) {
+          setState(() => _folderId = effectiveFolderId);
+        }
+      });
+    }
+    final items = _filteredItems(sync, effectiveFolderId);
     final uploading = (sync?.transfers.jobs ?? const <TransferJob>[])
         .where((j) => j.direction == TransferDirection.upload && j.phase != TransferPhase.done)
         .toList();
-    final crumbs = sync == null ? const <Item>[] : folderAncestors(_folderId, sync.items);
+    final crumbs = sync == null ? const <Item>[] : folderAncestors(effectiveFolderId, sync.items);
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final keyboardOpen = compact && MediaQuery.viewInsetsOf(context).bottom > 100;
 
     return Stack(
       key: const Key('m3PageStream'),
@@ -316,7 +378,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
           children: [
             // Header + Filter Bar
             Padding(
-              padding: EdgeInsets.fromLTRB(compact ? 16 : 28, compact ? 12 : 22, compact ? 16 : 28, 8),
+              padding: EdgeInsets.fromLTRB(compact ? 16 : 28, compact ? 12 : 16, compact ? 16 : 28, 8),
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
@@ -366,6 +428,18 @@ class _M3StreamPageState extends State<M3StreamPage> {
                                         ),
                                 ),
                               ),
+                            )
+                          else
+                            IconButton.filledTonal(
+                              tooltip: context.t('筛选信息流', 'Filter stream'),
+                              onPressed: () => setState(() {
+                                _mobileSearchOpen = !_mobileSearchOpen;
+                                if (!_mobileSearchOpen && _query.isNotEmpty) {
+                                  _searchCtl.clear();
+                                  _query = '';
+                                }
+                              }),
+                              icon: Icon(_mobileSearchOpen ? Icons.close_rounded : Icons.search_rounded, size: 19),
                             ),
                           const SizedBox(width: 8),
                           IconButton.filledTonal(
@@ -377,6 +451,29 @@ class _M3StreamPageState extends State<M3StreamPage> {
                           ),
                         ],
                       ),
+                      if (compact && _mobileSearchOpen) ...[
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _searchCtl,
+                          autofocus: true,
+                          onChanged: (v) => setState(() => _query = v),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            hintText: context.t('筛选当前流…', 'Filter stream…'),
+                            prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                            suffixIcon: _query.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.close_rounded, size: 16),
+                                    onPressed: () {
+                                      _searchCtl.clear();
+                                      setState(() => _query = '');
+                                    },
+                                  ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -401,7 +498,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
                           ],
                         ),
                       ),
-                      if (_folderId != null) ...[
+                      if (effectiveFolderId != null) ...[
                         const SizedBox(height: 10),
                         Wrap(
                           crossAxisAlignment: WrapCrossAlignment.center,
@@ -416,7 +513,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
                               Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
                               ActionChip(
                                 label: Text(c.displayTitle),
-                                onPressed: c.id == _folderId ? null : () => setState(() => _folderId = c.id),
+                                onPressed: c.id == effectiveFolderId ? null : () => setState(() => _folderId = c.id),
                               ),
                             ],
                           ],
@@ -445,22 +542,25 @@ class _M3StreamPageState extends State<M3StreamPage> {
                               label: Text(context.t('新建笔记页面', 'New note page')),
                             ),
                     )
-                  : LayoutBuilder(
-                      builder: (ctx, box) {
-                        final cols = _gridView ? (box.maxWidth >= 820 ? 3 : 2) : 1;
-                        return ListView(
-                          padding: EdgeInsets.fromLTRB(
-                            compact ? 16 : 28,
-                            8,
-                            compact ? 16 : 28,
-                            184,
-                          ),
-                          children: [
-                            Align(
-                              alignment: Alignment.topCenter,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 1040),
-                                child: Column(
+                  : ListView(
+                      padding: EdgeInsets.fromLTRB(
+                        compact ? 16 : 28,
+                        8,
+                        compact ? 16 : 28,
+                        184 + safeBottom,
+                      ),
+                      children: [
+                        Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1040),
+                            child: LayoutBuilder(
+                              builder: (ctx, inner) {
+                                final cols = _gridView ? (inner.maxWidth >= 760 ? 3 : 2) : 1;
+                                final cardW = cols > 1
+                                    ? ((inner.maxWidth - (cols - 1) * 12) / cols).clamp(120.0, double.infinity)
+                                    : inner.maxWidth;
+                                return Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
                                     if (uploading.isNotEmpty) ...[
@@ -485,18 +585,18 @@ class _M3StreamPageState extends State<M3StreamPage> {
                                         children: [
                                           for (final item in items)
                                             SizedBox(
-                                              width: (box.maxWidth.clamp(0, 1040) - (compact ? 32 : 56) - (cols - 1) * 12) / cols,
+                                              width: cardW,
                                               child: _buildGridCard(context, sync, item),
                                             ),
                                         ],
                                       ),
                                   ],
-                                ),
-                              ),
+                                );
+                              },
                             ),
-                          ],
-                        );
-                      },
+                          ),
+                        ),
+                      ],
                     ),
             ),
           ],
@@ -506,7 +606,7 @@ class _M3StreamPageState extends State<M3StreamPage> {
           Positioned(
             left: compact ? 16 : 28,
             right: compact ? 16 : 28,
-            bottom: 94,
+            bottom: keyboardOpen ? 12 : (94 + safeBottom),
             child: Align(
               alignment: Alignment.bottomCenter,
               child: ConstrainedBox(
@@ -772,41 +872,127 @@ class _M3StreamPageState extends State<M3StreamPage> {
     final scheme = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final sub = _subtitleFor(context, sync, item);
-    return M3ExpressiveCard(
-      padding: const EdgeInsets.all(16),
-      onTap: sync == null ? null : () => unawaited(_openItem(sync, item)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(_iconFor(item), size: 18, color: scheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
+    return GestureDetector(
+      onSecondaryTap: sync == null ? null : () => unawaited(_showItemActions(sync, item)),
+      onLongPress: sync == null ? null : () => unawaited(_showItemActions(sync, item)),
+      child: M3ExpressiveCard(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
+        onTap: sync == null ? null : () => unawaited(_openItem(sync, item)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(_iconFor(item), size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    typeLabel(item.type),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tt.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+                if (isPinned(item)) Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary),
+                if (sync != null)
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      iconSize: 17,
+                      tooltip: context.t('更多操作', 'More actions'),
+                      icon: const Icon(Icons.more_vert_rounded),
+                      onPressed: () => unawaited(_showItemActions(sync, item)),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(
+                item.displayTitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: tt.titleSmall,
+              ),
+            ),
+            if (sub.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
                 child: Text(
-                  typeLabel(item.type),
-                  style: tt.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                  sub,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ),
-              if (isPinned(item)) Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _M3MessageEditSheet extends StatefulWidget {
+  const _M3MessageEditSheet({required this.initialText});
+  final String initialText;
+
+  @override
+  State<_M3MessageEditSheet> createState() => _M3MessageEditSheetState();
+}
+
+class _M3MessageEditSheetState extends State<_M3MessageEditSheet> {
+  late final TextEditingController _ctl = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(context.t('速记内容', 'Quick Note'), style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _ctl,
+            maxLines: 6,
+            minLines: 3,
+            decoration: InputDecoration(hintText: context.t('输入内容…', 'Write content…')),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: () => Navigator.pop(context, const _MessageEditResult(_MessageEditKind.trash)),
+                icon: Icon(Icons.delete_outline_rounded, color: Theme.of(context).colorScheme.error),
+                label: Text(
+                  context.t('移入回收站', 'Trash'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(context.t('取消', 'Cancel')),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, _MessageEditResult(_MessageEditKind.save, _ctl.text)),
+                child: Text(context.t('保存', 'Save')),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            item.displayTitle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: tt.titleSmall,
-          ),
-          if (sub.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              sub,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ],
         ],
       ),
     );
@@ -825,6 +1011,7 @@ class _M3FilePreviewSheet extends StatefulWidget {
 class _M3FilePreviewSheetState extends State<_M3FilePreviewSheet> {
   Uint8List? _imgBytes;
   bool _imgLoading = false;
+  bool _imgFailed = false;
 
   bool get _isImg {
     final mime = (widget.item.payload['mime'] ?? '').toString();
@@ -851,6 +1038,13 @@ class _M3FilePreviewSheetState extends State<_M3FilePreviewSheet> {
           if (!mounted) return;
           setState(() {
             _imgBytes = b;
+            _imgFailed = b == null || b.isEmpty;
+            _imgLoading = false;
+          });
+        }).catchError((Object _) {
+          if (!mounted) return;
+          setState(() {
+            _imgFailed = true;
             _imgLoading = false;
           });
         }),
@@ -893,6 +1087,26 @@ class _M3FilePreviewSheetState extends State<_M3FilePreviewSheet> {
                   child: Image.memory(_imgBytes!, fit: BoxFit.contain),
                 ),
               ),
+            ] else if (_imgFailed) ...[
+              const SizedBox(height: 16),
+              Container(
+                height: 112,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.broken_image_outlined, size: 28, color: scheme.onSurfaceVariant),
+                    const SizedBox(height: 6),
+                    Text(
+                      context.t('预览加载失败，请尝试下载查看', 'Preview unavailable — try downloading'),
+                      style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
             ],
             const SizedBox(height: 20),
             Wrap(
@@ -901,45 +1115,25 @@ class _M3FilePreviewSheetState extends State<_M3FilePreviewSheet> {
               children: [
                 if (ready)
                   FilledButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      final res = await widget.sync.saveFileToDevice(widget.item, directToDownloads: true);
-                      if (context.mounted) showFileSaveSnackBar(context, widget.sync, widget.item, res);
-                    },
+                    onPressed: () => Navigator.pop(context, _FileSheetAction.download),
                     icon: const Icon(Icons.download_rounded, size: 18),
                     label: Text(context.t('下载', 'Download')),
                   ),
                 if (ready && !kIsWeb && supportsDesktopSaveDialog)
                   FilledButton.tonalIcon(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      final res = await widget.sync.saveFileToDevice(widget.item, directToDownloads: false);
-                      if (context.mounted) showFileSaveSnackBar(context, widget.sync, widget.item, res);
-                    },
+                    onPressed: () => Navigator.pop(context, _FileSheetAction.saveAs),
                     icon: const Icon(Icons.save_as_outlined, size: 18),
                     label: Text(context.t('另存为', 'Save as')),
                   ),
                 if (ready && !kIsWeb)
                   OutlinedButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      final msg = await widget.sync.openSavedFile(widget.item);
-                      if (msg != null && context.mounted) {
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
-                      }
-                    },
+                    onPressed: () => Navigator.pop(context, _FileSheetAction.open),
                     icon: const Icon(Icons.open_in_new_rounded, size: 18),
                     label: Text(context.t('系统打开', 'Open')),
                   ),
                 if (!ready)
                   FilledButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      final msg = await widget.sync.reattachFileBytes(widget.item);
-                      if (msg != null && context.mounted) {
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(msg)));
-                      }
-                    },
+                    onPressed: () => Navigator.pop(context, _FileSheetAction.reupload),
                     icon: const Icon(Icons.cloud_upload_outlined, size: 18),
                     label: Text(context.t('重新上传', 'Re-upload')),
                   ),

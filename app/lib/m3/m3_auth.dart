@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../app.dart';
 import '../l10n/strings.dart';
+import '../sync/api.dart';
 import '../sync/app_lock.dart';
 import '../sync/controller.dart';
 import '../sync/transport.dart';
@@ -39,7 +40,8 @@ class _M3AuthPageState extends State<M3AuthPage> {
   @override
   void initState() {
     super.initState();
-    final saved = widget.controller.prefs.getString('auth.last_server');
+    final saved = widget.controller.prefs.getString('syncnotes9.last_server') ??
+        widget.controller.prefs.getString('auth.last_server');
     if (saved != null && saved.trim().isNotEmpty) {
       _server.text = saved.trim();
     } else if (kIsWeb) {
@@ -76,6 +78,10 @@ class _M3AuthPageState extends State<M3AuthPage> {
       setState(() => _error = context.t('请输入密码', 'Enter a password'));
       return;
     }
+    if (_mode == _AuthMode.register && _password.text.length < 8) {
+      setState(() => _error = context.t('密码至少需要 8 位字符', 'Password must be at least 8 characters'));
+      return;
+    }
     if (_mode == _AuthMode.recover && (_recovery.text.trim().isEmpty || _newPassword.text.length < 8)) {
       setState(
         () => _error = context.t('请输入恢复码和至少 8 位的新密码', 'Enter recovery code and a new password (8+ chars)'),
@@ -87,7 +93,7 @@ class _M3AuthPageState extends State<M3AuthPage> {
       _busy = true;
       _error = null;
     });
-    await widget.controller.prefs.setString('auth.last_server', server);
+    await widget.controller.prefs.setString('syncnotes9.last_server', server);
     try {
       await _runAuth(server, user, acceptNewPin: false);
     } on PinMismatch catch (pin) {
@@ -106,14 +112,19 @@ class _M3AuthPageState extends State<M3AuthPage> {
         try {
           await _runAuth(server, user, acceptNewPin: true);
         } catch (e) {
-          if (mounted) setState(() => _error = e.toString());
+          if (mounted) setState(() => _error = _formatError(e));
         }
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = _formatError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  String _formatError(Object e) {
+    if (e is ApiError && e.message.isNotEmpty) return e.message;
+    return e.toString();
   }
 
   Future<void> _runAuth(String server, String user, {required bool acceptNewPin}) {
@@ -328,6 +339,10 @@ class _M3AuthPageState extends State<M3AuthPage> {
               decoration: InputDecoration(
                 labelText: context.t('新密码（至少 8 位）', 'New password (8+ chars)'),
                 prefixIcon: const Icon(Icons.lock_reset_rounded),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
               ),
             ),
           ],
@@ -469,7 +484,7 @@ Future<void> showM3RecoveryCodeDialog(BuildContext context, String code) {
                 OutlinedButton.icon(
                   onPressed: () async {
                     await Clipboard.setData(ClipboardData(text: code));
-                    setState(() => copied = true);
+                    if (ctx.mounted) setState(() => copied = true);
                   },
                   icon: Icon(copied ? Icons.check_rounded : Icons.copy_rounded, size: 18),
                   label: Text(copied ? ctx.t('已复制恢复码', 'Copied') : ctx.t('复制恢复码', 'Copy code')),
@@ -491,10 +506,22 @@ Future<void> showM3RecoveryCodeDialog(BuildContext context, String code) {
 }
 
 /// Material 3 Expressive App Lock gate.
+///
+/// Keeps [child] permanently mounted inside a [Stack] so locking on background
+/// never disposes open editors or discards unsaved work.
 class M3AppLockGate extends StatefulWidget {
-  const M3AppLockGate({super.key, required this.lock, required this.child});
+  const M3AppLockGate({
+    super.key,
+    required this.lock,
+    required this.child,
+    this.initiallyLocked,
+    this.onLockChanged,
+  });
+
   final AppLock lock;
   final Widget child;
+  final bool? initiallyLocked;
+  final ValueChanged<bool>? onLockChanged;
 
   @override
   State<M3AppLockGate> createState() => _M3AppLockGateState();
@@ -503,13 +530,14 @@ class M3AppLockGate extends StatefulWidget {
 class _M3AppLockGateState extends State<M3AppLockGate> with WidgetsBindingObserver {
   final _pin = TextEditingController();
   bool _locked = false;
+  bool _checking = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _locked = widget.lock.enabled;
+    _locked = widget.initiallyLocked ?? widget.lock.enabled;
   }
 
   @override
@@ -521,89 +549,124 @@ class _M3AppLockGateState extends State<M3AppLockGate> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && widget.lock.enabled && !_locked) {
+    if ((state == AppLifecycleState.paused || state == AppLifecycleState.hidden) &&
+        widget.lock.enabled &&
+        !_locked) {
       setState(() {
         _locked = true;
         _pin.clear();
         _error = null;
       });
+      widget.onLockChanged?.call(true);
     }
   }
 
   Future<void> _unlock() async {
+    if (_checking) return;
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
     final ok = await widget.lock.verify(_pin.text.trim());
     if (!mounted) return;
     if (ok) {
       setState(() {
+        _checking = false;
         _locked = false;
         _pin.clear();
         _error = null;
       });
+      widget.onLockChanged?.call(false);
     } else {
-      setState(() => _error = context.t('PIN 不正确', 'Incorrect PIN'));
+      setState(() {
+        _checking = false;
+        _error = context.t('PIN 不正确', 'Incorrect PIN');
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_locked) return widget.child;
     final scheme = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: M3ExpressiveCard(
-              borderRadius: BorderRadius.circular(M3Tokens.rHero),
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: scheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(18),
+    return Stack(
+      children: [
+        ExcludeSemantics(
+          excluding: _locked,
+          child: AbsorbPointer(
+            absorbing: _locked,
+            child: widget.child,
+          ),
+        ),
+        if (_locked)
+          Positioned.fill(
+            child: Scaffold(
+              key: const Key('m3AppLockScreen'),
+              body: SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      child: M3ExpressiveCard(
+                        borderRadius: BorderRadius.circular(M3Tokens.rHero),
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 56,
+                              height: 56,
+                              decoration: BoxDecoration(
+                                color: scheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Icon(Icons.lock_rounded, size: 28, color: scheme.onPrimaryContainer),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(context.t('SyncNotes 已锁定', 'SyncNotes Locked'), style: tt.headlineSmall),
+                            const SizedBox(height: 6),
+                            Text(
+                              context.t('输入设备 PIN 以继续', 'Enter your device PIN to continue'),
+                              style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 20),
+                            TextField(
+                              controller: _pin,
+                              enabled: !_checking,
+                              obscureText: true,
+                              autofocus: true,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              textAlign: TextAlign.center,
+                              onSubmitted: (_) => _unlock(),
+                              decoration: InputDecoration(
+                                hintText: context.t('输入 PIN', 'Enter PIN'),
+                                errorText: _error,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton(
+                                onPressed: _checking ? null : _unlock,
+                                child: Text(
+                                  _checking
+                                      ? context.t('验证中…', 'Checking…')
+                                      : context.t('解锁', 'Unlock'),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    child: Icon(Icons.lock_rounded, size: 28, color: scheme.onPrimaryContainer),
                   ),
-                  const SizedBox(height: 16),
-                  Text(context.t('SyncNotes 已锁定', 'SyncNotes Locked'), style: tt.headlineSmall),
-                  const SizedBox(height: 6),
-                  Text(
-                    context.t('输入设备 PIN 以继续', 'Enter your device PIN to continue'),
-                    style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: _pin,
-                    obscureText: true,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    onSubmitted: (_) => _unlock(),
-                    decoration: InputDecoration(
-                      hintText: context.t('输入 PIN', 'Enter PIN'),
-                      errorText: _error,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _unlock,
-                      child: Text(context.t('解锁', 'Unlock')),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

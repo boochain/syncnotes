@@ -17,6 +17,7 @@ import '../../sync/settings_prefs.dart';
 import '../../theme/typography.dart';
 import '../../update/updater.dart';
 import '../../version.dart';
+import '../../widgets/ui.dart';
 import '../../widgets/user_avatar.dart';
 import '../m3_auth.dart';
 import '../m3_components.dart';
@@ -64,51 +65,22 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
   }
 
   Future<void> _changePassword(SyncController sync) async {
-    final oldCtl = TextEditingController();
-    final newCtl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final res = await showDialog<({String oldPassword, String newPassword})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.t('修改密码', 'Change password')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: oldCtl,
-              obscureText: true,
-              decoration: InputDecoration(labelText: ctx.t('当前密码', 'Current password')),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: newCtl,
-              obscureText: true,
-              decoration: InputDecoration(labelText: ctx.t('新密码（至少 8 位）', 'New password (8+ chars)')),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.t('取消', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ctx.t('确认修改', 'Update'))),
-        ],
-      ),
+      builder: (_) => const _M3ChangePasswordDialog(),
     );
-    if (ok == true && mounted) {
-      final oldP = oldCtl.text;
-      final newP = newCtl.text;
-      if (newP.length < 8) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text(context.t('新密码至少 8 位', 'Password must be at least 8 chars'))),
-        );
-      } else {
-        await _runWithFeedback(() async {
-          final doneMsg = context.t('密码已更新', 'Password updated');
-          await sync.changePassword(currentPassword: oldP, newPassword: newP);
-          return doneMsg;
-        });
-      }
+    if (res == null || !mounted) return;
+    if (res.newPassword.length < 8) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(context.t('新密码至少 8 位', 'Password must be at least 8 chars'))),
+      );
+      return;
     }
-    oldCtl.dispose();
-    newCtl.dispose();
+    await _runWithFeedback(() async {
+      final doneMsg = context.t('密码已更新', 'Password updated');
+      await sync.changePassword(currentPassword: res.oldPassword, newPassword: res.newPassword);
+      return doneMsg;
+    });
   }
 
   Future<void> _backup(SyncController sync) async {
@@ -175,30 +147,11 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
   }
 
   Future<void> _newRecoveryCode(SyncController sync) async {
-    final pwdCtl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final pwd = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.key_rounded),
-        title: Text(ctx.t('重新生成恢复码', 'Regenerate recovery code')),
-        content: TextField(
-          controller: pwdCtl,
-          obscureText: true,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: ctx.t('输入当前密码以确认', 'Current password'),
-            helperText: ctx.t('旧恢复码将立即失效', 'Previous recovery code becomes invalid'),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.t('取消', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ctx.t('生成', 'Generate'))),
-        ],
-      ),
+      builder: (_) => const _M3NewRecoveryDialog(),
     );
-    final pwd = pwdCtl.text;
-    pwdCtl.dispose();
-    if (ok != true || pwd.isEmpty || !mounted) return;
+    if (pwd == null || pwd.isEmpty || !mounted) return;
     try {
       final code = await sync.newRecoveryCode(pwd);
       if (mounted) await showM3RecoveryCodeDialog(context, code);
@@ -395,7 +348,10 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                                           decoration: BoxDecoration(color: m3SeedColor(p), shape: BoxShape.circle),
                                         ),
                                         const SizedBox(width: 7),
-                                        Text(m3SeedLabel(p), style: tt.labelMedium),
+                                        OpticalText(
+                                          m3SeedLabel(p),
+                                          style: tt.labelMedium ?? const TextStyle(fontSize: 12),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -471,25 +427,37 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                               TextButton(
                                 onPressed: () async {
                                   await sync.appSettings.setWallpaper(null);
+                                  app?.notifyWallpaperChanged();
                                   if (mounted) setState(() {});
                                 },
                                 child: Text(context.t('清除', 'Clear')),
                               ),
                             FilledButton.tonal(
                               onPressed: () async {
-                                final file = await pickSinglePlatformFile(
-                                  acceptedTypeGroups: [
-                                    XTypeGroup(
-                                      label: tr('图片', 'Images'),
-                                      extensions: const ['png', 'jpg', 'jpeg', 'webp'],
-                                      mimeTypes: const ['image/*'],
-                                    ),
-                                  ],
-                                );
-                                if (file == null || file.path == null || file.path!.isEmpty) return;
-                                final durable = await file.persistForApp('wallpapers') ?? file.path;
-                                await sync.appSettings.setWallpaper(durable);
-                                if (mounted) setState(() {});
+                                final messenger = ScaffoldMessenger.maybeOf(context);
+                                PickedFile? file;
+                                try {
+                                  file = await pickSinglePlatformFile(
+                                    acceptedTypeGroups: [
+                                      XTypeGroup(
+                                        label: tr('图片', 'Images'),
+                                        extensions: const ['png', 'jpg', 'jpeg', 'webp'],
+                                        mimeTypes: const ['image/*'],
+                                      ),
+                                    ],
+                                  );
+                                  if (file == null || file.path == null || file.path!.isEmpty) return;
+                                  final durable = await file.persistForApp('wallpapers') ?? file.path;
+                                  await sync.appSettings.setWallpaper(durable);
+                                  app?.notifyWallpaperChanged();
+                                  if (mounted) setState(() {});
+                                } catch (e) {
+                                  if (mounted) {
+                                    messenger?.showSnackBar(SnackBar(content: Text('$e')));
+                                  }
+                                } finally {
+                                  await file?.cleanupTemporary();
+                                }
                               },
                               child: Text(context.t('选择', 'Choose')),
                             ),
@@ -530,30 +498,55 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                   listenable: UpdateService.instance,
                   builder: (ctx, _) {
                     final up = UpdateService.instance;
+                    final downloading = up.phase == UpdatePhase.downloading;
+                    final pct = (up.progress * 100).clamp(0, 100).round();
                     return M3GroupedList(
                       title: context.t('版本与热更新', 'Updates'),
                       children: [
-                        ListTile(
-                          leading: const Icon(Icons.system_update_outlined),
-                          title: Text('SyncNotes v$appVersion'),
-                          subtitle: Text(
-                            up.message ?? context.t('优先通过当前服务器高速热更新', 'Fast updates via your server or GitHub'),
-                          ),
-                          trailing: up.phase == UpdatePhase.available
-                              ? FilledButton(
-                                  onPressed: () => unawaited(up.applyUpdate()),
-                                  child: Text(context.t('更新 v${up.available!.version}', 'Update')),
-                                )
-                              : FilledButton.tonal(
-                                  onPressed: up.phase == UpdatePhase.checking
-                                      ? null
-                                      : () => unawaited(up.checkForUpdates(serverUrl: sync?.session?.serverUrl)),
-                                  child: Text(
-                                    up.phase == UpdatePhase.checking
-                                        ? context.t('检查中…', 'Checking…')
-                                        : context.t('检查更新', 'Check'),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.system_update_outlined),
+                              title: Text('SyncNotes v$appVersion'),
+                              subtitle: Text(
+                                up.message ?? context.t('优先通过当前服务器高速热更新', 'Fast updates via your server or GitHub'),
+                              ),
+                              trailing: downloading
+                                  ? FilledButton.tonal(
+                                      onPressed: null,
+                                      child: Text(
+                                        up.progress > 0 ? '$pct%' : context.t('下载中…', 'Downloading…'),
+                                      ),
+                                    )
+                                  : up.phase == UpdatePhase.available
+                                      ? FilledButton(
+                                          onPressed: () => unawaited(up.applyUpdate()),
+                                          child: Text(context.t('更新 v${up.available!.version}', 'Update')),
+                                        )
+                                      : FilledButton.tonal(
+                                          onPressed: up.phase == UpdatePhase.checking
+                                              ? null
+                                              : () => unawaited(up.checkForUpdates(serverUrl: sync?.session?.serverUrl)),
+                                          child: Text(
+                                            up.phase == UpdatePhase.checking
+                                                ? context.t('检查中…', 'Checking…')
+                                                : context.t('检查更新', 'Check'),
+                                          ),
+                                        ),
+                            ),
+                            if (downloading)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(M3Tokens.rPill),
+                                  child: LinearProgressIndicator(
+                                    minHeight: 4,
+                                    value: up.progress > 0 ? up.progress : null,
                                   ),
                                 ),
+                              ),
+                          ],
                         ),
                       ],
                     );
@@ -626,7 +619,7 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                   M3GroupedList(
                     title: context.t('安全', 'Security'),
                     children: [
-                      if (lock != null)
+                      if (lock != null) ...[
                         SwitchListTile(
                           secondary: const Icon(Icons.lock_outline_rounded),
                           title: Text(context.t('设备应用锁 PIN', 'Device App Lock PIN')),
@@ -640,6 +633,21 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                             if (changed && mounted) setState(() {});
                           },
                         ),
+                        if (lock.enabled)
+                          ListTile(
+                            leading: const Icon(Icons.pin_outlined),
+                            title: Text(context.t('修改应用锁 PIN', 'Change App Lock PIN')),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () async {
+                              final changed = await showAppLockDialog(
+                                context,
+                                lock: lock,
+                                action: AppLockAction.change,
+                              );
+                              if (changed && mounted) setState(() {});
+                            },
+                          ),
+                      ],
                       ListTile(
                         leading: const Icon(Icons.password_rounded),
                         title: Text(context.t('修改密码', 'Change password')),
@@ -697,8 +705,14 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
                         title: Text(context.t('开机自动启动', 'Launch at login')),
                         value: sync.appSettings.autoStart,
                         onChanged: (v) async {
+                          final messenger = ScaffoldMessenger.maybeOf(context);
+                          final failMsg = context.t('无法修改开机自启设置', 'Could not update launch at login');
                           final ok = await DesktopShell.setAutoStart(v);
-                          if (ok) await sync.appSettings.setAutoStart(v);
+                          if (ok) {
+                            await sync.appSettings.setAutoStart(v);
+                          } else if (mounted) {
+                            messenger?.showSnackBar(SnackBar(content: Text(failMsg)));
+                          }
                           if (mounted) setState(() {});
                         },
                       ),
@@ -733,6 +747,120 @@ class _M3SettingsPageState extends State<M3SettingsPage> {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _M3ChangePasswordDialog extends StatefulWidget {
+  const _M3ChangePasswordDialog();
+
+  @override
+  State<_M3ChangePasswordDialog> createState() => _M3ChangePasswordDialogState();
+}
+
+class _M3ChangePasswordDialogState extends State<_M3ChangePasswordDialog> {
+  final _oldCtl = TextEditingController();
+  final _newCtl = TextEditingController();
+  bool _obscureOld = true;
+  bool _obscureNew = true;
+
+  @override
+  void dispose() {
+    _oldCtl.dispose();
+    _newCtl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.pop(context, (oldPassword: _oldCtl.text, newPassword: _newCtl.text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(context.t('修改密码', 'Change password')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _oldCtl,
+            obscureText: _obscureOld,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: context.t('当前密码', 'Current password'),
+              suffixIcon: IconButton(
+                icon: Icon(_obscureOld ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                onPressed: () => setState(() => _obscureOld = !_obscureOld),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _newCtl,
+            obscureText: _obscureNew,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: context.t('新密码（至少 8 位）', 'New password (8+ chars)'),
+              suffixIcon: IconButton(
+                icon: Icon(_obscureNew ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                onPressed: () => setState(() => _obscureNew = !_obscureNew),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
+        FilledButton(onPressed: _submit, child: Text(context.t('确认修改', 'Update'))),
+      ],
+    );
+  }
+}
+
+class _M3NewRecoveryDialog extends StatefulWidget {
+  const _M3NewRecoveryDialog();
+
+  @override
+  State<_M3NewRecoveryDialog> createState() => _M3NewRecoveryDialogState();
+}
+
+class _M3NewRecoveryDialogState extends State<_M3NewRecoveryDialog> {
+  final _pwdCtl = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _pwdCtl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.pop(context, _pwdCtl.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.key_rounded),
+      title: Text(context.t('重新生成恢复码', 'Regenerate recovery code')),
+      content: TextField(
+        controller: _pwdCtl,
+        obscureText: _obscure,
+        autofocus: true,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: context.t('输入当前密码以确认', 'Current password'),
+          helperText: context.t('旧恢复码将立即失效', 'Previous recovery code becomes invalid'),
+          suffixIcon: IconButton(
+            icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+            onPressed: () => setState(() => _obscure = !_obscure),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(context.t('取消', 'Cancel'))),
+        FilledButton(onPressed: _submit, child: Text(context.t('生成', 'Generate'))),
       ],
     );
   }
