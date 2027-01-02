@@ -450,8 +450,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('m3TaskEditor')), findsOneWidget);
 
-      // Tap Delete icon -> confirm -> must close cleanly without RangeError!
-      await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+      // Tap Delete icon inside the right-pane task editor -> confirm -> must close cleanly without RangeError!
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('m3TaskEditor')),
+          matching: find.byIcon(Icons.delete_outline_rounded),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('移入回收站').last);
       await tester.pumpAndSettle();

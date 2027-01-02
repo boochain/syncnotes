@@ -102,9 +102,9 @@ class _M3FilesPageState extends State<M3FilesPage> {
           key: const Key('m3PageFiles'),
           padding: EdgeInsets.fromLTRB(
             compact ? 16 : 28,
-            compact ? 12 : 16,
+            compact ? 12 : 20,
             compact ? 16 : 28,
-            M3Tokens.dockClearance,
+            M3Tokens.pageBottomPadding(context),
           ),
           children: [
             Align(

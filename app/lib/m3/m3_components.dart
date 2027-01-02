@@ -661,14 +661,50 @@ class _M3WorkspaceSearchDialogState extends State<_M3WorkspaceSearchDialog> {
   }
 }
 
+/// Shows a native mobile bottom sheet on compact phone screens, and a clean
+/// centered Material 3 Dialog on desktop/tablet screens (never a stretched
+/// phone bottom sheet across a wide desktop monitor).
+Future<T?> showM3AdaptiveSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  double maxDialogWidth = 520,
+}) {
+  if (M3Tokens.isCompact(context)) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: builder,
+    );
+  }
+  return showDialog<T>(
+    context: context,
+    builder: (ctx) => Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: maxDialogWidth,
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 20),
+          child: builder(ctx),
+        ),
+      ),
+    ),
+  );
+}
+
 enum M3CreateAction { note, task, event, countdown, subscription, uploadFile, folder }
 
-/// Material 3 Expressive Quick-Create Sheet triggered by the primary FAB.
+/// Material 3 Expressive Quick-Create picker triggered by the primary FAB:
+/// centered 2-column M3 Dialog on desktop/tablet, bottom sheet on mobile.
 Future<M3CreateAction?> showM3QuickCreateSheet(BuildContext context) {
-  return showModalBottomSheet<M3CreateAction>(
+  final compact = M3Tokens.isCompact(context);
+  return showM3AdaptiveSheet<M3CreateAction>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
+    maxDialogWidth: 560,
     builder: (ctx) {
       final scheme = Theme.of(ctx).colorScheme;
       final tt = Theme.of(ctx).textTheme;
@@ -688,33 +724,106 @@ Future<M3CreateAction?> showM3QuickCreateSheet(BuildContext context) {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
-                child: Text(ctx.t('快速新建', 'Create new'), style: tt.titleLarge),
+              Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                      child: Text(ctx.t('快速新建', 'Create new'), style: tt.titleLarge),
+                    ),
+                  ),
+                  if (!compact)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: IconButton(
+                        tooltip: ctx.t('关闭', 'Close'),
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ),
+                ],
               ),
               Flexible(
                 child: SingleChildScrollView(
-                  child: M3GroupedList(
-                    children: [
-                      for (final (action, icon, label, sub) in items)
-                        ListTile(
-                          key: Key('m3Create-${action.name}'),
-                          leading: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: scheme.secondaryContainer.withValues(alpha: 0.7),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Icon(icon, size: 20, color: scheme.onSecondaryContainer),
-                          ),
-                          title: Text(label),
-                          subtitle: Text(sub),
-                          trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
-                          onTap: () => Navigator.pop(ctx, action),
+                  child: compact
+                      ? M3GroupedList(
+                          children: [
+                            for (final (action, icon, label, sub) in items)
+                              ListTile(
+                                key: Key('m3Create-${action.name}'),
+                                leading: Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: scheme.secondaryContainer.withValues(alpha: 0.7),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Icon(icon, size: 20, color: scheme.onSecondaryContainer),
+                                ),
+                                title: Text(label),
+                                subtitle: Text(sub),
+                                trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                                onTap: () => Navigator.pop(ctx, action),
+                              ),
+                          ],
+                        )
+                      : LayoutBuilder(
+                          builder: (_, box) {
+                            final cardW = ((box.maxWidth - 10) / 2).clamp(180.0, 280.0);
+                            return Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              children: [
+                                for (final (action, icon, label, sub) in items)
+                                  SizedBox(
+                                    width: cardW,
+                                    child: M3ExpressiveCard(
+                                      borderRadius: BorderRadius.circular(18),
+                                      color: scheme.surfaceContainerHigh.withValues(alpha: 0.65),
+                                      padding: const EdgeInsets.all(14),
+                                      onTap: () => Navigator.pop(ctx, action),
+                                      child: Row(
+                                        key: Key('m3Create-${action.name}'),
+                                        children: [
+                                          Container(
+                                            width: 38,
+                                            height: 38,
+                                            decoration: BoxDecoration(
+                                              color: scheme.secondaryContainer.withValues(alpha: 0.85),
+                                              borderRadius: BorderRadius.circular(12),
+                                            ),
+                                            child: Icon(icon, size: 19, color: scheme.onSecondaryContainer),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  label,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: tt.titleSmall,
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  sub,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
-                    ],
-                  ),
                 ),
               ),
             ],

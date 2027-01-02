@@ -33,8 +33,8 @@ abstract final class M3Tokens {
   static const double spaceXXL = 24;
   static const double space3XL = 32;
 
-  static const double railCompact = 84;
-  static const double railExpanded = 256;
+  static const double railCompact = 80;
+  static const double railExpanded = 252;
   static const double desktopBreak = 1080;
   static const double tabletBreak = 640;
 
@@ -47,6 +47,11 @@ abstract final class M3Tokens {
   }
 
   static bool isCompact(BuildContext context) => MediaQuery.sizeOf(context).width < tabletBreak;
+
+  /// Bottom scroll clearance: reserves space for the floating pill dock ONLY on
+  /// compact mobile screens; desktop/tablet use a left navigation rail/sidebar.
+  static double pageBottomPadding(BuildContext context) =>
+      isCompact(context) ? dockClearance : 32;
 
   /// True only when real BackdropFilter Gaussian blur is allowed and safe.
   /// ALWAYS false on native Windows to preserve the snow-screen fix, and also
@@ -245,7 +250,7 @@ ThemeData buildM3ExpressiveTheme(
       thickness: 1,
       space: 1,
     ),
-    iconTheme: const IconThemeData(size: 22),
+    iconTheme: IconThemeData(size: 22, color: scheme.onSurfaceVariant),
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,

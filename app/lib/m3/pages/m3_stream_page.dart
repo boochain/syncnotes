@@ -189,10 +189,9 @@ class M3StreamPageState extends State<M3StreamPage> {
   }
 
   Future<void> _showMessageSheet(SyncController sync, Item item) async {
-    final res = await showModalBottomSheet<_MessageEditResult>(
+    final res = await showM3AdaptiveSheet<_MessageEditResult>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      maxDialogWidth: 520,
       builder: (_) => _M3MessageEditSheet(initialText: item.bodyText),
     );
     if (res == null || !mounted) return;
@@ -208,10 +207,9 @@ class M3StreamPageState extends State<M3StreamPage> {
   }
 
   Future<void> _showFileSheet(SyncController sync, Item item) async {
-    final action = await showModalBottomSheet<_FileSheetAction>(
+    final action = await showM3AdaptiveSheet<_FileSheetAction>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+      maxDialogWidth: 540,
       builder: (_) => _M3FilePreviewSheet(sync: sync, item: item),
     );
     if (action == null || !mounted) return;
@@ -235,11 +233,82 @@ class M3StreamPageState extends State<M3StreamPage> {
     }
   }
 
-  Future<void> _showItemActions(SyncController sync, Item item) async {
+  Future<void> _showItemActions(SyncController sync, Item item, {Offset? globalPosition}) async {
     final pinned = isPinned(item);
-    await showModalBottomSheet<void>(
+    final scheme = Theme.of(context).colorScheme;
+    if (!M3Tokens.isCompact(context) && globalPosition != null) {
+      final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+      if (overlay != null) {
+        final chosen = await showMenu<String>(
+          context: context,
+          position: RelativeRect.fromRect(
+            Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+            Offset.zero & overlay.size,
+          ),
+          items: [
+            if (!item.isFolder)
+              PopupMenuItem<String>(
+                value: 'done',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(item.done ? Icons.undo_rounded : Icons.check_circle_outline_rounded, size: 19),
+                  title: Text(item.done ? context.t('标为未完成', 'Mark incomplete') : context.t('标为已完成', 'Mark complete')),
+                ),
+              ),
+            PopupMenuItem<String>(
+              value: 'pin',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 19),
+                title: Text(pinned ? context.t('取消置顶', 'Unpin') : context.t('置顶', 'Pin')),
+              ),
+            ),
+            if (item.isFile)
+              PopupMenuItem<String>(
+                value: 'download',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.download_rounded, size: 19),
+                  title: Text(context.t('下载到设备', 'Download')),
+                ),
+              ),
+            const PopupMenuDivider(),
+            PopupMenuItem<String>(
+              value: 'trash',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.delete_outline_rounded, size: 19, color: scheme.error),
+                title: Text(
+                  context.t('移入回收站', 'Move to Trash'),
+                  style: TextStyle(color: scheme.error),
+                ),
+              ),
+            ),
+          ],
+        );
+        if (chosen == null || !mounted) return;
+        switch (chosen) {
+          case 'done':
+            await toggleItemDone(context, sync, item);
+          case 'pin':
+            await sync.enqueueUpdate(item.id, payload: {'pinned': !pinned});
+          case 'download':
+            final res = await sync.saveFileToDevice(item, directToDownloads: true);
+            if (mounted) showFileSaveSnackBar(context, sync, item, res);
+          case 'trash':
+            await sync.trashItem(item.id);
+            if (mounted) showTrashUndoBar(context, sync, [item.id]);
+        }
+        return;
+      }
+    }
+    await showM3AdaptiveSheet<void>(
       context: context,
-      useSafeArea: true,
+      maxDialogWidth: 420,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -547,7 +616,7 @@ class M3StreamPageState extends State<M3StreamPage> {
                         compact ? 16 : 28,
                         8,
                         compact ? 16 : 28,
-                        184 + safeBottom,
+                        compact ? (184 + safeBottom) : 104,
                       ),
                       children: [
                         Align(
@@ -606,7 +675,7 @@ class M3StreamPageState extends State<M3StreamPage> {
           Positioned(
             left: compact ? 16 : 28,
             right: compact ? 16 : 28,
-            bottom: keyboardOpen ? 12 : (94 + safeBottom),
+            bottom: compact ? (keyboardOpen ? 12 : (94 + safeBottom)) : 20,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: ConstrainedBox(
@@ -802,7 +871,7 @@ class M3StreamPageState extends State<M3StreamPage> {
     final time = ts > 0 ? m3RelativeTime(DateTime.fromMillisecondsSinceEpoch(ts)) : '';
 
     return GestureDetector(
-      onSecondaryTap: sync == null ? null : () => unawaited(_showItemActions(sync, item)),
+      onSecondaryTapDown: sync == null ? null : (d) => unawaited(_showItemActions(sync, item, globalPosition: d.globalPosition)),
       child: ListTile(
         key: Key('m3StreamItem-${item.id}'),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -856,9 +925,15 @@ class M3StreamPageState extends State<M3StreamPage> {
                 ),
               ),
             if (sync != null)
-              IconButton(
-                icon: const Icon(Icons.more_vert_rounded, size: 18),
-                onPressed: () => unawaited(_showItemActions(sync, item)),
+              Builder(
+                builder: (btnCtx) => IconButton(
+                  icon: const Icon(Icons.more_vert_rounded, size: 18),
+                  onPressed: () {
+                    final box = btnCtx.findRenderObject() as RenderBox?;
+                    final pos = box?.localToGlobal(Offset(box.size.width, box.size.height));
+                    unawaited(_showItemActions(sync, item, globalPosition: pos));
+                  },
+                ),
               ),
           ],
         ),
@@ -873,7 +948,7 @@ class M3StreamPageState extends State<M3StreamPage> {
     final tt = Theme.of(context).textTheme;
     final sub = _subtitleFor(context, sync, item);
     return GestureDetector(
-      onSecondaryTap: sync == null ? null : () => unawaited(_showItemActions(sync, item)),
+      onSecondaryTapDown: sync == null ? null : (d) => unawaited(_showItemActions(sync, item, globalPosition: d.globalPosition)),
       onLongPress: sync == null ? null : () => unawaited(_showItemActions(sync, item)),
       child: M3ExpressiveCard(
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
@@ -898,12 +973,18 @@ class M3StreamPageState extends State<M3StreamPage> {
                   SizedBox(
                     width: 28,
                     height: 28,
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      iconSize: 17,
-                      tooltip: context.t('更多操作', 'More actions'),
-                      icon: const Icon(Icons.more_vert_rounded),
-                      onPressed: () => unawaited(_showItemActions(sync, item)),
+                    child: Builder(
+                      builder: (btnCtx) => IconButton(
+                        padding: EdgeInsets.zero,
+                        iconSize: 17,
+                        tooltip: context.t('更多操作', 'More actions'),
+                        icon: const Icon(Icons.more_vert_rounded),
+                        onPressed: () {
+                          final box = btnCtx.findRenderObject() as RenderBox?;
+                          final pos = box?.localToGlobal(Offset(box.size.width, box.size.height));
+                          unawaited(_showItemActions(sync, item, globalPosition: pos));
+                        },
+                      ),
                     ),
                   ),
               ],

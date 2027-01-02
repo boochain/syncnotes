@@ -209,8 +209,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Desktop uses left persistent sidebar/rail, NEVER a phone bottom floating dock!
+      expect(find.byKey(const Key('m3DesktopNav')), findsOneWidget);
+      expect(find.byKey(const Key('m3FloatingDock')), findsNothing);
+      expect(find.byKey(const Key('m3MobileFab')), findsNothing);
       expect(find.byKey(const Key('m3PageToday')), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      // Sidebar can collapse to compact rail and expand back cleanly
+      await tester.tap(find.byKey(const Key('m3SidebarToggle')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const Key('m3DesktopNav'))).width, M3Tokens.railCompact);
+      await tester.tap(find.byKey(const Key('m3SidebarToggle')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const Key('m3DesktopNav'))).width, M3Tokens.railExpanded);
 
       for (final (navKey, pageKey) in [
         ('m3Nav-stream', 'm3PageStream'),
@@ -225,7 +237,40 @@ void main() {
         expect(find.byKey(Key(pageKey)), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
+
+      // Opening a dedicated editor on desktop keeps the left sidebar visible (right-pane editor)
+      await tester.tap(find.byKey(const Key('m3Nav-tasks')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('m3TaskRow-t1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('m3TaskEditor')), findsOneWidget);
+      expect(find.byKey(const Key('m3DesktopNav')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('Tablet (760x900) renders compact left Navigation Rail without phone bottom dock', (tester) async {
+    tester.view.physicalSize = const Size(760, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final (prefs, sync) = await _seededWorkspace();
+    await tester.pumpWidget(
+      SyncNotesApp(
+        key: const ValueKey('tablet'),
+        themeMode: ThemeMode.light,
+        prefs: prefs,
+        controller: sync,
+        pollInterval: Duration.zero,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('m3DesktopNav')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('m3DesktopNav'))).width, M3Tokens.railCompact);
+    expect(find.byKey(const Key('m3FloatingDock')), findsNothing);
+    expect(find.byKey(const Key('m3PageToday')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Mobile renders frosted floating pill dock and navigates cleanly', (tester) async {
@@ -245,6 +290,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('m3DesktopNav')), findsNothing);
     expect(find.byKey(const Key('m3FloatingDock')), findsOneWidget);
     expect(find.byKey(const Key('m3MobileFab')), findsOneWidget);
     expect(find.byKey(const Key('m3PageToday')), findsOneWidget);

@@ -114,98 +114,117 @@ class M3SchedulePageState extends State<M3SchedulePage> {
       M3ScheduleTab.subscriptions => context.t('订阅账本', 'Subscriptions'),
     };
 
+    final tabSwitcher = SegmentedButton<M3ScheduleTab>(
+      selected: {_tab},
+      onSelectionChanged: (s) => setState(() => _tab = s.first),
+      segments: [
+        ButtonSegment(value: M3ScheduleTab.month, label: Text(context.t('月历', 'Month'))),
+        ButtonSegment(value: M3ScheduleTab.agenda, label: Text(context.t('议程', 'Agenda'))),
+        ButtonSegment(value: M3ScheduleTab.countdowns, label: Text(context.t('倒计时', 'Countdowns'))),
+        ButtonSegment(value: M3ScheduleTab.subscriptions, label: Text(context.t('订阅', 'Subs'))),
+        ButtonSegment(value: M3ScheduleTab.year, label: Text(context.t('年览', 'Year'))),
+      ],
+    );
+
+    final navTitleRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(title, style: tt.headlineMedium?.copyWith(fontFeatures: M3Tokens.tabular)),
+        if (_tab == M3ScheduleTab.month || _tab == M3ScheduleTab.year) ...[
+          const SizedBox(width: 12),
+          IconButton.filledTonal(
+            icon: const Icon(Icons.chevron_left_rounded, size: 20),
+            onPressed: () => _shift(-1),
+          ),
+          const SizedBox(width: 4),
+          OutlinedButton(
+            onPressed: _goToday,
+            child: Text(context.t('今天', 'Today')),
+          ),
+          const SizedBox(width: 4),
+          IconButton.filledTonal(
+            icon: const Icon(Icons.chevron_right_rounded, size: 20),
+            onPressed: () => _shift(1),
+          ),
+        ],
+      ],
+    );
+
+    final rightControls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FilterChip(
+          selected: _showLunar,
+          label: Text(context.t('农历', 'Lunar')),
+          onSelected: (v) => setState(() => _showLunar = v),
+        ),
+        if (sync != null) ...[
+          const SizedBox(width: 8),
+          PopupMenuButton<CalendarRole>(
+            key: const Key('m3ScheduleCreateBtn'),
+            onSelected: (r) => unawaited(_createRole(sync, r)),
+            itemBuilder: (ctx) => [
+              PopupMenuItem(value: CalendarRole.event, child: Text(ctx.t('新建普通日程', 'New event'))),
+              PopupMenuItem(value: CalendarRole.countdown, child: Text(ctx.t('新建倒计时', 'New countdown'))),
+              PopupMenuItem(value: CalendarRole.important, child: Text(ctx.t('新建重要日期', 'New important date'))),
+              PopupMenuItem(value: CalendarRole.subscription, child: Text(ctx.t('新建周期订阅', 'New subscription'))),
+            ],
+            child: ExcludeFocus(
+              child: IgnorePointer(
+                child: FilledButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(context.t('新建', 'New')),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+
     return Column(
       key: const Key('m3PageSchedule'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, compact ? 12 : 16, compact ? 16 : 28, 10),
+          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, compact ? 12 : 20, compact ? 16 : 28, 12),
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 10,
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: LayoutBuilder(
+                builder: (_, hc) {
+                  // Authentic Google Calendar Desktop single-row toolbar on wide screens
+                  if (hc.maxWidth >= 980) {
+                    return Row(
+                      children: [
+                        navTitleRow,
+                        const Spacer(),
+                        tabSwitcher,
+                        const Spacer(),
+                        rightControls,
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(title, style: tt.headlineMedium?.copyWith(fontFeatures: M3Tokens.tabular)),
-                          if (_tab == M3ScheduleTab.month || _tab == M3ScheduleTab.year) ...[
-                            const SizedBox(width: 12),
-                            IconButton.filledTonal(
-                              icon: const Icon(Icons.chevron_left_rounded, size: 20),
-                              onPressed: () => _shift(-1),
-                            ),
-                            const SizedBox(width: 4),
-                            OutlinedButton(
-                              onPressed: _goToday,
-                              child: Text(context.t('今天', 'Today')),
-                            ),
-                            const SizedBox(width: 4),
-                            IconButton.filledTonal(
-                              icon: const Icon(Icons.chevron_right_rounded, size: 20),
-                              onPressed: () => _shift(1),
-                            ),
-                          ],
-                        ],
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 10,
+                        children: [navTitleRow, rightControls],
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          FilterChip(
-                            selected: _showLunar,
-                            label: Text(context.t('农历', 'Lunar')),
-                            onSelected: (v) => setState(() => _showLunar = v),
-                          ),
-                          if (sync != null) ...[
-                            const SizedBox(width: 8),
-                            PopupMenuButton<CalendarRole>(
-                              key: const Key('m3ScheduleCreateBtn'),
-                              onSelected: (r) => unawaited(_createRole(sync, r)),
-                              itemBuilder: (ctx) => [
-                                PopupMenuItem(value: CalendarRole.event, child: Text(ctx.t('新建普通日程', 'New event'))),
-                                PopupMenuItem(value: CalendarRole.countdown, child: Text(ctx.t('新建倒计时', 'New countdown'))),
-                                PopupMenuItem(value: CalendarRole.important, child: Text(ctx.t('新建重要日期', 'New important date'))),
-                                PopupMenuItem(value: CalendarRole.subscription, child: Text(ctx.t('新建周期订阅', 'New subscription'))),
-                              ],
-                              child: ExcludeFocus(
-                                child: IgnorePointer(
-                                  child: FilledButton.icon(
-                                    onPressed: () {},
-                                    icon: const Icon(Icons.add_rounded, size: 18),
-                                    label: Text(context.t('新建', 'New')),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
+                      const SizedBox(height: 12),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: tabSwitcher,
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SegmentedButton<M3ScheduleTab>(
-                      selected: {_tab},
-                      onSelectionChanged: (s) => setState(() => _tab = s.first),
-                      segments: [
-                        ButtonSegment(value: M3ScheduleTab.month, label: Text(context.t('月历', 'Month'))),
-                        ButtonSegment(value: M3ScheduleTab.agenda, label: Text(context.t('议程', 'Agenda'))),
-                        ButtonSegment(value: M3ScheduleTab.countdowns, label: Text(context.t('倒计时', 'Countdowns'))),
-                        ButtonSegment(value: M3ScheduleTab.subscriptions, label: Text(context.t('订阅', 'Subs'))),
-                        ButtonSegment(value: M3ScheduleTab.year, label: Text(context.t('年览', 'Year'))),
-                      ],
-                    ),
-                  ),
-                ],
+                  );
+                },
               ),
             ),
           ),
@@ -444,12 +463,12 @@ class M3SchedulePageState extends State<M3SchedulePage> {
       builder: (ctx, box) {
         final sideBySide = box.maxWidth >= 860;
         return ListView(
-          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.dockClearance),
+          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.pageBottomPadding(context)),
           children: [
             Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
+                constraints: const BoxConstraints(maxWidth: 1180),
                 child: sideBySide
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,12 +504,12 @@ class M3SchedulePageState extends State<M3SchedulePage> {
       );
     }
     return ListView(
-      padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.dockClearance),
+      padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.pageBottomPadding(context)),
       children: [
         Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
+            constraints: const BoxConstraints(maxWidth: 1180),
             child: M3GroupedList(
               title: context.t('未来 30 天 · ${occ.length} 项', 'Next 30 days · ${occ.length}'),
               children: [
@@ -539,12 +558,12 @@ class M3SchedulePageState extends State<M3SchedulePage> {
 
         return ListView(
           key: const Key('m3CountdownsList'),
-          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.dockClearance),
+          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.pageBottomPadding(context)),
           children: [
             Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
+                constraints: const BoxConstraints(maxWidth: 1180),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -693,12 +712,12 @@ class M3SchedulePageState extends State<M3SchedulePage> {
     final totals = subscriptionTotals(subs, now);
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.dockClearance),
+      padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 4, compact ? 16 : 28, M3Tokens.pageBottomPadding(context)),
       children: [
         Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
+            constraints: const BoxConstraints(maxWidth: 1180),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -777,9 +796,9 @@ class M3SchedulePageState extends State<M3SchedulePage> {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1120),
+        constraints: const BoxConstraints(maxWidth: 1180),
         child: GridView.builder(
-          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 8, compact ? 16 : 28, M3Tokens.dockClearance),
+          padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 8, compact ? 16 : 28, M3Tokens.pageBottomPadding(context)),
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: compact ? 180 : 240,
             mainAxisSpacing: 12,

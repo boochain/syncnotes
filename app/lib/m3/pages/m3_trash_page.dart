@@ -115,9 +115,9 @@ class M3TrashPageState extends State<M3TrashPage> {
         ListView(
           padding: EdgeInsets.fromLTRB(
             compact ? 16 : 28,
-            compact ? 12 : 16,
+            compact ? 12 : 20,
             compact ? 16 : 28,
-            168 + safeBottom,
+            compact ? (168 + safeBottom) : 92,
           ),
           children: [
             Align(
@@ -250,7 +250,7 @@ class M3TrashPageState extends State<M3TrashPage> {
           Positioned(
             left: 20,
             right: 20,
-            bottom: 94 + safeBottom,
+            bottom: compact ? (94 + safeBottom) : 24,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: M3FrostedSurface(
