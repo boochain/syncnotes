@@ -6,17 +6,14 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'apple/apple_auth.dart';
-import 'apple/apple_shell.dart';
-import 'apple/apple_theme.dart';
 import 'l10n/strings.dart';
-import 'm3/m3_auth.dart';
-import 'm3/m3_shell.dart';
-import 'm3/m3_theme.dart';
 import 'pages/login_page.dart';
 import 'platform/android_service.dart';
 import 'platform/desktop.dart';
 import 'platform/support.dart';
+import 'studio/studio_auth.dart';
+import 'studio/studio_shell.dart';
+import 'studio/studio_theme.dart';
 import 'sync/app_lock.dart';
 import 'sync/controller.dart';
 import 'sync/settings_prefs.dart';
@@ -68,7 +65,7 @@ class SyncNotesApp extends StatefulWidget {
   final SyncController? controller;
   final Duration pollInterval;
 
-  /// Optional override for tests; production defaults to [AppUiMode.m3Expressive]
+  /// Optional override for tests; production defaults to [AppUiMode.studio]
   /// (persisted via [AppSettings.uiMode] so legacy UI requires explicit confirmation).
   final AppUiMode? initialUiMode;
 
@@ -80,10 +77,10 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   late ThemeMode _mode = widget.themeMode ?? ThemeMode.system;
   AppFontPreset _fontPreset = AppFontPreset.noto;
   AppLocaleMode _localeMode = AppLocaleMode.zh;
-  late AppUiMode _uiMode = widget.initialUiMode ?? AppUiMode.m3Expressive;
-  M3SeedPalette _m3Seed = M3SeedPalette.googleBlue;
-  AppleAccent _appleAccent = AppleAccent.blue;
-  bool _m3Frosted = true;
+  late AppUiMode _uiMode = widget.initialUiMode ?? AppUiMode.studio;
+  StudioStyle _studioStyle = StudioStyle.minimal;
+  StudioAccent _studioAccent = StudioAccent.blue;
+  bool _frostedEnabled = true;
   SyncController? controller;
   bool _booting = false;
   bool _fgsUp = false;
@@ -102,9 +99,9 @@ class SyncNotesAppState extends State<SyncNotesApp> {
   AppLocaleMode get localeMode => _localeMode;
   AppLang get activeLang => resolveAppLang(_localeMode);
   AppUiMode get uiMode => _uiMode;
-  M3SeedPalette get m3Seed => _m3Seed;
-  AppleAccent get appleAccent => _appleAccent;
-  bool get m3Frosted => _m3Frosted;
+  StudioStyle get studioStyle => _studioStyle;
+  StudioAccent get studioAccent => _studioAccent;
+  bool get frostedEnabled => _frostedEnabled;
 
   void setUiMode(AppUiMode mode) {
     setState(() => _uiMode = mode);
@@ -114,24 +111,24 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     }
   }
 
-  void setM3Seed(M3SeedPalette seed) {
-    setState(() => _m3Seed = seed);
+  void setStudioStyle(StudioStyle style) {
+    setState(() => _studioStyle = style);
     final prefs = widget.prefs ?? controller?.prefs;
     if (prefs != null) {
-      AppSettings(prefs).setM3Seed(seed);
+      AppSettings(prefs).setStudioStyle(style);
     }
   }
 
-  void setAppleAccent(AppleAccent accent) {
-    setState(() => _appleAccent = accent);
+  void setStudioAccent(StudioAccent accent) {
+    setState(() => _studioAccent = accent);
     final prefs = widget.prefs ?? controller?.prefs;
     if (prefs != null) {
-      AppSettings(prefs).setAppleAccent(accent);
+      AppSettings(prefs).setStudioAccent(accent);
     }
   }
 
-  void setM3Frosted(bool enabled) {
-    setState(() => _m3Frosted = enabled);
+  void setFrostedEnabled(bool enabled) {
+    setState(() => _frostedEnabled = enabled);
     final prefs = widget.prefs ?? controller?.prefs;
     if (prefs != null) {
       AppSettings(prefs).setM3Frosted(enabled);
@@ -173,9 +170,9 @@ class SyncNotesAppState extends State<SyncNotesApp> {
     if (widget.initialUiMode == null) {
       _uiMode = settings.uiMode();
     }
-    _m3Seed = settings.m3Seed();
-    _appleAccent = settings.appleAccent();
-    _m3Frosted = settings.m3Frosted;
+    _studioStyle = settings.studioStyle();
+    _studioAccent = settings.studioAccent();
+    _frostedEnabled = settings.m3Frosted;
     _fontPreset = settings.fontPreset();
     _localeMode = settings.localeMode();
     FontTokens.activePreset = _fontPreset;
@@ -288,13 +285,11 @@ class SyncNotesAppState extends State<SyncNotesApp> {
       debugShowCheckedModeBanner: false,
       scrollBehavior: const AppScrollBehavior(),
       theme: switch (uiMode) {
-        AppUiMode.m3Expressive => buildM3ExpressiveTheme(Brightness.light, seed: _m3Seed),
-        AppUiMode.apple => buildAppleTheme(Brightness.light, accent: _appleAccent),
+        AppUiMode.studio => buildStudioTheme(Brightness.light, style: _studioStyle, accent: _studioAccent),
         AppUiMode.legacy => buildAppTheme(Brightness.light),
       },
       darkTheme: switch (uiMode) {
-        AppUiMode.m3Expressive => buildM3ExpressiveTheme(Brightness.dark, seed: _m3Seed),
-        AppUiMode.apple => buildAppleTheme(Brightness.dark, accent: _appleAccent),
+        AppUiMode.studio => buildStudioTheme(Brightness.dark, style: _studioStyle, accent: _studioAccent),
         AppUiMode.legacy => buildAppTheme(Brightness.dark),
       },
       themeMode: _mode,
@@ -319,13 +314,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
           final appLock = AppLock(lockPrefs);
           final initialLock = _appLockLocked ?? appLock.enabled;
           inner = switch (uiMode) {
-            AppUiMode.m3Expressive => M3AppLockGate(
-                lock: appLock,
-                initiallyLocked: initialLock,
-                onLockChanged: (locked) => _appLockLocked = locked,
-                child: child ?? const SizedBox.shrink(),
-              ),
-            AppUiMode.apple => AppleAppLockGate(
+            AppUiMode.studio => StudioAppLockGate(
                 lock: appLock,
                 initiallyLocked: initialLock,
                 onLockChanged: (locked) => _appLockLocked = locked,
@@ -341,8 +330,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
         }
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: switch (uiMode) {
-            AppUiMode.m3Expressive => m3SystemOverlayFor(brightness),
-            AppUiMode.apple => appleSystemOverlayFor(brightness),
+            AppUiMode.studio => studioSystemOverlayFor(brightness),
             AppUiMode.legacy => systemOverlayFor(brightness, AppColors.of(brightness)),
           },
           child: inner,
@@ -356,16 +344,11 @@ class SyncNotesAppState extends State<SyncNotesApp> {
       fontKey: fontPresetWire(_fontPreset),
       child: controller == null ? materialApp : AppScope(controller: controller!, child: materialApp),
     );
-    if (uiMode == AppUiMode.m3Expressive) {
-      rooted = M3ConfigScope(
-        frostedEnabled: _m3Frosted,
-        seed: _m3Seed,
-        child: rooted,
-      );
-    } else if (uiMode == AppUiMode.apple) {
-      rooted = AppleConfigScope(
-        frostedEnabled: _m3Frosted,
-        accent: _appleAccent,
+    if (uiMode == AppUiMode.studio) {
+      rooted = StudioConfigScope(
+        style: _studioStyle,
+        accent: _studioAccent,
+        frostedEnabled: _frostedEnabled,
         child: rooted,
       );
     }
@@ -374,13 +357,11 @@ class SyncNotesAppState extends State<SyncNotesApp> {
 
   Widget _home(AppUiMode uiMode) {
     Widget shellFor(AppUiMode m) => switch (m) {
-      AppUiMode.m3Expressive => const M3WorkspaceShell(),
-      AppUiMode.apple => const AppleWorkspaceShell(),
+      AppUiMode.studio => const StudioWorkspaceShell(),
       AppUiMode.legacy => const AppShell(),
     };
     Color splashBg(BuildContext context) => switch (uiMode) {
-      AppUiMode.m3Expressive => Theme.of(context).colorScheme.surfaceContainerLow,
-      AppUiMode.apple => ApplePalette.of(context).canvas,
+      AppUiMode.studio => StudioPalette.of(context).canvas,
       AppUiMode.legacy => AppColors.ofContext(context).canvas,
     };
     if (!widget.requireAuth) return shellFor(uiMode);
@@ -405,8 +386,7 @@ class SyncNotesAppState extends State<SyncNotesApp> {
         }
         if (!controller!.signedIn) {
           return switch (uiMode) {
-            AppUiMode.m3Expressive => M3AuthPage(controller: controller!),
-            AppUiMode.apple => AppleAuthPage(controller: controller!),
+            AppUiMode.studio => StudioAuthPage(controller: controller!),
             AppUiMode.legacy => LoginPage(controller: controller!),
           };
         }
@@ -457,10 +437,8 @@ class _RecoveryCodeGateState extends State<RecoveryCodeGate> {
     if (!mounted || _shown || code == null || code.isEmpty) return;
     _shown = true;
     switch (widget.uiMode) {
-      case AppUiMode.m3Expressive:
-        await showM3RecoveryCodeDialog(context, code);
-      case AppUiMode.apple:
-        await showAppleRecoveryCodeDialog(context, code);
+      case AppUiMode.studio:
+        await showStudioRecoveryDialog(context, code);
       case AppUiMode.legacy:
         await showRecoveryCodeDialog(context, code);
     }

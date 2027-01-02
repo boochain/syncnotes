@@ -2,23 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/strings.dart';
+import '../studio/studio_theme.dart';
 import '../theme/typography.dart';
 import 'models.dart';
 
-/// Active UI style. Defaults to Material 3 Expressive; users can switch freely
-/// in Settings between Material 3 Expressive, Apple HIG (macOS / iOS), and Legacy.
-enum AppUiMode { m3Expressive, apple, legacy }
+/// Active UI generation. Defaults to the clean-sheet Studio UI (with selectable
+/// Minimal / Apple / Material 3 design skins inside Settings); legacy UI remains
+/// available only if explicitly switched in code/tests.
+enum AppUiMode { studio, legacy }
 
 String uiModeWire(AppUiMode mode) => switch (mode) {
-  AppUiMode.m3Expressive => 'm3',
-  AppUiMode.apple => 'apple',
+  AppUiMode.studio => 'studio',
   AppUiMode.legacy => 'legacy',
 };
 
 AppUiMode uiModeFromWire(String? raw) => switch (raw) {
-  'apple' => AppUiMode.apple,
   'legacy' => AppUiMode.legacy,
-  _ => AppUiMode.m3Expressive,
+  _ => AppUiMode.studio,
 };
 
 /// Curated Apple System accent colors for the Apple HIG UI style.
@@ -58,6 +58,8 @@ class AppSettings {
   static const localeModeKey = 'settings.locale_mode';
   static const autoUpdateCheckKey = 'settings.auto_update_check';
   static const uiModeKey = 'settings.ui_mode';
+  static const studioStyleKey = 'settings.studio_style';
+  static const studioAccentKey = 'settings.studio_accent';
   static const m3SeedKey = 'settings.m3_seed';
   static const m3FrostedKey = 'settings.m3_frosted';
   static const appleAccentKey = 'settings.apple_accent';
@@ -65,6 +67,14 @@ class AppSettings {
   AppUiMode uiMode() => uiModeFromWire(prefs.getString(uiModeKey));
 
   Future<void> setUiMode(AppUiMode mode) => prefs.setString(uiModeKey, uiModeWire(mode));
+
+  StudioStyle studioStyle() => studioStyleFromWire(prefs.getString(studioStyleKey));
+
+  Future<void> setStudioStyle(StudioStyle style) => prefs.setString(studioStyleKey, studioStyleWire(style));
+
+  StudioAccent studioAccent() => studioAccentFromWire(prefs.getString(studioAccentKey));
+
+  Future<void> setStudioAccent(StudioAccent accent) => prefs.setString(studioAccentKey, studioAccentWire(accent));
 
   M3SeedPalette m3Seed() => m3SeedFromWire(prefs.getString(m3SeedKey));
 

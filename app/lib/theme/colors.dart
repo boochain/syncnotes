@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../apple/apple_theme.dart';
-import '../m3/m3_theme.dart';
+import '../studio/studio_theme.dart';
 import '../widgets/wallpaper.dart';
 
 /// Color roles for light and dark, modeled on the v0.8.5 Apple HIG palette
@@ -172,60 +171,31 @@ class AppColors {
   );
 
   static AppColors ofContext(BuildContext context) {
-    if (AppleConfigScope.maybeOf(context) != null) {
-      final pal = ApplePalette.of(context);
+    if (StudioConfigScope.maybeOf(context) != null) {
+      final p = StudioPalette.of(context);
       final mapped = AppColors(
-        background: pal.card,
-        canvas: pal.canvas,
-        sidebar: pal.sidebar,
-        elevated: pal.card,
-        fill: pal.fill,
-        separator: pal.separator,
-        stroke: pal.stroke,
-        text: pal.label,
-        text2: pal.secondaryLabel,
-        text3: pal.tertiaryLabel,
-        accent: pal.accent,
-        accentFill: pal.accentFill,
-        onAccent: pal.onAccent,
-        accentContainer: pal.accentTint,
-        onAccentContainer: pal.accent,
-        danger: pal.red,
-        success: pal.green,
-        warning: pal.orange,
-        hover: pal.hover,
-        pressed: pal.fillStrong,
-        selected: pal.selected,
-        scrim: Colors.black.withValues(alpha: pal.isDark ? 0.50 : 0.24),
-      );
-      return WallpaperScope.of(context) ? mapped.overWallpaper : mapped;
-    }
-    if (M3ConfigScope.maybeOf(context) != null) {
-      final scheme = Theme.of(context).colorScheme;
-      final isDark = scheme.brightness == Brightness.dark;
-      final mapped = AppColors(
-        background: scheme.surface,
-        canvas: scheme.surfaceContainerLow,
-        sidebar: scheme.surfaceContainer,
-        elevated: isDark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest,
-        fill: scheme.surfaceContainer,
-        separator: scheme.outlineVariant.withValues(alpha: isDark ? 0.36 : 0.48),
-        stroke: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.55),
-        text: scheme.onSurface,
-        text2: scheme.onSurfaceVariant,
-        text3: scheme.onSurfaceVariant.withValues(alpha: 0.78),
-        accent: scheme.primary,
-        accentFill: scheme.primary,
-        onAccent: scheme.onPrimary,
-        accentContainer: scheme.primaryContainer,
-        onAccentContainer: scheme.onPrimaryContainer,
-        danger: scheme.error,
-        success: isDark ? const Color(0xFF4ADE80) : const Color(0xFF1B6E43),
-        warning: isDark ? const Color(0xFFFBBF24) : const Color(0xFF8F4E00),
-        hover: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.05),
-        pressed: scheme.onSurface.withValues(alpha: isDark ? 0.14 : 0.10),
-        selected: scheme.secondaryContainer.withValues(alpha: isDark ? 0.65 : 0.85),
-        scrim: Colors.black.withValues(alpha: isDark ? 0.52 : 0.26),
+        background: p.canvas,
+        canvas: p.canvas,
+        sidebar: p.sidebar,
+        elevated: p.elevated,
+        fill: p.fill,
+        separator: p.divider,
+        stroke: p.border,
+        text: p.ink,
+        text2: p.ink2,
+        text3: p.ink3,
+        accent: p.accent,
+        accentFill: p.accent,
+        onAccent: p.onAccent,
+        accentContainer: p.accentSoft,
+        onAccentContainer: p.accent,
+        danger: p.danger,
+        success: p.success,
+        warning: p.warning,
+        hover: p.hover,
+        pressed: p.fill,
+        selected: p.selected,
+        scrim: Colors.black.withValues(alpha: p.isDark ? 0.52 : 0.24),
       );
       return WallpaperScope.of(context) ? mapped.overWallpaper : mapped;
     }

@@ -134,16 +134,16 @@ class SettingsPageState extends State<SettingsPage> {
       SectionCard(
         title: context.t('界面风格', 'Interface Style'),
         footer: context.t(
-          '可随时在 Material 3 Expressive、Apple 风格与经典旧版之间自由切换（所有数据保持同步）。',
-          'Switch freely anytime between Material 3 Expressive, Apple HIG, and Classic UI.',
+          '可随时切回全新 SyncNotes Studio 界面（内含极简、Apple、Material 3 风格，所有数据保持同步）。',
+          'Switch back anytime to SyncNotes Studio (with Minimal, Apple, and Material 3 styles).',
         ),
         children: [
           _SettingRow(
             key: const Key('legacyUiModeSwitcher'),
             icon: AppIcons.overview,
             tint: 'page',
-            title: context.t('界面风格', 'Design System'),
-            subtitle: context.t('自由切换谷歌 Material 3、Apple 极简或经典旧版', 'Switch between Material 3, Apple HIG, or Classic'),
+            title: context.t('界面代际', 'Interface Generation'),
+            subtitle: context.t('推荐使用全新 Studio 多栏分屏界面', 'Recommended clean-sheet Studio Master-Detail UI'),
             stackTrailing: narrow,
             trailing: PillSegmented<AppUiMode>(
               dense: true,
@@ -151,19 +151,14 @@ class SettingsPageState extends State<SettingsPage> {
               onChanged: (m) => app?.setUiMode(m),
               segments: [
                 Segment(
-                  key: const Key('uiMode-m3'),
-                  value: AppUiMode.m3Expressive,
-                  label: context.t('Material 3', 'Material 3'),
-                ),
-                Segment(
-                  key: const Key('uiMode-apple'),
-                  value: AppUiMode.apple,
-                  label: context.t('Apple 风格', 'Apple HIG'),
+                  key: const Key('uiMode-studio'),
+                  value: AppUiMode.studio,
+                  label: context.t('全新 Studio', 'Studio'),
                 ),
                 Segment(
                   key: const Key('uiMode-legacy'),
                   value: AppUiMode.legacy,
-                  label: context.t('经典旧版', 'Classic'),
+                  label: context.t('经典旧版', 'Legacy'),
                 ),
               ],
             ),

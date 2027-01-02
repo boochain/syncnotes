@@ -20,9 +20,10 @@ import 'package:syncnotes/editor/markdown.dart';
 import 'package:syncnotes/editor/markdown_import.dart';
 import 'package:syncnotes/editor/page_session.dart';
 import 'package:syncnotes/editor/spans.dart';
-import 'package:syncnotes/m3/m3_auth.dart';
-import 'package:syncnotes/m3/m3_theme.dart';
-import 'package:syncnotes/m3/pages/m3_schedule_page.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:syncnotes/studio/studio_auth.dart';
+import 'package:syncnotes/studio/studio_theme.dart';
+import 'package:syncnotes/studio/views/studio_schedule_editor.dart';
 import 'package:syncnotes/platform/open_path_io.dart';
 import 'package:syncnotes/sync/app_lock.dart';
 import 'package:syncnotes/sync/backup.dart';
@@ -396,8 +397,8 @@ void main() {
     });
   });
 
-  group('Batch 4: M3 Expressive UI, Shell & Theme Isolation Regressions', () {
-    testWidgets('P0-15: Legacy UI does NOT receive M3ConfigScope or M3 Expressive overrides', (tester) async {
+  group('Batch 4: Studio UI, Shell & Theme Isolation Regressions', () {
+    testWidgets('P0-15: Legacy UI does NOT receive StudioConfigScope overrides', (tester) async {
       final (prefs, sync) = await _mockSync();
       await prefs.setString(AppSettings.uiModeKey, 'legacy');
       await tester.binding.setSurfaceSize(const Size(1280, 840));
@@ -413,13 +414,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Legacy shell should render without M3ConfigScope in ancestor tree.
-      expect(find.byKey(const Key('m3WorkspaceShell')), findsNothing);
+      // Legacy shell should render without StudioConfigScope in ancestor tree.
+      expect(find.byKey(const Key('studioWorkspaceShell')), findsNothing);
       final ctx = tester.element(find.byType(Navigator).first);
-      expect(M3ConfigScope.maybeOf(ctx), isNull);
+      expect(StudioConfigScope.maybeOf(ctx), isNull);
     });
 
-    testWidgets('P0-09: Trashing active task in M3TaskEditorPage exits cleanly with zero RangeError', (tester) async {
+    testWidgets('P0-09: Trashing active task in StudioTaskInspector exits cleanly with zero RangeError', (tester) async {
       final (prefs, sync) = await _mockSync();
       final now = DateTime.now().millisecondsSinceEpoch;
       sync.items['t_del'] = Item(
@@ -443,30 +444,28 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Navigate to Tasks and open task editor.
-      await tester.tap(find.byKey(const Key('m3Nav-tasks')));
+      // Navigate to Tasks and verify right-pane live inspector is open.
+      await tester.tap(find.byKey(const Key('studioNav-tasks')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('m3TaskRow-t_del')));
+      await tester.tap(find.byKey(const Key('studioTaskRow-t_del')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('m3TaskEditor')), findsOneWidget);
+      expect(find.byKey(const Key('studioTaskInspector')), findsOneWidget);
 
-      // Tap Delete icon inside the right-pane task editor -> confirm -> must close cleanly without RangeError!
+      // Tap Trash icon inside the live inspector -> must trash cleanly with zero RangeError!
       await tester.tap(
         find.descendant(
-          of: find.byKey(const Key('m3TaskEditor')),
-          matching: find.byIcon(Icons.delete_outline_rounded),
+          of: find.byKey(const Key('studioTaskInspector')),
+          matching: find.byIcon(CupertinoIcons.trash),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('移入回收站').last);
-      await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('m3TaskEditor')), findsNothing);
+      expect(find.byKey(const Key('studioTaskInspector')), findsNothing);
       expect(sync.items['t_del']?.lifecycle, Lifecycle.trashed);
     });
 
-    testWidgets('P0-12: M3ScheduleEditorPage preserves multi-day endDate, BillingInfo, and JPY currency', (tester) async {
+    testWidgets('P0-12: StudioScheduleEditor preserves multi-day endDate, BillingInfo, and JPY currency', (tester) async {
       final (_, sync) = await _mockSync();
       final subItem = Item(
         id: 'sub_jpy',
@@ -493,7 +492,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: M3ScheduleEditorPage(sync: sync, item: subItem, onClose: () {}),
+          theme: buildStudioTheme(Brightness.light),
+          home: StudioScheduleEditor(sync: sync, item: subItem, onClose: () {}),
         ),
       );
       await tester.pumpAndSettle();
@@ -501,7 +501,7 @@ void main() {
 
       // Edit title and save -> verify non-edited billing metadata stays intact.
       await tester.enterText(find.byType(TextField).first, 'Tokyo VPS Renewed');
-      await tester.tap(find.byKey(const Key('m3ScheduleEditorDone')));
+      await tester.tap(find.byKey(const Key('studioScheduleEditorDone')));
       await tester.pumpAndSettle();
 
       final saved = CalendarEntry.fromItem(sync.items['sub_jpy']!)!;
@@ -513,7 +513,7 @@ void main() {
       expect(formatIsoDate(saved.billing!.trialEnds!), '2026-03-15');
     });
 
-    testWidgets('P0-11: M3AppLockGate keeps child state alive while locked in Stack overlay', (tester) async {
+    testWidgets('P0-11: StudioAppLockGate keeps child state alive while locked in Stack overlay', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final lock = AppLock(prefs, derive: (pin, salt) async => 'test:$pin:${salt.length}');
@@ -522,7 +522,8 @@ void main() {
       final childKey = GlobalKey<_CounterProbeState>();
       await tester.pumpWidget(
         MaterialApp(
-          home: M3AppLockGate(
+          theme: buildStudioTheme(Brightness.light),
+          home: StudioAppLockGate(
             lock: lock,
             initiallyLocked: false,
             child: _CounterProbe(key: childKey),
@@ -538,7 +539,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
-      expect(find.byKey(const Key('m3AppLockScreen')), findsOneWidget);
+      expect(find.byKey(const Key('studioAppLockScreen')), findsOneWidget);
       expect(childKey.currentState!.count, 1);
 
       // Resume foreground -> lock screen remains up; unlock with PIN -> child state is still 1!
@@ -548,9 +549,9 @@ void main() {
       await tester.pump();
       await tester.enterText(find.byType(TextField), '1234');
       await tester.pump();
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.text('解锁'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('m3AppLockScreen')), findsNothing);
+      expect(find.byKey(const Key('studioAppLockScreen')), findsNothing);
       expect(childKey.currentState!.count, 1);
     });
   });

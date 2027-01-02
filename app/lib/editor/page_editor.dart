@@ -5,14 +5,12 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../apple/apple_components.dart';
-import '../apple/apple_theme.dart';
 import '../l10n/strings.dart';
-import '../m3/m3_components.dart';
-import '../m3/m3_theme.dart';
 import '../pages/inbox_actions.dart';
 import '../platform/file_pick.dart';
 import '../platform/save_file.dart';
+import '../studio/studio_primitives.dart';
+import '../studio/studio_theme.dart';
 import '../sync/controller.dart';
 import '../sync/inbox.dart';
 import '../sync/models.dart';
@@ -1626,10 +1624,9 @@ class PageEditorState extends State<PageEditor> {
       );
     }
 
-    final isM3 = M3ConfigScope.maybeOf(context) != null;
-    final isApple = AppleConfigScope.maybeOf(context) != null;
+    final isStudio = StudioConfigScope.maybeOf(context) != null;
     final pillContent = Padding(
-      padding: EdgeInsets.symmetric(horizontal: (isM3 || isApple) ? 8 : 6, vertical: (isM3 || isApple) ? 4 : 3),
+      padding: EdgeInsets.symmetric(horizontal: isStudio ? 8 : 6, vertical: isStudio ? 4 : 3),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1697,20 +1694,15 @@ class PageEditorState extends State<PageEditor> {
     // ExcludeFocus ensures clicking formatting buttons never steals focus or
     // collapses the user's active text selection in the editor block.
     final pill = ExcludeFocus(
-      child: isM3
-          ? M3FrostedSurface(
-              borderRadius: BorderRadius.circular(M3Tokens.rPill),
+      child: isStudio
+          ? StudioFrost(
+              color: colors.elevated,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: colors.stroke, width: 0.75),
+              shadows: floatingShadow(colors.isDark),
               child: pillContent,
             )
-          : isApple
-              ? AppleFrostSurface(
-                  borderRadius: BorderRadius.circular(AppleTokens.rPill),
-                  tintColor: colors.elevated,
-                  border: Border.all(color: colors.stroke, width: 0.75),
-                  shadows: floatingShadow(colors.isDark),
-                  child: pillContent,
-                )
-              : Material(
+          : Material(
               color: colors.elevated,
               elevation: 0,
               borderRadius: BorderRadius.circular(Radii.medium),
@@ -1807,14 +1799,14 @@ class PageEditorState extends State<PageEditor> {
           icon: Icon(icon, size: iconSize),
           style: cmdStyle,
         );
-    final isM3 = M3ConfigScope.maybeOf(context) != null;
+    final isStudio = StudioConfigScope.maybeOf(context) != null;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.background,
-        border: isM3 ? null : Border(bottom: BorderSide(color: colors.separator)),
+        border: Border(bottom: BorderSide(color: colors.separator)),
       ),
       child: SizedBox(
-        height: m == Metrics.desktop ? 52 : m.appBar,
+        height: isStudio ? StudioTokens.headerHeight : (m == Metrics.desktop ? 52 : m.appBar),
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: m == Metrics.desktop ? Space.m : Space.s,
