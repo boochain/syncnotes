@@ -6,9 +6,10 @@ Wants=network-online.target
 
 [Service]
 User=syncnotes
-WorkingDirectory=/var/lib/syncnotes
-ExecStart=/usr/local/bin/syncnotes-server --bind 0.0.0.0:7700 --db /var/lib/syncnotes/syncnotes.db --files-dir /var/lib/syncnotes/files
+WorkingDirectory=/var/lib/syncnotes-9
+ExecStart=/usr/local/bin/syncnotes-server --bind 0.0.0.0:7700 --data-dir /var/lib/syncnotes-9
 Environment=RUST_LOG=info
+Environment=SYNCNOTES_DATA=/var/lib/syncnotes-9
 # 创建好账号后取消下一行注释以关闭注册
 # Environment=SYNCNOTES_ALLOW_REGISTER=false
 Restart=on-failure

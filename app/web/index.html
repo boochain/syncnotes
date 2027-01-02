@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="SyncNotes — 多设备实时同步笔记、消息与文件">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="SyncNotes">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <!-- Parallel preload of core Wasm runtime + primary CJK Regular font so
+       cold startup downloads everything concurrently instead of serially. -->
+  <link rel="preload" href="canvaskit/skwasm.wasm" as="fetch" crossorigin="anonymous">
+  <link rel="preload" href="main.dart.wasm" as="fetch" crossorigin="anonymous">
+  <link rel="preload" href="assets/assets/fonts/NotoSansSC-Regular.ttf" as="fetch" crossorigin="anonymous">
+
+  <title>SyncNotes</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #F5F6F8;
+      color: #1D1D1F;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body {
+        background: #14161A;
+        color: #F2F4F8;
+      }
+      #sn-splash-sub { color: #8E95A3; }
+      #sn-ring { border-color: rgba(255,255,255,0.12); border-top-color: #0A84FF; }
+    }
+    #sn-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 9999;
+      transition: opacity 0.22s ease-out;
+    }
+    #sn-splash.sn-hide {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #sn-logo {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: #0A84FF;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      box-shadow: 0 8px 24px rgba(10, 132, 255, 0.24);
+    }
+    #sn-splash-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+    }
+    #sn-ring {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid rgba(0,0,0,0.10);
+      border-top-color: #0A84FF;
+      animation: sn-spin 0.8s linear infinite;
+    }
+    #sn-splash-sub {
+      font-size: 12.5px;
+      color: #6E7380;
+    }
+    @keyframes sn-spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="sn-splash" aria-label="SyncNotes loading">
+    <div id="sn-logo">S</div>
+    <div id="sn-splash-title">SyncNotes</div>
+    <div id="sn-ring"></div>
+    <div id="sn-splash-sub">正在载入工作区…</div>
+  </div>
+  <script>
+    (function () {
+      function hideSplash() {
+        var el = document.getElementById('sn-splash');
+        if (!el) return;
+        el.classList.add('sn-hide');
+        setTimeout(function () {
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        }, 260);
+      }
+      window.addEventListener('flutter-first-frame', hideSplash, { once: true });
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

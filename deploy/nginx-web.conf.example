@@ -1,0 +1,52 @@
+# 同源部署：域名同时提供 Flutter Web（Wasm）静态文件，并把 SyncNotes v0.9
+#（syncnotes-9）的 /health 与 /v1（含 /v1/sync WebSocket）转到本机 7700。
+# 把 root 换成 app/build/web（或解压后的 syncnotes-web/）的实际路径。
+# 单文件最大 4 GB，所以不限制请求体，也不要缓冲完再转发。
+# COOP/COEP 头用于 Wasm 多线程；add_header 在有错误页时可能被丢掉，必要时写进每个 location。
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    server_name notes.example.com;
+
+    # ssl_certificate     /path/fullchain.pem;
+    # ssl_certificate_key /path/privkey.pem;
+
+    root /var/www/syncnotes-web;
+    index index.html;
+
+    client_max_body_size 0;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_http_version 1.1;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+
+    location /health {
+        proxy_pass http://127.0.0.1:7700;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /v1/ {
+        proxy_pass http://127.0.0.1:7700;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+    }
+
+    location / {
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "credentialless" always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

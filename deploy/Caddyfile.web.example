@@ -1,0 +1,33 @@
+# 同源部署：Caddy 自动申请证书，静态托管 Flutter Web（Wasm）产物，
+# 并把 SyncNotes v0.9（syncnotes-9）的健康检查与 /v1 接口转到本机 7700。
+# 把 root 换成 app/build/web（或解压后的 syncnotes-web/）的实际路径。
+# WebSocket 不用额外配置。flush_interval -1 让大文件边传边转发。
+# 下面的 COOP/COEP 头用于 Wasm 多线程（SharedArrayBuffer）；若宿主暂时无法加这些头，
+# 浏览器会走单线程降级，页面仍可打开。
+
+notes.example.com {
+	handle /health* {
+		reverse_proxy 127.0.0.1:7700
+	}
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:7700 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+				write_timeout 0
+			}
+		}
+	}
+	handle {
+		root * /var/www/syncnotes-web
+		try_files {path} /index.html
+		header {
+			Cross-Origin-Opener-Policy "same-origin"
+			Cross-Origin-Embedder-Policy "credentialless"
+			Cross-Origin-Resource-Policy "same-origin"
+			X-Content-Type-Options "nosniff"
+		}
+		encode zstd gzip
+		file_server
+	}
+}

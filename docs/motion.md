@@ -1,3 +1,5 @@
+> 本文是 v0.8 的动效规范。v0.9 重写请看 [`v0.9-design-system.md`](v0.9-design-system.md) 中的动效一节。本分支已退役 React `web/`，实现只在 Flutter `app/`。
+
 # SyncNotes 动效规范
 
 本规范是笔记/页面进入退出、对话框、侧边栏切换与页内切换的**唯一套组**。不要再临时拼凑曲线或时长。
